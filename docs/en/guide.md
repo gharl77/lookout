@@ -251,17 +251,17 @@ and a period.
 - Some sites refuse the reader or keep their articles for subscribers: a button then opens the article on the
   site.
 - Read articles are dimmed (adjustable). The read state is stored on the server: it follows you across devices.
-- **Unread counter**: a numbered badge, on each page tab and next to the title of each article section, gives
-  the number of unread articles ("99+" beyond 99). It counts everything the section has to show, not only the
-  articles that fit in the card, and disappears at zero. Pages that are not displayed are counted in the
-  background, a moment after opening.
+- **New article counter**: a numbered badge, on each page tab and next to the title of each article section,
+  gives the number of **New** articles ("99+" beyond 99): those published since your previous visit and not
+  read yet. It also counts those that do not fit in the card, and disappears at zero. Pages that are not
+  displayed are counted in the background, a moment after opening.
 - The **New** badge marks articles published since your previous visit on this device. The marker only moves
   forward if you were away for at least ten minutes.
 - **New and unread first**: each card first shows the articles published since your last visit, then the
   other unread ones; an article already read only comes back if there is room left. An article you just
   opened keeps its place until the next update. Turn it off under *Settings → Reading and filters*.
 - **Mark all as read**: the ✓ button in a card's header marks all its unread articles, including
-  those that do not fit in the card: its counter drops to zero. The same button in the top bar (or the `M`
+  those that do not fit in the card. The same button in the top bar (or the `M`
   key) does it for the whole page. A banner lets you undo. The button only appears while unread articles
   remain.
 - **Duplicates**: when several sections on the same page receive the same story (top stories, world,

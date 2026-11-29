@@ -2,6 +2,18 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.11.14
+
+### Français
+
+- **Compteur** : la pastille des onglets et des sections compte maintenant les articles étiquetés *Nouveau*
+  (parus depuis votre dernière visite et non lus), au lieu de tous les articles non lus.
+
+### English
+
+- **Counter**: the badge on tabs and sections now counts the articles labelled *New* (published since your
+  last visit and unread), instead of all unread articles.
+
 ## 2026.11.13
 
 ### Français

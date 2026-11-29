@@ -142,7 +142,7 @@ async function loadSection(id, force = false) {
 }
 
 // --- Compteurs des autres pages ---
-// Pour afficher le nombre d'articles non lus sur chaque onglet, les sections d'articles des pages non affichées
+// Pour afficher le nombre de nouveaux articles sur chaque onglet, les sections d'articles des pages non affichées
 // sont demandées en arrière-plan, sans indicateur d'activité. Le serveur les sert depuis son cache.
 const quiet = new Set();   // sections en cours de chargement discret
 const hasArticles = (s) => s.kind === 'feed' || s.kind === 'api';
@@ -961,6 +961,11 @@ function unreadIDs(s, skip = skipFor(s)) {
   const articles = state.data.get(s.id)?.articles;
   return articles ? shownArticles(s, articles, general(), skip, Infinity).filter((a) => !state.readIDs.has(a.id)).map((a) => a.id) : [];
 }
+/** Articles « Nouveau » d'une section : parus depuis la dernière visite et pas encore lus (les mêmes que l'étiquette). */
+function newIDs(s) {
+  const articles = state.data.get(s.id)?.articles;
+  return articles ? shownArticles(s, articles, general(), skipFor(s), Infinity).filter(ctx.isNew).map((a) => a.id) : [];
+}
 /** Marque comme lus tous les articles non lus de la section, affichés ou en réserve ; un bandeau permet de revenir en arrière. */
 function markAllRead(s) {
   const ids = unreadIDs(s);
@@ -1028,18 +1033,18 @@ function sourceErrorText(s, payload) {
   return Object.entries(payload.sourceErrors ?? {}).map(([id, message]) => `${names.get(id) ?? t('Source')} : ${message}`).sort().join('\n');
 }
 
-/** Pastille du nombre d'articles non lus : « 12 », « 99+ » au-delà. Rien à zéro, ni dans le profil d'un autre. */
+/** Pastille du nombre d'articles « Nouveau » : « 12 », « 99+ » au-delà. Rien à zéro, ni dans le profil d'un autre. */
 function countPill(count) {
   if (!count || app.viewing || app.display) return null;
-  return h('span', { class: 'new-count', title: count > 1 ? t('{0} articles non lus', count) : t('1 article non lu'),
-    'aria-label': count > 1 ? t('{0} articles non lus', count) : t('1 article non lu') }, count > 99 ? '99+' : String(count));
+  return h('span', { class: 'new-count', title: count > 1 ? t('{0} nouveaux depuis votre dernière visite', count) : t('1 nouveau depuis votre dernière visite'),
+    'aria-label': count > 1 ? t('{0} nouveaux depuis votre dernière visite', count) : t('1 nouveau depuis votre dernière visite') }, count > 99 ? '99+' : String(count));
 }
-/** Articles non lus d'une page, toutes sections confondues (un article repris par deux sections compte une fois). */
-const unreadOnPage = (page) => new Set(onPage(page).flatMap((s) => unreadIDs(s))).size;
+/** Articles « Nouveau » d'une page, toutes sections confondues (un article repris par deux sections compte une fois). */
+const newOnPage = (page) => new Set(onPage(page).flatMap(newIDs)).size;
 /** Met à jour la pastille de chaque onglet, sans redessiner les onglets (une saisie ou un glisser peut être en cours). */
 function updatePageCounts() {
   for (const tab of $('pages').querySelectorAll('.page-tab[data-page]')) {
-    const pill = !state.editing && countPill(unreadOnPage(tab.dataset.page));
+    const pill = !state.editing && countPill(newOnPage(tab.dataset.page));
     const old = tab.querySelector('.new-count');
     if (old && pill) old.replaceWith(pill); else if (old) old.remove(); else if (pill) tab.append(pill);
   }
@@ -1086,7 +1091,7 @@ function buildCard(s) {
 
   const card = h('article', { class: `card${state.editing ? ' editing' : ''}`, 'aria-label': s.title },
     h('header', { class: 'card-head' }, badge(s),
-      h('div', { class: 'card-title' }, h('h2', {}, s.title, !state.editing && countPill(unreadIDs(s).length)), s.kind === 'weather' && h('small', {}, s.weather.locationName)), controls),
+      h('div', { class: 'card-title' }, h('h2', {}, s.title, !state.editing && countPill(newIDs(s).length)), s.kind === 'weather' && h('small', {}, s.weather.locationName)), controls),
     h('div', { class: 'card-body' }, body));
   card.dataset.id = s.id;
 
