@@ -261,8 +261,8 @@ pour un pays et une période.
   tous vos appareils.
 - **Compteur de nouveaux articles** : une pastille chiffrée, sur chaque onglet de page et à côté du titre de
   chaque section d'articles, donne le nombre d'articles **Nouveau** (« 99+ » au-delà de 99) : ceux parus depuis
-  votre visite précédente et pas encore lus. Elle compte aussi ceux qui ne tiennent pas dans la carte, et
-  disparaît à zéro. Les pages non affichées sont comptées en arrière-plan, un instant après l'ouverture.
+  votre visite précédente et pas encore lus. Le chiffre d'une section est celui des étiquettes *Nouveau* de sa
+  carte ; celui d'un onglet, le total de sa page, qu'elle soit affichée ou non. La pastille disparaît à zéro. Les pages non affichées sont comptées en arrière-plan, un instant après l'ouverture.
 - La pastille **Nouveau** signale les articles parus depuis votre visite précédente sur cet appareil. Le repère
   n'avance que si vous êtes parti au moins dix minutes.
 - **Nouveaux et non lus d'abord** : chaque carte montre d'abord les articles parus depuis votre dernière

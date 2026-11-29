@@ -492,23 +492,25 @@ document.addEventListener('visibilitychange', () => {
 // --- Sujets regroupés ---
 // Les articles de la page affichée qui parlent du même événement (sources différentes, titres proches) forment un
 // sujet : un seul est affiché, et il nomme les autres sources. Le calcul est repris quand les données changent.
-let topicMemo = { stamp: '', topics: new Map(), members: new Map() };
-function topics() {
-  const g = general();
-  const sections = g.groupTopics && g.dedupeArticles ? visible().filter((s) => (s.kind === 'feed' && !s.feed.youtube) || s.kind === 'api') : [];
+// Les sujets se regroupent page par page : le compteur d'un onglet doit donner le même résultat que la page une fois ouverte.
+const topicMemos = new Map();   // id de page -> { stamp, topics, members }
+function topics(page = currentPage()) {
+  const g = general(), topicMemo = topicMemos.get(page) ?? { stamp: null };
+  const sections = g.groupTopics && g.dedupeArticles ? onPage(page).filter((s) => (s.kind === 'feed' && !s.feed.youtube) || s.kind === 'api') : [];
   const loaded = sections.map((s) => [s, state.data.get(s.id)?.articles]).filter(([, articles]) => articles);
   const stamp = loaded.map(([s, articles]) => `${s.id}:${articles.length}:${articles[0]?.id}:${s.feed.includeKeywords}|${s.feed.excludeKeywords}|${s.feed.maxAgeHours}`).join('~') + g.muteKeywords;
   if (stamp === topicMemo.stamp) return topicMemo;
   const all = loaded.flatMap(([s, articles]) => articles.filter(articleFilter(s.feed, g)).map((a) => ({ ...a, section: s })));
   const map = topicClusters(all), members = new Map();
   for (const a of all) { const topic = map.get(a.id); if (topic != null) { if (!members.has(topic)) members.set(topic, []); members.get(topic).push(a); } }
-  topicMemo = { stamp, topics: map, members };
-  return topicMemo;
+  const memo = { stamp, topics: map, members };
+  topicMemos.set(page, memo);
+  return memo;
 }
-setTopicProvider(() => { const { topics: map } = topics(); return map.size ? (a) => map.get(a.id) ?? null : null; });
+setTopicProvider((section) => { const { topics: map } = topics(section.page); return map.size ? (a) => map.get(a.id) ?? null : null; });
 /** Ce qui identifie une nouvelle pour l'écarter ailleurs : son adresse, son titre, et son sujet quand il est regroupé. */
-function keysOf(article) {
-  const topic = topics().topics.get(article.id);
+function keysOf(article, page = currentPage()) {
+  const topic = topics(page).topics.get(article.id);
   return topic == null ? articleKeys(article) : [...articleKeys(article), `s:${topic}`];
 }
 /** Autres sources qui couvrent le même sujet : une par source, la plus récente, quatre au plus. */
@@ -524,11 +526,11 @@ function related(article) {
 
 function skipFor(section) {
   if (!general().dedupeArticles) return null;
-  const taken = new Set(), skip = (a) => keysOf(a).some((key) => taken.has(key));
+  const taken = new Set(), skip = (a) => keysOf(a, section.page).some((key) => taken.has(key));
   for (const s of onPage(section.page)) {
     if (s.id === section.id) return taken.size ? skip : null;
     const articles = state.data.get(s.id)?.articles;
-    if (articles) for (const a of shownArticles(s, articles, general(), skip)) for (const key of keysOf(a)) taken.add(key);
+    if (articles) for (const a of shownArticles(s, articles, general(), skip)) for (const key of keysOf(a, section.page)) taken.add(key);
   }
   return null;   // section masquée
 }
@@ -539,15 +541,15 @@ function sectionKeys(s) {
   const articles = state.data.get(s.id)?.articles;
   if (!articles) return null;
   const stamp = `${s.feed.includeKeywords}|${s.feed.excludeKeywords}|${s.feed.maxAgeHours}|${general().muteKeywords}`, known = keyIndex.get(s.id);
-  if (known?.articles === articles && known.stamp === stamp && known.topics === topics()) return known.keys;
-  const keys = new Set(articles.filter(articleFilter(s.feed, general())).flatMap(keysOf));
-  keyIndex.set(s.id, { articles, stamp, keys, topics: topics() });
+  if (known?.articles === articles && known.stamp === stamp && known.topics === topics(s.page)) return known.keys;
+  const keys = new Set(articles.filter(articleFilter(s.feed, general())).flatMap((a) => keysOf(a, s.page)));
+  keyIndex.set(s.id, { articles, stamp, keys, topics: topics(s.page) });
   return keys;
 }
 /** Titres des sections placées après celle-ci qui reçoivent la même nouvelle (et ne l'affichent donc pas). */
 function alsoIn(article, section) {
   if (!general().dedupeArticles) return [];
-  const list = visible(), at = list.findIndex((s) => s.id === section.id), keys = keysOf(article);
+  const list = visible(), at = list.findIndex((s) => s.id === section.id), keys = keysOf(article, section.page);
   if (at < 0 || !keys.length) return [];
   return list.slice(at + 1).filter((s) => { const theirs = sectionKeys(s); return theirs && keys.some((key) => theirs.has(key)); }).map((s) => s.title);
 }
@@ -964,7 +966,7 @@ function unreadIDs(s, skip = skipFor(s)) {
 /** Articles « Nouveau » d'une section : parus depuis la dernière visite et pas encore lus (les mêmes que l'étiquette). */
 function newIDs(s) {
   const articles = state.data.get(s.id)?.articles;
-  return articles ? shownArticles(s, articles, general(), skipFor(s), Infinity).filter(ctx.isNew).map((a) => a.id) : [];
+  return articles ? shownArticles(s, articles, general(), skipFor(s)).filter(ctx.isNew).map((a) => a.id) : [];
 }
 /** Marque comme lus tous les articles non lus de la section, affichés ou en réserve ; un bandeau permet de revenir en arrière. */
 function markAllRead(s) {

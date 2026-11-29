@@ -253,7 +253,8 @@ and a period.
 - Read articles are dimmed (adjustable). The read state is stored on the server: it follows you across devices.
 - **New article counter**: a numbered badge, on each page tab and next to the title of each article section,
   gives the number of **New** articles ("99+" beyond 99): those published since your previous visit and not
-  read yet. It also counts those that do not fit in the card, and disappears at zero. Pages that are not
+  read yet. A section's number is the number of *New* labels in its card; a tab's number is the total for its
+  page, displayed or not. The badge disappears at zero. Pages that are not
   displayed are counted in the background, a moment after opening.
 - The **New** badge marks articles published since your previous visit on this device. The marker only moves
   forward if you were away for at least ten minutes.

@@ -2,6 +2,20 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.11.15
+
+### Français
+
+- **Compteur** : le chiffre d'un onglet concorde maintenant avec sa page. Les sujets regroupés et les doublons
+  n'étaient pris en compte que sur la page affichée, si bien qu'un onglet pouvait annoncer un nouvel article que
+  la page ne montrait pas. Le chiffre d'une section est celui des étiquettes *Nouveau* visibles dans sa carte.
+
+### English
+
+- **Counter**: a tab's number now matches its page. Grouped topics and duplicates were only taken into account
+  on the displayed page, so a tab could announce a new article the page did not show. A section's number is the
+  number of *New* labels visible in its card.
+
 ## 2026.11.14
 
 ### Français
