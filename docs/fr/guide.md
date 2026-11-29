@@ -259,16 +259,20 @@ pour un pays et une période.
   sur le site.
 - Les articles lus sont atténués (réglable). L'état « lu » est enregistré sur le serveur : il vous suit sur
   tous vos appareils.
+- **Compteur de non-lus** : une pastille chiffrée, sur chaque onglet de page et à côté du titre de chaque section
+  d'articles, donne le nombre d'articles non lus (« 99+ » au-delà de 99). Elle compte tout ce que la section a à
+  montrer, pas seulement les articles qui tiennent dans la carte, et disparaît à zéro. Les pages non affichées
+  sont comptées en arrière-plan, un instant après l'ouverture.
 - La pastille **Nouveau** signale les articles parus depuis votre visite précédente sur cet appareil. Le repère
   n'avance que si vous êtes parti au moins dix minutes.
 - **Nouveaux et non lus d'abord** : chaque carte montre d'abord les articles parus depuis votre dernière
   visite, puis les autres non lus ; un article déjà lu ne revient que s'il reste de la place. Un article que
   vous venez d'ouvrir garde sa place jusqu'à la prochaine mise à jour. Se désactive dans
   *Réglages → Lecture et filtres*.
-- **Tout marquer comme lu** : le bouton ✓ dans l'en-tête d'une carte marque tous ses articles affichés ; le
-  même bouton dans la barre du haut (ou la touche `M`) le fait pour toute la page. Un bandeau permet
-  d'annuler. Les cartes passent aussitôt aux articles non lus suivants. Le bouton n'apparaît que s'il reste
-  des articles non lus.
+- **Tout marquer comme lu** : le bouton ✓ dans l'en-tête d'une carte marque tous ses articles non lus, y
+  compris ceux qui ne tiennent pas dans la carte : son compteur tombe à zéro. Le même bouton dans la barre du
+  haut (ou la touche `M`) le fait pour toute la page. Un bandeau permet d'annuler. Le bouton n'apparaît que
+  s'il reste des articles non lus.
 - **Doublons** : quand plusieurs sections d'une même page reçoivent la même nouvelle (à la une, international,
   politique…), seule la première dans l'ordre de la page l'affiche ; les autres montrent l'article suivant.
   Sous l'article, la mention *aussi dans…* nomme les sections qui l'ont reçu elles aussi. Se désactive dans

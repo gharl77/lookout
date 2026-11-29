@@ -23,3 +23,12 @@ test('l’alternance entre sources vaut à l’intérieur de chaque rang', () =>
   const rank = (a) => (a.id === 'b-lu' ? 2 : 1);
   assert.deepEqual(present(articles, { ...options, ordering: 'balanced' }, ['A', 'B'], 4, {}, null, rank).map((a) => a.id), ['a1', 'b1', 'a2', 'b-lu']);
 });
+
+test('sans limite, tous les articles sont rendus (compteur de non-lus)', () => {
+  const articles = Array.from({ length: 12 }, (_, i) => article(`n${i}`, i % 2 ? 'A' : 'B', i + 1));
+  const rank = (a) => (a.id === 'n3' ? 2 : 1);
+  for (const ordering of ['newest', 'balanced']) {
+    assert.equal(present(articles, { ...options, ordering }, ['A', 'B'], Infinity, {}, null, rank).length, 12);
+    assert.equal(present(articles, { ...options, ordering }, ['A', 'B'], Infinity).length, 12);
+  }
+});

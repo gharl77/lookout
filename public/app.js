@@ -3,7 +3,7 @@ import { h, icon, sfIcon, badge, fmt, t, api, openMenu, openDialog, confirmDialo
 import { showAuth, showPasswordChange, signOut } from './auth.js';
 import { runOnboarding } from './onboarding.js';
 import { setLangProvider, resolveLang } from './i18n.js';
-import { cardBody, shownArticles, articleKeys, countNew, setRankProvider, setTopicProvider, WMO } from './cards.js';
+import { cardBody, shownArticles, articleKeys, setRankProvider, setTopicProvider, WMO } from './cards.js';
 import { KINDS, FEED_CATALOG, template, youtubeSection, categorySection, newPage, fetchSignature, youtubeVideoID, articleFilter, topicClusters } from './shared.js';
 import { openSettings } from './settings.js';
 
@@ -36,6 +36,8 @@ function currentPage() {
 /** Sections affichées : celles de la page courante qui ne sont pas masquées. */
 const visible = () => { const page = currentPage(); return state.config.sections.filter((s) => s.enabled && s.page === page); };
 const section = (id) => state.config.sections.find((s) => s.id === id);
+/** Sections non masquées d'une page, affichée ou non. */
+const onPage = (page) => state.config.sections.filter((s) => s.enabled && s.page === page);
 
 // --- Langue ---
 let language = 'fr';
@@ -136,12 +138,43 @@ async function loadSection(id, force = false) {
   }
   renderHero();
   updateToolbar();
+  updatePageCounts();
+}
+
+// --- Compteurs des autres pages ---
+// Pour afficher le nombre d'articles non lus sur chaque onglet, les sections d'articles des pages non affichées
+// sont demandées en arrière-plan, sans indicateur d'activité. Le serveur les sert depuis son cache.
+const quiet = new Set();   // sections en cours de chargement discret
+const hasArticles = (s) => s.kind === 'feed' || s.kind === 'api';
+async function loadQuietly(s) {
+  if (quiet.has(s.id) || state.loading.has(s.id)) return;
+  const signature = fetchSignature(s, general().units);
+  quiet.add(s.id);
+  try {
+    const payload = await api(`/api/section/${encodeURIComponent(s.id)}`);
+    // La page a pu être ouverte entre-temps : le chargement normal a alors pris le relais.
+    if (state.loading.has(s.id) || fetchSignature(s, general().units) !== signature) return;
+    state.signatures.set(s.id, signature);
+    state.data.set(s.id, payload);
+    if (payload.articles && !readAtLoad.has(s.id)) readAtLoad.set(s.id, new Set(state.readIDs));
+    updatePageCounts();
+  } catch { /* le compteur attendra la prochaine vérification */ } finally { quiet.delete(s.id); }
+}
+function loadOtherPages() {
+  if (app.viewing || app.display || pages().length < 2) return;
+  const page = currentPage();
+  for (const s of state.config.sections) {
+    if (!s.enabled || s.page === page || !hasArticles(s)) continue;
+    const payload = state.data.get(s.id);
+    if (!payload || payload.refreshing || (payload.nextUpdateAt ?? 0) <= Date.now()) loadQuietly(s);
+  }
 }
 
 function refreshAll() {
   state.lastRefresh = Date.now();
   for (const s of visible()) loadSection(s.id);
   updateToolbar();
+  loadOtherPages();
 }
 
 let refreshTimer = null;
@@ -153,6 +186,7 @@ function restartTimer() {
     const due = visible().filter((s) => (state.data.get(s.id)?.nextUpdateAt ?? 0) <= Date.now() && !state.loading.has(s.id));
     for (const s of due) loadSection(s.id);
     updateToolbar();
+    loadOtherPages();
     checkVersion();
   }, 30e3);
 }
@@ -429,6 +463,7 @@ function setRead(ids, read, advance = false) {
   if (advance) for (const s of visible()) if (readAtLoad.has(s.id)) readAtLoad.set(s.id, new Set(state.readIDs));
   for (const s of visible()) if (state.data.get(s.id)?.articles) renderCard(s.id);
   updateReadAll();
+  updatePageCounts();
 }
 // --- Nouveautés depuis la dernière visite ---
 // Un article est « nouveau » s'il est paru après votre départ précédent de cette page, sur cet appareil.
@@ -490,12 +525,12 @@ function related(article) {
 function skipFor(section) {
   if (!general().dedupeArticles) return null;
   const taken = new Set(), skip = (a) => keysOf(a).some((key) => taken.has(key));
-  for (const s of visible()) {
+  for (const s of onPage(section.page)) {
     if (s.id === section.id) return taken.size ? skip : null;
     const articles = state.data.get(s.id)?.articles;
     if (articles) for (const a of shownArticles(s, articles, general(), skip)) for (const key of keysOf(a)) taken.add(key);
   }
-  return null;   // section absente de la page affichée
+  return null;   // section masquée
 }
 
 // Clés des articles qu'une section afficherait sans le tri des doublons (mémorisées tant que ses données et ses filtres ne changent pas).
@@ -555,7 +590,7 @@ function updateToolbar() {
 }
 /** Le bouton « tout lu » de la page n'apparaît que s'il reste des articles non lus à l'écran. */
 function updateReadAll() {
-  $('btn-readall').hidden = Boolean(app.viewing) || app.display || state.editing || !state.config || !visible().some((s) => unreadShown(s).length > 0);
+  $('btn-readall').hidden = Boolean(app.viewing) || app.display || state.editing || !state.config || !visible().some((s) => unreadIDs(s).length > 0);
 }
 
 function renderHero() {
@@ -640,6 +675,7 @@ function renderPages() {
     return p.id === current ? [tab, h('button', { class: 'page-more', title: 'Options de la page', 'aria-label': t('Options de la page {0}', pageName(p)),
       onClick: (e) => pageMenu(e.currentTarget, p) }, icon('more'))] : [tab];
   }), editing && h('button', { class: 'page-tab add', title: 'Ajouter une page', 'aria-label': 'Ajouter une page', onClick: (e) => addPageMenu(e.currentTarget) }, icon('plus'), h('span', {}, 'Page'))].filter(Boolean));
+  updatePageCounts();
 }
 
 function showPage(id) {
@@ -920,21 +956,22 @@ const SPANS = [[1, '1 colonne'], [2, '2 colonnes'], [3, '3 colonnes'], [99, 'Ple
 /** Largeur suivante quand on appuie sur le bouton du mode « Organiser » : 1 → 2 → 3 → pleine largeur → 1. */
 const nextSpan = (span) => SPANS[(SPANS.findIndex(([value]) => value === span) + 1) % SPANS.length][0];
 
-/** Articles affichés par une section et pas encore lus. */
-function unreadShown(s) {
+/** Nombre d'articles non lus qu'une section a à montrer, au-delà de ceux qui tiennent dans la carte. */
+function unreadIDs(s, skip = skipFor(s)) {
   const articles = state.data.get(s.id)?.articles;
-  return articles ? shownArticles(s, articles, general(), skipFor(s)).filter((a) => !state.readIDs.has(a.id)).map((a) => a.id) : [];
+  return articles ? shownArticles(s, articles, general(), skip, Infinity).filter((a) => !state.readIDs.has(a.id)).map((a) => a.id) : [];
 }
-/** Marque comme lus tous les articles affichés par la section ; un bandeau permet de revenir en arrière. */
+/** Marque comme lus tous les articles non lus de la section, affichés ou en réserve ; un bandeau permet de revenir en arrière. */
 function markAllRead(s) {
-  const ids = unreadShown(s);
+  const ids = unreadIDs(s);
   if (!ids.length) return;
   setRead(ids, true, true);
   showToast(ids.length > 1 ? t('{0} articles marqués comme lus', ids.length) : t('Article marqué comme lu'), 'Annuler', () => setRead(ids, false, true));
 }
 /** Marque comme lus tous les articles affichés sur la page courante, toutes sections confondues. */
 function markPageRead() {
-  const ids = [...new Set(visible().flatMap(unreadShown))];
+  // Doublons compris : sinon un article écarté d'une section referait surface dès que celle d'avant est vidée.
+  const ids = [...new Set(visible().flatMap((s) => unreadIDs(s, null)))];
   if (!ids.length) return;
   setRead(ids, true, true);
   showToast(ids.length > 1 ? t('{0} articles marqués comme lus', ids.length) : t('Article marqué comme lu'), 'Annuler', () => setRead(ids, false, true));
@@ -991,10 +1028,21 @@ function sourceErrorText(s, payload) {
   return Object.entries(payload.sourceErrors ?? {}).map(([id, message]) => `${names.get(id) ?? t('Source')} : ${message}`).sort().join('\n');
 }
 
-/** Pastille « n nouveaux » dans l'en-tête d'une carte d'articles. */
-function newBadge(s, payload) {
-  const count = payload?.articles ? countNew(s, payload.articles, ctx) : 0;
-  return count > 0 && h('span', { class: 'new-count', title: t('{0} nouveaux depuis votre dernière visite', count) }, String(count));
+/** Pastille du nombre d'articles non lus : « 12 », « 99+ » au-delà. Rien à zéro, ni dans le profil d'un autre. */
+function countPill(count) {
+  if (!count || app.viewing || app.display) return null;
+  return h('span', { class: 'new-count', title: count > 1 ? t('{0} articles non lus', count) : t('1 article non lu'),
+    'aria-label': count > 1 ? t('{0} articles non lus', count) : t('1 article non lu') }, count > 99 ? '99+' : String(count));
+}
+/** Articles non lus d'une page, toutes sections confondues (un article repris par deux sections compte une fois). */
+const unreadOnPage = (page) => new Set(onPage(page).flatMap((s) => unreadIDs(s))).size;
+/** Met à jour la pastille de chaque onglet, sans redessiner les onglets (une saisie ou un glisser peut être en cours). */
+function updatePageCounts() {
+  for (const tab of $('pages').querySelectorAll('.page-tab[data-page]')) {
+    const pill = !state.editing && countPill(unreadOnPage(tab.dataset.page));
+    const old = tab.querySelector('.new-count');
+    if (old && pill) old.replaceWith(pill); else if (old) old.remove(); else if (pill) tab.append(pill);
+  }
 }
 
 function buildCard(s) {
@@ -1013,7 +1061,7 @@ function buildCard(s) {
     : [
       !loading && errors && h('span', { class: 'warn', title: errors, role: 'img', 'aria-label': 'Certaines sources sont en erreur' }, icon('warning')),
       // Tout marquer comme lu : offert seulement quand il reste des articles non lus à l'écran.
-      !app.viewing && !app.display && unreadShown(s).length > 0 && h('button', { class: 'icon-btn', title: 'Tout marquer comme lu',
+      !app.viewing && !app.display && unreadIDs(s).length > 0 && h('button', { class: 'icon-btn', title: 'Tout marquer comme lu',
         'aria-label': t('Tout marquer comme lu dans la section {0}', s.title), onClick: () => markAllRead(s) }, icon('check-on')),
       h('button', { class: `icon-btn reload${loading ? ' spinning' : ''}`, disabled: loading, 'aria-busy': String(loading),
         'aria-label': t('Mettre à jour la section {0} maintenant', s.title),
@@ -1038,7 +1086,7 @@ function buildCard(s) {
 
   const card = h('article', { class: `card${state.editing ? ' editing' : ''}`, 'aria-label': s.title },
     h('header', { class: 'card-head' }, badge(s),
-      h('div', { class: 'card-title' }, h('h2', {}, s.title, newBadge(s, payload)), s.kind === 'weather' && h('small', {}, s.weather.locationName)), controls),
+      h('div', { class: 'card-title' }, h('h2', {}, s.title, !state.editing && countPill(unreadIDs(s).length)), s.kind === 'weather' && h('small', {}, s.weather.locationName)), controls),
     h('div', { class: 'card-body' }, body));
   card.dataset.id = s.id;
 

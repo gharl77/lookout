@@ -340,7 +340,7 @@ export const EN = {
   'Disposition réorganisée': 'Layout rearranged', 'Section déplacée': 'Section moved',
   'Réorganiser automatiquement': 'Auto-arrange',
   'Replace toutes les cartes de cette page dans les colonnes les moins remplies': 'Puts every card on this page back into the least-filled columns',
-  'Nouveau': 'New', '{0} nouveaux depuis votre dernière visite': '{0} new since your last visit',
+  'Nouveau': 'New', '{0} articles non lus': '{0} unread articles', '1 article non lu': '1 unread article',
   'Pages': 'Pages', 'Page': 'Page', 'Nom de la page': 'Page name', 'Nouvelle page': 'New page', 'Ajouter une page': 'Add a page',
   '{0} sections': '{0} sections', 'Déplacer vers la page': 'Move to page', 'Supprimer cette page ?': 'Delete this page?',
   'Ses {0} sections seront déplacées vers une autre page, pas supprimées.': 'Its {0} sections will be moved to another page, not deleted.',

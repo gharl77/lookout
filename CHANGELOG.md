@@ -2,6 +2,24 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.11.13
+
+### Français
+
+- **Compteur de non-lus** : une pastille chiffrée sur chaque onglet de page et dans l'en-tête de chaque section
+  d'articles indique le nombre d'articles non lus. Elle remplace la pastille « nouveaux depuis votre dernière
+  visite » des en-têtes ; l'étiquette *Nouveau* reste sur les articles.
+- **Tout marquer comme lu** marque maintenant tous les articles non lus de la section (ou de la page), pas
+  seulement ceux affichés : le compteur tombe à zéro.
+
+### English
+
+- **Unread counter**: a numbered badge on each page tab and in the header of each article section shows the
+  number of unread articles. It replaces the "new since your last visit" badge in headers; the *New* label
+  stays on articles.
+- **Mark all as read** now marks every unread article of the section (or page), not only the displayed ones:
+  the counter drops to zero.
+
 ## 2026.11.12
 
 ### Français

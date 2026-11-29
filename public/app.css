@@ -347,6 +347,8 @@ body.is-dragging .card:not(.dragging) { pointer-events: none; }
 /* --- Nouveautés --- */
 .new-count { display: inline-block; margin-left: 7px; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; line-height: 1.5;
   vertical-align: 1px; color: #fff; background: var(--accent); font-variant-numeric: tabular-nums; }
+.page-tab .new-count { margin-left: 7px; vertical-align: 0; }
+.page-tab[aria-current="page"] .new-count { background: #fff; color: var(--accent); }
 .new-pill { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 999px; font-size: 10.5px; font-weight: 700; line-height: 1.6;
   letter-spacing: 0.02em; text-transform: uppercase; color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); flex: none; }
 

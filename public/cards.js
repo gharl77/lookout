@@ -90,11 +90,6 @@ function articleRow(article, style, section, ctx) {
   return row;
 }
 
-/** Nombre d'articles affichés parus depuis la dernière visite. */
-export function countNew(section, articles, ctx) {
-  return shownArticles(section, articles, ctx.general, ctx.skipFor?.(section)).filter(ctx.isNew).length;
-}
-
 /** Ce qui identifie une même nouvelle d'une section à l'autre : son adresse (sans paramètres de suivi), sinon son titre. */
 export function articleKeys(article) {
   const keys = [], title = String(article.title ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -108,15 +103,16 @@ export function articleKeys(article) {
   return keys;
 }
 
-/** Articles affichés par une section. `skip` écarte ceux qu'une section placée avant elle montre déjà. */
-export function shownArticles(section, articles, general, skip = null) {
+/** Articles affichés par une section. `skip` écarte ceux qu'une section placée avant elle montre déjà ; `limit`
+ * remplace le nombre d'articles de la section (pour compter tout ce qu'elle a à montrer, pas seulement ce qui tient). */
+export function shownArticles(section, articles, general, skip = null, limit = Math.max(1, section.maxItems)) {
   // Sujets regroupés : dans une même section, un seul article par sujet (le plus récent).
   const topicOf = topicProvider(section);
   if (topicOf) {
     const seen = new Set();
     articles = [...articles].sort((a, b) => (b.date ?? 0) - (a.date ?? 0)).filter((a) => { const topic = topicOf(a); return topic == null || (seen.has(topic) ? false : (seen.add(topic), true)); });
   }
-  return present(articles, section.feed, section.feed.sources.map((s) => s.name), Math.max(1, section.maxItems), general, skip, rankProvider(section));
+  return present(articles, section.feed, section.feed.sources.map((s) => s.name), limit, general, skip, rankProvider(section));
 }
 // Rang des articles d'une section (nouveaux et non lus d'abord), fourni par le tableau de bord ; nul si l'option est coupée.
 // Sujet d'un article (voir topicClusters), fourni par le tableau de bord ; nul si le regroupement est coupé.
