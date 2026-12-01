@@ -2,6 +2,139 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.2
+
+### Français
+
+**Nouveautés**
+
+- **Téléphone** : les onglets des pages restent au bas de l'écran, sous le pouce, et un glissement de côté change de page
+  (réglable). Lookout s'ouvre aussitôt avec ce que l'appareil a gardé, puis se met à jour.
+- **Lecteur** : liens, gras, italique, légendes et première image de l'article ; *Écouter*, par la voix de l'appareil ;
+  *Traduire*, avec une clé Anthropic. Il dit quand un site réserve la suite à ses abonnés, et montre alors ce que le fil donne.
+- **À lire plus tard, sans connexion** : le texte des articles gardés se lit sans réseau, même si leur site les retire. Garder un
+  article ou le retirer sans connexion est envoyé ensuite.
+- **Versions précédentes** (*Réglages → Mes données*) : revenir aux réglages d'avant, ou d'une nuit précédente. Supprimer une
+  section, une page ou une source, importer et réinitialiser s'annulent.
+- **Listes** : un élément se modifie et se déplace, son retrait s'annule, une adresse web devient un lien. Les listes de tâches de
+  Home Assistant se cochent dans sa carte.
+- **Agenda** : comptes CalDAV (iCloud, Nextcloud, Stalwart…) et calendriers de Home Assistant, en plus des adresses iCal ; détails
+  d'un événement ; *Rejoindre* une réunion en ligne ; rappels.
+- **Hydro-Québec** (nouvelle section) : pannes autour d'une adresse, interruptions planifiées, événements de pointe.
+- **Météo** : pluie et neige des deux prochaines heures, par quart d'heure.
+- **Notifications** : rendez-vous, pluie ou neige qui approche, panne de courant et événement de pointe. Un article annoncé
+  s'ouvre dans Lookout si c'est votre choix, est marqué comme lu et entre dans l'historique. Après les heures calmes, ce qui est
+  encore vrai (alerte, panne) est annoncé.
+
+**Corrections**
+
+- **Sujet suivi** : les nouvelles de toute la semaine, avec Bing en complément de Google (les deux tiers manquaient), et *Lire
+  ici* fonctionne.
+- **Lecteur** : le texte des articles a sa taille et sa couleur (il s'affichait petit et gris), le titre n'est plus répété, les
+  restes de page (« Partager l'article », « À lire aussi »…) sont retirés, les mots ne sont plus séparés par des espaces en trop,
+  les messages de Mastodon et de Bluesky se lisent.
+- **Annuler** ne défait plus ce qui a été fait entre-temps (note écrite, élément coché). *Masquer un mot partout* ne faisait rien.
+  Dans les réglages, *Supprimer* retire bien la ligne visée, même si un autre appareil vient de changer la liste.
+- **Home Assistant** : un geste fait pendant une lecture ne montre plus l'état d'avant, et n'attend plus derrière les fils. Pour
+  les trajets, un jeton refusé n'est présenté qu'une fois l'heure, et un serveur muet n'est attendu qu'une fois.
+- **Images et caméras** : hors de l'écran, elles ne sont plus téléchargées.
+- **Adresse qui contient un nom et un mot de passe** (calendrier, fil privé, API) : elle fonctionne, et le mot de passe est
+  masqué.
+- **Sites qui limitent les demandes** (Reddit, Google Actualités) : ils sont laissés en paix le temps qu'ils demandent, et leurs
+  derniers articles restent affichés.
+- **Courriel** : le serveur d'envoi peut être donné par son adresse IP, et le résumé ne déborde plus d'un téléphone.
+- **Affichage** : interrupteurs et choix visibles en contraste élevé, impression d'une colonne entière, « 1er » du mois, « 1 pt »,
+  raison d'une carte vide, icône des notifications sur Android, icônes de certains sites, liens *aussi : …* marqués comme lus. La
+  recherche de réglages connaît les notes, les images, les courriels et les services.
+- **Sans connexion** : ce que vous faites sans réseau (élément coché, note, article lu, réglage) est gardé même si vous fermez
+  Lookout, et part au retour du serveur, réuni à ce qui a changé ailleurs. La copie suit vos changements pendant que la page est
+  ouverte. Une source lente n'est plus prise pour une panne du serveur, et Lookout s'ouvre même si le navigateur refuse de garder
+  une copie. *Garder une copie sur cet appareil* ne vaut plus que pour l'appareil.
+- **Trajets** : l'alerte par Home Assistant, qui ne partait jamais, apprend la durée habituelle en quelques jours.
+- **Services** : une panne n'est annoncée qu'après deux contrôles manqués. Un certificat qui expire est annoncé à dix jours, à
+  trois jours, puis une fois expiré, et non plus chaque jour. Deux services d'une même machine ont chacun leur icône, et celle
+  d'un service éteint revient avec lui.
+- **Sécurité** : l'adresse que portent les courriels (*Ouvrir Lookout*) est celle d'un administrateur ; un autre profil ne peut
+  plus la changer.
+- **Courriels non lus** : un serveur qui se tait ou traîne ne bloque plus la section, STARTTLS fonctionne avec une adresse IP, une
+  panne passagère n'est plus prise pour un mot de passe refusé, `serveur:port` est accepté, un objet coupé au milieu d'un
+  caractère se lit, et les messages effacés ne comptent plus.
+- **Pages** : une page retirée sur un autre appareil pendant que son menu est ouvert ici n'en emporte plus une autre.
+- **Home Assistant** : l'image d'une caméra se remplace sans que la carte se replie ; un Home Assistant qui ne répond pas fait
+  attendre deux fois moins ; la consigne d'un thermostat est arrondie.
+- **Clés d'accès** : celle que propose le champ du nom reste utilisable, aussi longtemps que l'écran de connexion est ouvert.
+- **Suivre un site ou un sujet** : ni fils de commentaires ni fils vides s'il y a mieux, « Node.js » est un sujet, les fils de la
+  BBC sont trouvés, et un refus (Google Actualités, Reddit) est dit clairement, avec de quoi ajouter le fil quand même.
+- **Limites** : une liste ou une note pleine le dit au lieu de perdre ce qui dépasse. Une liste compte cinq cents éléments au lieu
+  de deux cents, et les éléments cochés cèdent la place.
+- **Historique** : les articles ouverts depuis *À lire plus tard* en font partie, et la liste se parcourt au-delà de deux cents.
+- **Détails** : menus sans trait en trop, pas de bouton `⋯` sans effet en consultant un autre profil, détail des matchs de la LCF
+  dans la langue de chacun.
+
+### English
+
+**New**
+
+- **Phone**: page tabs stay at the bottom of the screen, under your thumb, and a sideways swipe changes pages (adjustable).
+  Lookout opens at once with what the device kept, then updates.
+- **Reader**: links, bold, italics, captions and the article's main picture; *Listen*, with the device's voice; *Translate*, with
+  an Anthropic key. It says when a site keeps the rest for its subscribers, and then shows what the feed gives.
+- **Read later, offline**: the text of saved articles can be read without a network, even if their site removes them. Saving an
+  article or removing it offline is sent afterwards.
+- **Previous versions** (*Settings → My data*): go back to earlier settings, or to those of a previous night. Deleting a section,
+  a page or a source, importing and resetting can be undone.
+- **Lists**: an item can be edited and moved, removing one can be undone, a web address becomes a link. Home Assistant to-do lists
+  can be ticked in its card.
+- **Calendar**: CalDAV accounts (iCloud, Nextcloud, Stalwart…) and Home Assistant calendars, in addition to iCal addresses; event
+  details; *Join* an online meeting; reminders.
+- **Hydro-Québec** (new section): power outages around an address, planned interruptions, peak demand events.
+- **Weather**: rain and snow in the next two hours, by quarter hour.
+- **Notifications**: events, rain or snow on its way, power outages and peak demand events. An announced article opens inside
+  Lookout if that is your choice, is marked as read and enters the history. After quiet hours, what is still true (alert, outage)
+  is announced.
+
+**Fixes**
+
+- **Followed topic**: the whole week's news, with Bing in addition to Google (two thirds were missing), and *Read here* works.
+- **Reader**: the text of articles has its size and colour back (it was small and grey), the title is no longer repeated, page
+  leftovers (“Share this article”, “Read also”…) are removed, words are no longer split by stray spaces, Mastodon and Bluesky
+  posts can be read.
+- **Undo** no longer undoes what was done in the meantime (note written, item ticked). *Hide a word everywhere* did nothing. In
+  the settings, *Delete* removes the row you meant, even if another device just changed the list.
+- **Home Assistant**: a gesture made during a read no longer shows the previous state, and no longer waits behind feeds. For
+  commutes, a refused token is only presented once an hour, and a silent server is only waited for once.
+- **Images and cameras**: off screen, they are no longer downloaded.
+- **An address that contains a name and a password** (calendar, private feed, API): it works, and the password is masked.
+- **Sites that limit requests** (Reddit, Google News): they are left alone for as long as they ask, and their last articles stay
+  on screen.
+- **Email**: the outgoing server can be given by its IP address, and the summary no longer overflows a phone.
+- **Display**: switches and choices visible in high contrast, a whole column when printing, the reason for an empty card, the
+  notification icon on Android, the icons of some sites, *also: …* links marked as read. Searching the settings finds notes,
+  images, mail and services.
+- **Offline**: what you do without a network (ticked item, note, read article, setting) is kept even if you close Lookout, and is
+  sent when the server is back, merged with whatever changed elsewhere. The copy follows your changes while the page is open. A
+  slow source is no longer taken for a server outage, and Lookout opens even if the browser refuses to keep a copy. *Keep a copy
+  on this device* now only applies to the device.
+- **Commute**: the alert through Home Assistant, which never fired, learns the usual duration in a few days.
+- **Services**: an outage is only announced after two missed checks. An expiring certificate is announced ten days before, three
+  days before, then once expired, instead of every day. Two services on the same machine each have their own icon, and the icon of
+  a service that was off comes back with it.
+- **Security**: the address used in emails (*Open Lookout*) is an administrator's; another profile can no longer change it.
+- **Unread mail**: a server that goes silent or drags on no longer blocks the section, STARTTLS works with an IP address, a
+  passing failure is no longer taken for a refused password, `server:port` is accepted, a subject cut in the middle of a character
+  reads correctly, and deleted messages no longer count.
+- **Pages**: a page removed on another device while its menu is open here no longer takes another one with it.
+- **Home Assistant**: a camera picture is replaced without the card collapsing; a Home Assistant that does not answer makes you
+  wait half as long; a thermostat's target is rounded.
+- **Passkeys**: the one offered in the name field stays usable for as long as the sign-in screen is open.
+- **Following a site or a topic**: neither comment feeds nor empty feeds when there is better, “Node.js” is a topic, the BBC's
+  feeds are found, and a refusal (Google News, Reddit) is stated clearly, with a way to add the feed anyway.
+- **Limits**: a full list or note says so instead of losing what does not fit. A list holds five hundred items instead of two
+  hundred, and ticked items make room.
+- **History**: articles opened from *Read later* are included, and the list goes past two hundred.
+- **Details**: menus without a stray line, no `⋯` button without effect while viewing another profile, CFL game details in each
+  person's language.
+
 ## 2026.12.1
 
 ### Français

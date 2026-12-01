@@ -51,6 +51,7 @@ function build() {
     total.textContent = length ? clock(length) : '';
   }
   bar.refresh = () => {
+    if (!episode) return;   // fermé pendant le chargement
     cover.hidden = !episode.image;
     if (episode.image) cover.src = episode.image;
     name.textContent = episode.title;
@@ -61,7 +62,7 @@ function build() {
   for (const event of ['play', 'pause', 'timeupdate', 'durationchange', 'ratechange', 'seeked']) audio.addEventListener(event, draw);
   audio.addEventListener('loadedmetadata', () => { if (resumeAt) audio.currentTime = resumeAt; resumeAt = 0; });
   audio.addEventListener('timeupdate', () => remember());
-  audio.addEventListener('pause', () => remember(true));
+  audio.addEventListener('pause', () => { remember(true); status.textContent = ''; });
   audio.addEventListener('waiting', () => { status.textContent = t('Chargement…'); });
   audio.addEventListener('playing', () => { status.textContent = ''; });
   audio.addEventListener('error', () => { if (episode) status.textContent = t('Cet épisode ne peut pas être lu ici.'); });
@@ -95,6 +96,7 @@ export function stop() {
   audio.removeAttribute('src');
   audio.load();
   episode = null;
+  if (navigator.mediaSession) navigator.mediaSession.metadata = null;
   bar.remove();
   document.body.classList.remove('has-player');
 }

@@ -42,7 +42,7 @@ test('une clé créée sert à se connecter (P-256, Ed25519, RSA)', () => {
 });
 
 test('une création douteuse est refusée : autre adresse, autre profil, personne non vérifiée, défi réutilisé', () => {
-  const d = device(), no = /n’a pas été acceptée/;
+  const d = device(), no = /n’a pas été acceptée|a expiré/;
   assert.throws(() => verifyRegistration(d.register('u1'), 'u2', 'lookout.test'), no);
   assert.throws(() => verifyRegistration(d.register('u1', 'autre.test'), 'u1', 'lookout.test'), no);
   assert.throws(() => verifyRegistration(d.register('u1', 'lookout.test', { origin: 'http://lookout.test' }), 'u1', 'lookout.test'), no, 'sans HTTPS');
@@ -54,7 +54,7 @@ test('une création douteuse est refusée : autre adresse, autre profil, personn
 });
 
 test('une connexion douteuse est refusée : signature, défi, adresse, compteur qui recule', () => {
-  const d = device(), other = device(), known = verifyRegistration(d.register('u1'), 'u1', 'lookout.test'), no = /n’a pas été acceptée/;
+  const d = device(), other = device(), known = verifyRegistration(d.register('u1'), 'u1', 'lookout.test'), no = /n’a pas été acceptée|a expiré/;
   assert.throws(() => verifyAssertion(other.sign(challenge('get')), known), no, 'signée par une autre clé');
   assert.throws(() => verifyAssertion(d.sign('inventé'), known), no);
   assert.throws(() => verifyAssertion(d.sign(challenge('create', 'u1')), known), no, 'défi d’une création');
@@ -67,8 +67,9 @@ test('une connexion douteuse est refusée : signature, défi, adresse, compteur 
   assert.throws(() => verifyAssertion(answer, known), no, 'rejouée');
   assert.equal(verifyAssertion(d.sign(challenge('get'), { counter: 7 }), { ...known, counter: 6 }), 7);
   for (const counter of [5, 6, 0]) assert.throws(() => verifyAssertion(d.sign(challenge('get'), { counter }), { ...known, counter: 6 }), no);
-  const late = challenge('get', null, Date.now() - 6 * 60e3);
-  assert.throws(() => verifyAssertion(d.sign(late), known), no, 'défi expiré');
+  // Une proposition faite dans le champ du nom attend un moment, mais pas sans fin ; le refus dit alors quoi faire.
+  assert.equal(verifyAssertion(d.sign(challenge('get', null, Date.now() - 14 * 60e3)), known), 0);
+  assert.throws(() => verifyAssertion(d.sign(challenge('get', null, Date.now() - 16 * 60e3)), known), /a expiré/, 'défi expiré');
 });
 
 test('CBOR : lu sans s’y perdre, refusé s’il est tronqué ou démesuré', () => {

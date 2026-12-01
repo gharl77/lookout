@@ -32,6 +32,11 @@ const feeds = http.createServer((q, r) => {
   if (q.url === '/site') { r.writeHead(200, { 'Content-Type': 'text/html' }); return r.end('<html><head><title>Un site</title><link rel="alternate" type="application/rss+xml" title="Le fil du site" href="/fil/7"></head><body></body></html>'); }
   if (q.url.startsWith('/image')) { r.writeHead(200, { 'Content-Type': 'image/png' }); return r.end(fs.readFileSync(path.join(ROOT, 'public', 'lookout-180.png'))); }
   if (q.url === '/service') return r.end('ok');
+  if (q.url === '/agenda.ics') {
+    const at = (minutes) => new Date(Date.now() + minutes * 60e3).toISOString().replace(/[-:]|\.\d+/g, ''), event = (id, title, from, to, ...more) => ['BEGIN:VEVENT', `UID:${id}`, `DTSTART:${at(from)}`, `DTEND:${at(to)}`, `SUMMARY:${title}`, ...more, 'END:VEVENT'];
+    r.writeHead(200, { 'Content-Type': 'text/calendar' });
+    return r.end(['BEGIN:VCALENDAR', ...event('a', 'Réunion d’équipe', 5, 65, 'X-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij'), ...event('b', 'Dentiste', 24 * 60, 25 * 60, 'LOCATION:123\\, rue des Érables', 'DESCRIPTION:Apporter la carte.\\nPlan : https://exemple.test/plan'), 'END:VCALENDAR'].join('\r\n'));
+  }
   const n = Number(/\d+/.exec(q.url)?.[0] ?? 0), now = Date.now();
   const items = Array.from({ length: 12 }, (_, i) => {
     const shared = i === 0 && n < 2, title = shared ? 'Une tempête de neige paralyse la région de Québec' : `Nouvelle numéro ${i} du fil ${n}, avec un titre assez long pour être coupé sur deux lignes au moins`;
@@ -47,10 +52,14 @@ const feedURL = (n) => `http://127.0.0.1:${feeds.address().port}/fil/${n}`;
 // « localhost », et non son adresse : le navigateur y offre les clés d'accès et la lecture hors connexion, comme en HTTPS.
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'lookout-interface-')), port = await freePort(), base = `http://localhost:${port}`;
 const log = [];
-const server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, DATA_DIR: data, PORT: String(port), TZ: 'America/Toronto', LOOKOUT_PASSWORD: '' } });
-for (const stream of [server.stdout, server.stderr]) stream.on('data', (x) => log.push(String(x)));
+let server;
+async function startServer() {
+  server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, DATA_DIR: data, PORT: String(port), TZ: 'America/Toronto', LOOKOUT_PASSWORD: '' } });
+  for (const stream of [server.stdout, server.stderr]) stream.on('data', (x) => log.push(String(x)));
+  for (let i = 0; i < 60; i++) { try { if ((await fetch(`${base}/healthz`)).ok) break; } catch { /* pas encore prêt */ } await sleep(150); }
+}
 const stopServer = () => (server.exitCode === null && !server.killed ? new Promise((resolve) => { server.once('exit', resolve); server.kill(); }) : Promise.resolve());
-for (let i = 0; i < 60; i++) { try { if ((await fetch(`${base}/healthz`)).ok) break; } catch { /* pas encore prêt */ } await sleep(150); }
+await startServer();
 
 let cookie = '';
 async function call(pathname, method = 'GET', body) {
@@ -284,6 +293,10 @@ try {
   await until(`document.querySelector('.card[data-id="${note.id}"] textarea').value.includes('Ligne d’ailleurs')`, 'note venue d’ailleurs');
   await sleep(900);
   check('une note écrite sur deux appareils à la fois garde les deux', (await call('/api/config')).sections.find((x) => x.id === note.id).notes.text === 'Première ligne écrite ici !\nLigne d’ailleurs', (await call('/api/config')).sections.find((x) => x.id === note.id).notes.text);
+  await run(`document.activeElement.blur(); document.querySelector('.card[data-id="${list.id}"] [data-act=options]').click()`);
+  await until(`document.querySelector('.menu')`, 'menu de la liste');
+  check('le menu d’une liste ne commence ni ne finit par un trait', await run(`const menu = document.querySelector('.menu'); return menu.firstElementChild.tagName !== 'HR' && menu.lastElementChild.tagName !== 'HR'`));
+  await press('Escape');
   check('un mot de passe de courriel n’est pas dans la page', !(await run(`return JSON.stringify(await (await fetch('/api/config')).json()).includes('secret-courriel')`)));
   await run(`document.activeElement.blur(); document.getElementById('btn-edit').click()`);
   await until(`document.querySelector('.palette .pal')`, 'palette');
@@ -298,6 +311,115 @@ try {
   check('l’adresse d’un site suffit à suivre son fil', followed.title !== '' && followed.feed.sources.map((x) => x.url).join() === `${here}/fil/7`, [followed.title, followed.feed.sources]);
   await run(`document.getElementById('btn-edit').click()`);
 
+  step('Listes, agenda, retour en arrière');
+  const fifth = await call('/api/config'), agenda = newSection('calendar', { title: 'Mon agenda', page: daily.id });
+  agenda.calendar.calendars = [calendarSource('Perso', `${here}/agenda.ics`)];
+  fifth.sections.push(agenda);
+  await call('/api/config', 'PUT', fifth);
+  await browser.open('/', 600);
+  await settled();
+  await run(`document.querySelector('.page-tab[data-page="${daily.id}"]').click()`);
+  await until(`document.querySelector('.card[data-id="${agenda.id}"] .agenda-row')`, 'agenda');
+  await settled();
+  const inList = `.card[data-id="${list.id}"]`, items = async () => (await call('/api/config')).sections.find((x) => x.id === list.id).notes.items.map((x) => `${x.text}${x.done ? '*' : ''}`).join();
+  const ofItem = async (text, label) => {
+    await run(`[...document.querySelectorAll('${inList} .note-row')].find((x) => x.textContent.includes(${JSON.stringify(text)})).querySelector('.note-more').click()`);
+    await until(`document.querySelector('.menu')`, 'menu de l’élément');
+    await run(`[...document.querySelectorAll('.menu button')].find((x) => x.textContent === ${JSON.stringify(label)}).click()`);
+  };
+  await run(`document.querySelector('${inList} .note-add').focus()`);
+  await type('Voir https://exemple.test/recette.');
+  await press('Enter');
+  await ofItem('Voir', 'Monter');
+  await ofItem('Beurre', 'Modifier');
+  await until(`document.activeElement.classList.contains('note-edit')`, 'correction d’un élément');
+  await type('Beurre doux');
+  await press('Enter');
+  await sleep(900);
+  check('un élément de liste se modifie et se déplace', (await items()) === 'Lait*,Voir https://exemple.test/recette.,Beurre doux', await items());
+  check('une adresse y est un lien', (await run(`return document.querySelector('${inList} .note-row a').href`)) === 'https://exemple.test/recette');
+  // À la souris, par la poignée : « Beurre doux » passe devant.
+  const spot = (sel) => run(`const r = [...document.querySelectorAll('${inList} .note-row')].find((x) => x.textContent.includes(${JSON.stringify(sel)})); r.scrollIntoView({ block: 'center' }); const g = r.querySelector('.note-grip').getBoundingClientRect(), b = r.getBoundingClientRect(); return { x: g.x + g.width / 2, y: g.y + g.height / 2, top: b.top, bottom: b.bottom };`);
+  const grip = await spot('Beurre'), goal = (await spot('Voir')).top - 6, from = (await spot('Beurre')), mouse = (kind, y) => browser.send('Input.dispatchMouseEvent', { type: kind, x: from.x, y, button: 'left', buttons: kind === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+  await mouse('mousePressed', from.y);
+  for (let i = 1; i <= 6; i++) await mouse('mouseMoved', from.y + ((goal + (from.y - grip.y) - from.y) * i) / 6);
+  await mouse('mouseReleased', goal + (from.y - grip.y));
+  await sleep(900);
+  check('et se glisse par sa poignée', (await items()) === 'Lait*,Beurre doux,Voir https://exemple.test/recette.', await items());
+  check('une réunion qui commence se rejoint de la carte', (await run(`return document.querySelector('.agenda-row .join')?.href`)) === 'https://meet.google.com/abc-defg-hij');
+  await run(`[...document.querySelectorAll('.agenda-open')].find((x) => x.textContent.includes('Dentiste')).click()`);
+  await until(`document.querySelector('.dialog.event')`, 'détails du rendez-vous');
+  check('les détails d’un rendez-vous : lieu, description, lien', await run(`const d = document.querySelector('.dialog.event'); return d.textContent.includes('123, rue des Érables') && d.textContent.includes('Apporter la carte.') && !!d.querySelector('.event-text a[href="https://exemple.test/plan"]')`));
+  await audit('détails d’un rendez-vous');
+  await press('Escape');
+  // Annuler ne défait que le geste annulé : ce qui a été fait entre-temps reste.
+  await run(`document.querySelector('.card[data-id="${note.id}"] [data-act=options]').click()`);
+  await until(`document.querySelector('.menu')`, 'menu de la note');
+  await run(`[...document.querySelectorAll('.menu button')].find((x) => /^Masquer/.test(x.textContent)).click()`);
+  await until(`!document.querySelector('.card[data-id="${note.id}"]')`, 'note masquée');
+  await run(`[...document.querySelectorAll('${inList} .note-row')].find((x) => x.textContent.includes('Beurre')).querySelector('input').click()`);
+  await run(`[...document.querySelectorAll('.toast button')].find((x) => x.textContent === 'Annuler').click()`);
+  await until(`document.querySelector('.card[data-id="${note.id}"]')`, 'note revenue');
+  await sleep(900);
+  check('« Annuler » garde ce qui a été fait entre-temps', (await items()).includes('Beurre doux*'), await items());
+  // Un mot masqué partout, depuis un article.
+  await run(`document.querySelector('.page-tab[data-page="${config.pages[0].id}"]').click()`);
+  await until(`document.body.innerText.includes('Une tempête de neige')`, 'article à masquer');
+  await settled();
+  await run(`window.scrollTo(0, 0)`);
+  await sleep(400);
+  await click('.article-row .a-title', { button: 'right' });
+  await until(`document.querySelector('.menu')`, 'menu contextuel');
+  await run(`[...document.querySelectorAll('.menu button')].find((x) => /^Masquer un mot/.test(x.textContent)).click()`);
+  await until(`document.querySelector('.dialog input.field')`, 'mot à masquer');
+  await type('tempête');
+  await press('Enter');
+  await until(`!document.body.innerText.includes('Une tempête de neige')`, 'article masqué');
+  await sleep(900);
+  check('un mot masqué l’est partout', (await call('/api/config')).general.muteKeywords === 'tempête');
+  // Les réglages d'avant.
+  await run(`document.getElementById('btn-settings').click()`);
+  await until(`document.querySelector('.settings')`, 'réglages');
+  await tab('Mes données');
+  await until(`[...document.querySelectorAll('.settings .btn')].some((x) => x.textContent === 'Revenir…')`, 'versions précédentes');
+  await audit('versions précédentes');
+  await run(`[...document.querySelectorAll('.settings .btn')].filter((x) => x.textContent === 'Revenir…').at(-1).click()`);
+  await until(`document.querySelector('.dialog .btn.danger, .dialog .btn.primary')`, 'confirmation');
+  await run(`[...document.querySelectorAll('.dialog .btn')].find((x) => x.textContent === 'Revenir').click()`);
+  await until(`[...document.querySelectorAll('.toast button')].some((x) => x.textContent === 'Annuler')`, 'réglages remis');
+  const older = await call('/api/config');
+  check('on revient aux réglages d’avant', !older.sections.some((x) => x.id === agenda.id) && older.general.muteKeywords !== 'tempête', older.sections.map((x) => x.title));
+  await run(`[...document.querySelectorAll('.toast button')].find((x) => x.textContent === 'Annuler').click()`);
+  for (let i = 0; i < 20 && !(await call('/api/config')).sections.some((x) => x.id === agenda.id); i++) await sleep(150);
+  check('et l’on peut annuler', (await call('/api/config')).sections.find((x) => x.id === agenda.id)?.calendar.calendars.length === 1 && (await call('/api/section/' + agenda.id)).events.length === 2, (await call('/api/section/' + agenda.id)).error);
+  await press('Escape');
+
+  // La liste et les mots masqués reprennent ce que la suite attend.
+  const sixth = await call('/api/config');
+  sixth.sections.find((x) => x.id === list.id).notes.items = [{ ...noteItem('Lait'), done: true }, noteItem('Beurre')];
+  sixth.general.muteKeywords = '';
+  await call('/api/config', 'PUT', sixth);
+
+  step('Lecteur');
+  await browser.open('/', 600);
+  await settled();
+  await run(`document.querySelector('.page-tab[data-page="${config.pages[0].id}"]').click()`);
+  await settled();
+  // Le texte vient d'un site : il est donné ici, comme la voix de l'appareil.
+  await run(`const real = window.fetch, page = { url: 'https://journal.test/a', title: 'Un titre', site: 'Le Journal', lang: 'fr', image: null, locked: true, words: 12, blocks: [{ type: 'p', text: 'Première phrase. Un lien, du gras.', runs: [{ t: 'Première phrase. ' }, { t: 'Un lien', h: 'https://journal.test/b' }, { t: ', du ' }, { t: 'gras', b: true }, { t: '.' }] }, { type: 'h', text: 'Intertitre' }, { type: 'p', text: 'Dernière phrase.' }] };
+    window.fetch = (u, o) => (String(u).split('?')[0] === '/api/reader' || String(u).startsWith('/api/saved-text/') ? Promise.resolve(new Response(JSON.stringify(page), { headers: { 'Content-Type': 'application/json' } })) : real(u, o));
+    window.said = [];
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { getVoices: () => [{ lang: 'fr-CA', localService: true, name: 'Essai' }], cancel() {}, speak(line) { window.said.push(line.text); setTimeout(() => line.onend?.(), 20); }, addEventListener() {} } });
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+    document.querySelector('.article-row .row-read').click();`);
+  await until(`document.querySelector('.reader-body a')`, 'article dans le lecteur');
+  check('le lecteur garde les liens et le gras, et dit qu’un article est réservé aux abonnés', await run(`const b = document.querySelector('.reader-body'); return b.querySelector('a').href === 'https://journal.test/b' && b.querySelector('b, strong').textContent === 'gras' && /abonnés/.test(document.querySelector('.dialog.reader').textContent)`));
+  await audit('lecteur');
+  await run(`[...document.querySelectorAll('.reader-tools .btn')].find((x) => /Écouter/.test(x.textContent + x.getAttribute('aria-label'))).click()`);
+  await until(`window.said.length >= 4 && !document.querySelector('.spoken')`, 'lecture à voix haute');
+  check('l’article s’écoute du titre à la fin', (await run(`return window.said.join(' | ')`)).endsWith('Intertitre | Dernière phrase.'), await run(`return window.said.join(' | ')`));
+  await press('Escape');
+
   step('Téléphone');
   await browser.viewport(390, 844, 2, true);
   await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true });
@@ -309,6 +431,19 @@ try {
   await until(`document.querySelector('.menu')`, 'menu du compte');
   check('« Réglages » et « Organiser » sont dans le menu du compte', await run(`const text = document.querySelector('.menu').textContent; return text.includes('Réglages') && text.includes('Organiser')`));
   await press('Escape');
+
+  check('les onglets des pages sont au bas de l’écran', await run(`const r = document.getElementById('pages').getBoundingClientRect(); return document.body.classList.contains('tabs-low') && r.bottom >= innerHeight - 40 && r.bottom <= innerHeight + 1`));
+  const swipe = async (from, to) => {
+    await browser.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from, y: 430 }] });
+    for (let i = 1; i <= 8; i++) { await browser.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from + ((to - from) * i) / 8, y: 432 }] }); await sleep(20); }
+    await browser.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(500);
+  };
+  const shownPage = () => run(`return document.querySelector('.page-tab[aria-current]').dataset.page`), start = await shownPage();
+  await swipe(320, 110);
+  const next = await shownPage();
+  await swipe(90, 310);
+  check('un glissement de côté change de page, et y revient', next !== start && (await shownPage()) === start, { start, next, now: await shownPage() });
 
   step('Réglages sur un petit écran');
   // Une section de chaque genre, masquée : seul son éditeur est essayé, rien n'est demandé à l'extérieur.
@@ -421,6 +556,48 @@ try {
   await until(`document.querySelectorAll('.card').length > 0 && /Offline/.test(document.getElementById('subtitle').textContent)`, 'tableau de bord sans serveur', 20000);
   check('le serveur arrêté, le tableau de bord s’ouvre avec ses dernières données', await run(`return document.querySelectorAll('.article-row').length > 0`));
   check('les courriels n’y sont pas gardés', !(await run(`const out = []; for (const name of await caches.keys()) for (const k of await (await caches.open(name)).keys()) out.push(k.url); return out.some((u) => u.includes('${before3.sections.find((x) => x.kind === 'mail').id}'))`)));
+  // Dans le métro : une case cochée, un élément ajouté, un article lu ; l'app est fermée avant que le serveur revienne.
+  await run(`document.querySelector('.page-tab[data-page="${daily.id}"]').click()`);
+  await until(`document.querySelector('.card[data-id="${list.id}"] .note-add')`, 'liste hors connexion');
+  await run(`[...document.querySelectorAll('.card[data-id="${list.id}"] .note-row')].find((x) => x.textContent.includes('Beurre')).querySelector('input').click()`);
+  await run(`document.querySelector('.card[data-id="${list.id}"] .note-add').focus()`);
+  await type('Farine');
+  await press('Enter');
+  await run(`document.querySelector('.page-tab[data-page="${config.pages[0].id}"]').click()`);
+  await until(`document.querySelector('.article-row')`, 'article');
+  const [touched, wasRead] = await run(`const row = document.querySelector('.article-row'); row.querySelector('.row-link').focus(); return [row.dataset.article, row.classList.contains('read')]`);
+  await press('u');
+  await sleep(900);
+  await run(`window.onbeforeunload = null`);
+  await browser.send('Page.navigate', { url: 'about:blank' });
+  await sleep(500);
+  await browser.open('/', 1500);
+  const there = `[...document.querySelectorAll('.card[data-id="${list.id}"] .note-row')].map((x) => x.textContent.trim() + (x.querySelector('input').checked ? '*' : '')).sort().join()`;
+  await until(`document.querySelector('.page-tab[data-page="${daily.id}"]')`, 'tableau de bord rouvert', 20000);
+  await run(`document.querySelector('.page-tab[data-page="${daily.id}"]').click()`);
+  await until(`${there} === 'Beurre*,Farine,Lait*'`, 'ce qui a été fait hors connexion est encore là');
+  check('l’app fermée et rouverte sans serveur garde ce qu’on y a fait', true);
+  await startServer();
+  await browser.open('/', 1500);
+  for (let i = 0; i < 40 && !JSON.stringify(await call('/api/config')).includes('Farine'); i++) await sleep(250);
+  const saved = (await call('/api/config')).sections.find((x) => x.id === list.id).notes.items.map((x) => x.text + (x.done ? '*' : '')).sort().join();
+  check('le serveur revenu, tout y est enregistré', saved === 'Beurre*,Farine,Lait*', saved);
+  for (let i = 0; i < 20 && (await call('/api/read')).includes(touched) === wasRead; i++) await sleep(250);
+  check('l’article marqué aussi', (await call('/api/read')).includes(touched) !== wasRead, { touched, wasRead });
+  check('et rien n’attend plus sur l’appareil', !(await run(`return Object.keys(localStorage).some((k) => k.startsWith('lookout.attente.'))`)));
+  // La copie suit ce qui change pendant que la page est ouverte.
+  await run(`document.querySelector('.page-tab[data-page="${daily.id}"]').click()`);
+  await until(`document.querySelector('.card[data-id="${list.id}"] .note-add')`, 'liste');
+  await run(`document.querySelector('.card[data-id="${list.id}"] .note-add').focus()`);
+  await type('Sucre');
+  await press('Enter');
+  await sleep(1500);
+  await stopServer();
+  await browser.open('/', 1500);
+  await until(`document.querySelector('.page-tab[data-page="${daily.id}"]')`, 'tableau de bord sans serveur', 20000);
+  await run(`document.querySelector('.page-tab[data-page="${daily.id}"]').click()`);
+  await until(`${there} === 'Beurre*,Farine,Lait*,Sucre'`, 'la copie suit les changements');
+  check('la copie hors connexion suit ce qu’on change', true);
   console.log(`\n${passed} vérifications réussies.`);
 } catch (error) {
   console.error(`\n✗ ${error.message}`);

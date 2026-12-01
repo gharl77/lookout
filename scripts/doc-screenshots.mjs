@@ -39,7 +39,7 @@ async function call(pathname, { method = 'GET', body } = {}) {
 // Textes propres à la démonstration ; les autres viennent du dictionnaire de l'interface.
 const DEMO = { Loisirs: 'Leisure', Maison: 'House', "Vers l'aéroport": 'To the airport', 'Ancien fil': 'Old feed', 'Température du salon': 'Living room', 'Humidité de la chambre': 'Bedroom humidity', "Porte d'entrée": 'Front door', 'Lumières de la cuisine': 'Kitchen lights',
   'Thermostat': 'Thermostat', 'Aspirateur': 'Vacuum', 'Scène du soir': 'Evening scene', 'Dollar canadien': 'Canadian dollar', 'Dentiste': 'Dentist', "Réunion d'équipe": 'Team meeting', 'Souper chez Camille': 'Dinner at Camille’s', 'Cours de natation': 'Swimming lesson', 'Vacances': 'Holidays', 'Famille': 'Family',
-  'Au quotidien': 'Every day', 'Mes services': 'My services', 'Routeur': 'Router', 'Sauvegardes': 'Backups', 'Imprimante': 'Printer', 'Photos': 'Photos', 'Musique': 'Music', 'Épicerie': 'Groceries', 'Lait': 'Milk', 'Pain de blé entier': 'Whole wheat bread', 'Pommes': 'Apples', 'Café': 'Coffee', 'Piles AA': 'AA batteries',
+  'À la maison': 'Around the house', 'Changer le filtre': 'Change the filter', 'Arroser les plantes': 'Water the plants', 'Sortir le bac bleu': 'Put out the recycling', 'Ordre du jour : budget, calendrier, varia.': 'Agenda: budget, schedule, other business.', 'Au quotidien': 'Every day', 'Mes services': 'My services', 'Routeur': 'Router', 'Sauvegardes': 'Backups', 'Imprimante': 'Printer', 'Photos': 'Photos', 'Musique': 'Music', 'Épicerie': 'Groceries', 'Lait': 'Milk', 'Pain de blé entier': 'Whole wheat bread', 'Pommes': 'Apples', 'Café': 'Coffee', 'Piles AA': 'AA batteries',
   'Vue du lac': 'Lake view', 'Courriels': 'Mail', 'Personnel': 'Personal', 'Rendez-vous confirmé pour jeudi': 'Appointment confirmed for Thursday', 'Votre colis arrive demain': 'Your parcel arrives tomorrow', 'Photos de la fin de semaine': 'Photos from the weekend', 'Clinique dentaire': 'Dental clinic', 'Livraison': 'Delivery' };
 const translator = (lang) => (text) => (lang === 'en' ? DEMO[text] ?? EN[text] ?? text : text);
 
@@ -66,12 +66,13 @@ function landscape(width = 640, height = 360) {
 /** Faux Home Assistant, faux agenda, fausse boîte de courriel et faux services, servis par ce script : aucune vraie maison ne figure dans les captures. */
 async function demoServer() {
   const states = { 'sensor.salon': ['21.4', { unit_of_measurement: '°C', device_class: 'temperature' }], 'sensor.chambre': ['43', { unit_of_measurement: '%', device_class: 'humidity' }], 'binary_sensor.entree': ['off', { device_class: 'door' }],
-    'light.cuisine': ['on', { supported_color_modes: ['brightness'], brightness: 166 }], 'climate.thermostat': ['heat', { current_temperature: 21, temperature: 22, hvac_modes: ['off', 'heat', 'auto'], min_temp: 7, max_temp: 30, target_temp_step: 0.5 }], 'vacuum.robot': ['docked', { battery_level: 98, supported_features: 8220 }], 'scene.soir': ['unknown', {}] };
+    'light.cuisine': ['on', { supported_color_modes: ['brightness'], brightness: 166 }], 'climate.thermostat': ['heat', { current_temperature: 21, temperature: 22, hvac_modes: ['off', 'heat', 'auto'], min_temp: 7, max_temp: 30, target_temp_step: 0.5 }], 'vacuum.robot': ['docked', { battery_level: 98, supported_features: 8220 }], 'scene.soir': ['unknown', {}], 'todo.maison': ['2', { supported_features: 7 }] };
   const picture = landscape();
   let lang = 'fr';
   const server = http.createServer((q, r) => {
     const entity = /^\/api\/states\/(.+)$/.exec(q.url)?.[1], state = (id) => ({ entity_id: id, state: states[id][0], attributes: { friendly_name: id, ...states[id][1] } });
     if (entity && states[entity]) return r.end(JSON.stringify(state(entity)));
+    if (q.url.startsWith('/api/services/todo/get_items')) { q.resume(); return r.end(JSON.stringify({ service_response: { 'todo.maison': { items: [['Changer le filtre', 'needs_action'], ['Arroser les plantes', 'needs_action'], ['Sortir le bac bleu', 'completed']].map(([summary, status], i) => ({ uid: String(i), summary: translator(lang)(summary), status })) } } })); }
     if (q.url === '/api/states') return r.end(JSON.stringify(Object.keys(states).map(state)));
     const u = new URL(q.url, 'http://demo'), tell = translator(lang), hour = 3600e3;
     if (u.pathname.startsWith('/api/history/')) return r.end(JSON.stringify(u.searchParams.get('filter_entity_id').split(',').map((id) => Array.from({ length: 96 }, (_, i) => ({ ...(i ? {} : { entity_id: id }),
@@ -87,8 +88,8 @@ async function demoServer() {
     }
     if (q.url.startsWith('/agenda')) {
       const tr = translator(lang), at = (day, hour) => { const d = new Date(); d.setDate(d.getDate() + day); d.setHours(hour, hour === 9 ? 30 : 0, 0, 0); return d.toISOString().replace(/[-:]|\.\d+/g, ''); };
-      const event = (title, day, hour, place = '') => `BEGIN:VEVENT\r\nUID:${title}\r\nDTSTART:${at(day, hour)}\r\nDTEND:${at(day, hour + 1)}\r\nSUMMARY:${tr(title)}\r\n${place ? `LOCATION:${place}\r\n` : ''}END:VEVENT\r\n`;
-      return r.end(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${event("Réunion d'équipe", 1, 9, 'Zoom')}${event('Dentiste', 1, 14)}${event('Cours de natation', 2, 17)}${event('Souper chez Camille', 4, 18)}END:VCALENDAR\r\n`);
+      const event = (title, day, hour, ...more) => `BEGIN:VEVENT\r\nUID:${title}\r\nDTSTART:${at(day, hour)}\r\nDTEND:${at(day, hour + 1)}\r\nSUMMARY:${tr(title)}\r\n${more.map((x) => `${x}\r\n`).join('')}END:VEVENT\r\n`;
+      return r.end(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${event("Réunion d'équipe", 1, 9, 'X-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij', `DESCRIPTION:${tr('Ordre du jour : budget, calendrier, varia.')}\\nhttps://exemple.test/documents`)}${event('Dentiste', 1, 14)}${event('Cours de natation', 2, 17)}${event('Souper chez Camille', 4, 18)}END:VCALENDAR\r\n`);
     }
     r.writeHead(404); return r.end('{}');
   });
@@ -128,7 +129,7 @@ function demoConfig(lang, home) {
   const card = (kind, extra = {}) => { const s = newSection(kind, { page: third.id, ...extra }); s.title = tr(s.title); return s; };
   const hass = card('hass'), calendar = card('calendar'), stocks = card('stocks'), standings = card('standings', { span: 2 });
   Object.assign(hass.hass, { url: home, token: 'demonstration', entities: [['sensor.salon', 'Température du salon'], ['sensor.chambre', 'Humidité de la chambre'], ['binary_sensor.entree', "Porte d'entrée"], ['light.cuisine', 'Lumières de la cuisine'],
-    ['climate.thermostat', 'Thermostat'], ['vacuum.robot', 'Aspirateur'], ['scene.soir', 'Scène du soir']].map(([entity, name]) => hassEntity(entity, tr(name))) });
+    ['climate.thermostat', 'Thermostat'], ['vacuum.robot', 'Aspirateur'], ['scene.soir', 'Scène du soir'], ['todo.maison', 'À la maison']].map(([entity, name]) => hassEntity(entity, tr(name))) });
   calendar.calendar.calendars = [{ ...calendarSource(tr('Famille'), `${home}/agenda-${lang}.ics`) }];
   stocks.stocks.symbols = [stockSymbol('^GSPTSE', 'TSX'), stockSymbol('^GSPC', 'S&P 500'), stockSymbol('CADUSD=X', tr('Dollar canadien')), stockSymbol('GC=F', lang === 'en' ? 'Gold' : 'Or')];
   standings.standings.leagues = [{ ...league(tr('LNH'), 'hockey/nhl'), teams: [{ id: 'MTL', name: 'Montreal Canadiens' }] }];
@@ -139,7 +140,8 @@ function demoConfig(lang, home) {
   const notes = daily('notes', 'Épicerie', { mode: 'list', items: ['Lait', 'Pain de blé entier', 'Pommes', 'Café', 'Piles AA'].map((x, i) => ({ ...noteItem(tr(x)), done: i > 2 })) });
   const webcam = daily('image', 'Vue du lac', { items: [imageItem('', `${home}/webcam.png`)] });
   const mail = daily('mail', 'Courriels', { webmail: 'https://mail.example.com', accounts: [{ ...mailAccount(), name: tr('Personnel'), protocol: 'jmap', host: home, password: 'demonstration' }] });
-  config.sections.push(youtube, ...extras, standings, hass, calendar, stocks, links, webcam, notes, mail);
+  const hydro = daily('hydro', 'Hydro-Québec', { locationName: 'Québec, Québec', latitude: 46.8139, longitude: -71.208, radius: 10, offer: 'CPC-D' }, { maxItems: 2 });
+  config.sections.push(youtube, ...extras, hass, calendar, stocks, standings, links, webcam, notes, hydro, mail);
   Object.assign(config.digest, { enabled: true, time: '06:30', emailTo: 'alex@example.com', sections: config.sections.filter((s) => digestRole(s) && s.page !== second.id).map((s) => s.id) });
   return normalize(config);
 }
@@ -226,6 +228,9 @@ async function capture(lang, browser, newcomer, home) {
   await settled();
   await browser.run(`const style = document.createElement('style'); style.textContent = '.st .logo { display: none; }'; document.head.append(style); window.scrollTo(0, 0); ${WAIT(500)}`);
   await shot('maison');
+  await browser.run(`document.querySelector('.agenda-open').click(); ${WAIT(600)}`);
+  await shot('rendez-vous');
+  await browser.run(CLOSE + WAIT(300));
 
   // Quatrième page : liens et services, image, liste, courriels
   await browser.run(`${CLICK('.page-tab', tr('Au quotidien'))} ${WAIT(2500)}`);
@@ -251,6 +256,7 @@ async function capture(lang, browser, newcomer, home) {
   await pane('Profils', 'reglages-profils', 1800);
   await pane('Serveur', 'reglages-serveur', 1200);
   await pane('Clés partagées', 'reglages-cles', 1800);
+  await pane('Mes données', 'reglages-donnees', 1500, `const list = document.querySelector('.s-pane'); list.scrollTop = list.scrollHeight; ${WAIT(300)}`);
   await pane('État des sources', 'reglages-sources', 1800);
   await pane('Sauvegarde', 'reglages-sauvegarde');
   await browser.run(CLOSE + WAIT(400));
@@ -261,6 +267,7 @@ async function capture(lang, browser, newcomer, home) {
   await shot('mode-affichage');
 
   // Téléphone
+  await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true });   // au doigt : les onglets sont au bas de l'écran
   await browser.viewport(390, 844, 2, true);
   await browser.open('/', 3000);
   await settled();
@@ -270,6 +277,7 @@ async function capture(lang, browser, newcomer, home) {
   await shot('telephone-reglages');
   await browser.run(`${CLICK('.s-nav-item', tr('Apparence'))} ${WAIT(600)}`);
   await shot('telephone-reglages-rubrique');
+  await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   await browser.viewport(1280, 820);
 
   // Nouveau profil : mot de passe provisoire, puis questions d'accueil

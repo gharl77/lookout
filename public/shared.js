@@ -18,9 +18,10 @@ export const KINDS = {
   sports: { label: 'Pointages sportifs', detail: 'Résultats et matchs à venir (API ESPN, HockeyTech ou API-Sports)', icon: 'sportscourt.fill', color: '#F59E0B', maxItems: 8 },
   standings: { label: 'Classements et statistiques', detail: 'Classement complet et meneurs de vos ligues (ESPN, HockeyTech)', icon: 'trophy.fill', color: '#F59E0B', maxItems: 5 },
   api: { label: 'API JSON', detail: "Liste tirée de n'importe quelle API JSON", icon: 'curlybraces', color: '#8B5CF6', maxItems: 6 },
-  calendar: { label: 'Agenda', detail: 'Prochains événements de vos calendriers (adresse iCal : Google, iCloud, Outlook)', icon: 'calendar', color: '#EC4899', maxItems: 8 },
+  calendar: { label: 'Agenda', detail: 'Prochains événements de vos calendriers (Google, iCloud, Outlook, CalDAV, Home Assistant)', icon: 'calendar', color: '#EC4899', maxItems: 8 },
   hass: { label: 'Home Assistant', detail: 'États de vos entités, avec interrupteurs (jeton d’accès longue durée)', icon: 'house.fill', color: '#14B8A6', maxItems: 12 },
   stocks: { label: 'Bourse et devises', detail: 'Cours de titres, d’indices et de devises (Yahoo Finance)', icon: 'chart.line.uptrend.xyaxis', color: '#22C55E', maxItems: 8 },
+  hydro: { label: 'Hydro-Québec', detail: 'Pannes près de chez vous, interruptions planifiées et événements de pointe', icon: 'bolt.fill', color: '#F59E0B', maxItems: 4 },
   releases: { label: 'Sorties', detail: 'Films en salle et nouvelles saisons de séries (TMDB, TVmaze)', icon: 'film.fill', color: '#F97316', maxItems: 12 },
   mail: { label: 'Courriels non lus', detail: 'Derniers messages non lus de vos boîtes (IMAP ou JMAP)', icon: 'envelope.fill', color: '#3B82F6', maxItems: 6 },
   links: { label: 'Liens et services', detail: 'Vos adresses favorites, avec l’état de vos services', icon: 'square.grid.2x2.fill', color: '#6366F1', maxItems: 24 },
@@ -272,7 +273,7 @@ export const REFRESH_CHOICES = [5, 10, 15, 30, 60, 120];
  * Intervalle propre à un type de section, en minutes ; 0 = suivre l'intervalle par défaut des réglages.
  * Les pointages et les trajets changent vite : ils sont interrogés plus souvent que les nouvelles.
  */
-export const KIND_REFRESH = { feed: 0, weather: 0, api: 0, commute: 5, sports: 5, releases: 120, calendar: 15, hass: 5, stocks: 15, standings: 60, mail: 5, links: 5, image: 0, notes: 0 };
+export const KIND_REFRESH = { feed: 0, weather: 0, api: 0, commute: 5, sports: 5, releases: 120, calendar: 15, hass: 5, stocks: 15, standings: 60, mail: 5, links: 5, image: 0, notes: 0, hydro: 15 };
 
 export const PROVIDER_LABELS = { espn: 'ESPN', hockeytech: 'HockeyTech', cfl: 'cfl.ca', apisports: 'API-Sports' };
 
@@ -280,6 +281,8 @@ const GENERAL = { displayName: '', showGreeting: true, showGlance: true, appeara
   tintedBackdrop: true, language: 'auto', columns: 0, density: 'comfortable', textSize: 'normal', refreshMinutes: 30,
   showBadge: true,        // nombre de nouveautés dans le titre de l'onglet et sur l'icône de l'app
   dimReadArticles: true, units: 'metric',
+  phoneTabs: 'bottom',    // sur un téléphone, les onglets des pages : en bas de l'écran (« bottom ») ou en haut de la page (« top »)
+  swipePages: true,       // au doigt, glisser de côté pour changer de page
   singleKeys: true,       // raccourcis à une seule touche (R, E, M…) ; on les désactive quand ils gênent la saisie vocale
   unreadFirst: true,      // les articles nouveaux, puis non lus, passent devant ceux déjà lus
   dedupeArticles: true,   // une même nouvelle n'apparaît qu'une fois par page
@@ -304,7 +307,7 @@ const FEED = { sources: [], layout: 'list', ordering: 'balanced', showImages: tr
   youtubeSync: false, youtubeSyncedAt: 0 };   // chaînes tenues à jour d'après les abonnements du compte Google relié
 const WEATHER = { locationName: 'Montréal, Québec', latitude: 45.5019, longitude: -73.5674, showDetails: true,
   showHourly: true, hourlyCount: 12, showDaily: true, dailyCount: 7, showAlerts: true,
-  showAmounts: true, showAir: true, showRadar: true };   // quantités de neige et de pluie, qualité de l'air, bouton du radar
+  showAmounts: true, showAir: true, showRadar: true, showSoon: true, notifyRain: false };   // quantités de neige et de pluie, qualité de l'air, bouton du radar
 const COMMUTE = { routes: [], provider: 'osrm', showAlternates: true, tomtomKey: '', hassURL: '', hassToken: '',
   // Notification quand un trajet est plus long que d'habitude d'au moins `alertExtra` minutes, ces jours-là (0 = dimanche), entre ces heures.
   alertOn: false, alertStart: '06:30', alertEnd: '09:00', alertDays: [1, 2, 3, 4, 5], alertExtra: 10 };
@@ -507,8 +510,14 @@ export function topicClusters(articles) {
   return assigned;
 }
 
-const CALENDAR = { calendars: [], days: 7, showLocation: true, showEnded: false };
-export const calendarSource = (name = '', url = '') => ({ id: uuid(), name, url, enabled: true, colorHex: '' });
+const CALENDAR = { calendars: [], days: 7, showLocation: true, showEnded: false, remind: 0 };
+/** Minutes d'avance offertes pour le rappel d'un rendez-vous (0 : aucun). */
+export const REMIND_CHOICES = [0, 5, 10, 15, 30, 60];
+/**
+ * Source d'un agenda. `type` : 'ics' (une adresse, qui est un secret), 'caldav' (un compte : serveur, nom et mot de passe) ou 'hass' (les
+ * calendriers de Home Assistant, par la connexion de la section `home`). `only` : calendriers retenus, tous si la liste est vide.
+ */
+export const calendarSource = (name = '', url = '', type = 'ics') => ({ id: uuid(), name, url, enabled: true, colorHex: '', type, user: '', password: '', home: '', only: [] });
 const STANDINGS = { leagues: [], showStandings: true, showLeaders: true, showTeams: true, upcoming: 5, playoffLine: true, grouping: 'conference', onlyMine: false };
 const HASS = { url: '', token: '', entities: [], allowControl: true, live: true, showHistory: true };
 export const hassEntity = (entity = '', name = '') => ({ id: uuid(), entity, name, enabled: true });
@@ -524,9 +533,25 @@ const NOTES = { mode: 'list', text: '', items: [] };
 export const noteItem = (text = '') => ({ id: uuid(), text, done: false });
 const MAIL = { accounts: [], webmail: '', showSender: true, showPreview: false };
 export const mailAccount = () => ({ id: uuid(), name: '', enabled: true, protocol: 'imap', host: '', port: 993, security: 'tls', user: '', password: '', folder: '' });
-const OWN = { links: LINKS, image: IMAGE, notes: NOTES, mail: MAIL };
+/** Offres d'Hydro-Québec qui comptent des événements de pointe (données ouvertes) : [code, nom]. */
+export const HYDRO_OFFERS = [['CPC-D', 'Crédit hivernal (tarif D)'], ['TPC-DPC', 'Tarif Flex D'], ['CPC-G', 'Crédit hivernal (tarif G)'], ['TPC-GPC', 'Tarif Flex G'], ['GDP-Affaires', 'Gestion de la demande (affaires)']];
+/** Ce qu'une section Hydro-Québec va chercher, pour dire ce qui n'a pas répondu. */
+export const HYDRO_PARTS = [['outages', 'Pannes'], ['planned', 'Interruptions planifiées'], ['peaks', 'Événements de pointe']];
+export const HYDRO_RADIUS = [1, 2, 5, 10, 25, 50];
+const HYDRO = { locationName: '', latitude: null, longitude: null, precise: false, radius: 5, showOutages: true, showPlanned: true, offer: '', notifyOutage: false, notifyPlanned: false, notifyPeak: false };
+/** Un point du Québec (ou tout près) : ailleurs, Hydro-Québec n'a rien à dire. */
+export const inQuebec = (latitude, longitude) => latitude >= 44.9 && latitude <= 62.7 && longitude >= -79.9 && longitude <= -56.9;
+const OWN = { links: LINKS, image: IMAGE, notes: NOTES, mail: MAIL, hydro: HYDRO };
 /** Intervalles offerts pour une image, en secondes. */
 export const IMAGE_SECONDS = [10, 30, 60, 300, 900, 3600];
+/** Ce qu'une section peut contenir au plus. L'interface s'arrête là et le dit : rien ne se perd sans un mot. */
+export const LIMITS = { links: 60, images: 20, notes: 500, noteItem: 300, note: 20000, mailboxes: 8, entities: 60, symbols: 40 };
+/** Liste pleine : ce qui est déjà coché cède la place, le plus ancien d'abord. Sans élément coché, ce qui dépasse. */
+export function trimNotes(list) {
+  const out = [...list];
+  while (out.length > LIMITS.notes) { const done = out.findIndex((x) => x.done); out.splice(done >= 0 ? done : LIMITS.notes, 1); }
+  return out;
+}
 const items = (list, make, max) => (Array.isArray(list) ? list : []).filter((x) => x && typeof x === 'object').map((x) => ({ ...make(), ...x, id: typeof x.id === 'string' && x.id ? x.id : uuid() })).slice(0, max);
 const texts = (obj, keys, max = 500) => { for (const key of keys) obj[key] = String(obj[key] ?? '').slice(0, max); };
 /** Réglages propres aux sections de ces types, complétés et ramenés à ce qui est permis. */
@@ -535,22 +560,30 @@ function ownOptions(s, raw) {
   if (!OWN[s.kind]) return;
   const o = s[s.kind] = { ...clone(OWN[s.kind]), ...(raw[s.kind] && typeof raw[s.kind] === 'object' ? raw[s.kind] : {}) };
   if (s.kind === 'links') {
-    o.items = items(o.items, linkItem, 60);
-    for (const x of o.items) texts(x, ['name', 'url', 'icon', 'checkURL']);
+    o.items = items(o.items, linkItem, LIMITS.links);
+    for (const x of o.items) { texts(x, ['name', 'icon']); texts(x, ['url', 'checkURL'], 2000); }
     if (!['grid', 'list'].includes(o.layout)) o.layout = 'grid';
   } else if (s.kind === 'image') {
-    o.items = items(o.items, imageItem, 20);
-    for (const x of o.items) { texts(x, ['name', 'link']); texts(x, ['url'], 2000); x.proxy = x.proxy === true; }
+    o.items = items(o.items, imageItem, LIMITS.images);
+    for (const x of o.items) { texts(x, ['name']); texts(x, ['url', 'link'], 2000); x.proxy = x.proxy === true; }
     if (!IMAGE_SECONDS.includes(o.seconds)) o.seconds = IMAGE.seconds;
   } else if (s.kind === 'notes') {
-    o.items = items(o.items, noteItem, 200);
-    for (const x of o.items) { texts(x, ['text'], 300); x.done = x.done === true; }
-    texts(o, ['text'], 20000);
+    o.items = trimNotes(items(o.items, noteItem, 5000));
+    for (const x of o.items) { texts(x, ['text'], LIMITS.noteItem); x.done = x.done === true; }
+    texts(o, ['text'], LIMITS.note);
     if (!['list', 'note'].includes(o.mode)) o.mode = 'list';
+  } else if (s.kind === 'hydro') {
+    texts(o, ['locationName'], 120);
+    const placed = [o.latitude, o.longitude].every((x) => typeof x === 'number' && Number.isFinite(x)) && Math.abs(o.latitude) <= 90 && Math.abs(o.longitude) <= 180;
+    if (!placed) o.latitude = o.longitude = null;
+    if (!HYDRO_RADIUS.includes(o.radius)) o.radius = HYDRO.radius;
+    if (!HYDRO_OFFERS.some(([id]) => id === o.offer)) o.offer = '';
+    for (const key of ['precise', 'showOutages', 'showPlanned', 'notifyOutage', 'notifyPlanned', 'notifyPeak']) o[key] = o[key] === true;
   } else {
-    o.accounts = items(o.accounts, mailAccount, 8);
+    o.accounts = items(o.accounts, mailAccount, LIMITS.mailboxes);
     for (const x of o.accounts) {
-      texts(x, ['name', 'host', 'user', 'password', 'folder'], 300);
+      texts(x, ['name', 'host', 'user', 'folder'], 300);
+      texts(x, ['password'], 4000);
       if (!['imap', 'jmap'].includes(x.protocol)) x.protocol = 'imap';
       if (!['tls', 'starttls', 'none'].includes(x.security)) x.security = 'tls';
       x.port = Math.min(65535, Math.max(1, Math.round(Number(x.port)) || 993));
@@ -577,6 +610,15 @@ export const alertColor = (alert) => (ALERT_LABELS[alert?.color] ? t(ALERT_LABEL
 /** « Avertissement de neige (jaune) ». */
 export const alertName = (alert) => (alertColor(alert) ? `${alert.name} (${alertColor(alert)})` : alert.name);
 /** Jour d'un instant, dans un fuseau : « 2026-12-01 ». */
+/** Un article s'ouvre-t-il dans Lookout (vidéo, épisode, lecteur choisi par défaut), ou sur son site ? */
+export function opensHere(article, section, general) {
+  if (section?.feed?.playInline !== false && (youtubeVideoID(article.link) || article.audio)) return true;
+  return Boolean(general?.readerDefault && article.link && !youtubeVideoID(article.link) && article.link !== article.audio);
+}
+/** Le fil d'un sujet suivi (Google Actualités). */
+export const isTopicFeed = (url) => /^https:\/\/news\.google\.com\/rss\/search\?/.test(String(url));
+/** « 1 décembre » -> « 1er décembre » : le seul jour qui ne se dit pas comme un nombre, en français. */
+export const firstOfMonth = (text) => text.replace(/(^|[^\d])1 (?=(janv|févr|mars|avr|mai|juin|juil|août|sept|oct|nov|déc))/i, '$11er ');
 export const dayIn = (ms, timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms);
 /** Prévisions du jour même et des suivants : celles d'hier, quand le service ne répond plus depuis la veille, ne passent pas pour celles d'aujourd'hui. */
 export function daysAhead(weather, now = Date.now()) {
@@ -748,7 +790,27 @@ export function defaultConfig() {
     sections: [newSection('weather'), news, commute, scores, tech, sportsNews, world, economy, hn] };
 }
 
+/** Une section qu'on ajoute commence par ce que les autres savent déjà : Hydro-Québec, le lieu de la météo. */
+export function seedSection(s, config) {
+  if (s.kind !== 'hydro' || s.hydro.latitude !== null) return s;
+  const w = config.sections.find((x) => x.kind === 'weather' && inQuebec(x.weather.latitude, x.weather.longitude))?.weather;
+  if (w) Object.assign(s.hydro, { locationName: w.locationName, latitude: w.latitude, longitude: w.longitude, precise: false });
+  return s;
+}
+
 export const newPage = (name) => ({ id: uuid(), name });
+/** Change la place d'une page. Retirée entre-temps sur un autre appareil, elle ne déplace rien. */
+export function movePageIn(pages, id, offset) {
+  const i = pages.findIndex((p) => p.id === id), j = i + offset;
+  if (i >= 0 && pages[j]) [pages[i], pages[j]] = [pages[j], pages[i]];
+}
+/** Retire une page ; ses sections passent sur la première. Il en reste toujours une. */
+export function removePageFrom(config, id) {
+  const i = config.pages.findIndex((p) => p.id === id);
+  if (i < 0 || config.pages.length < 2) return;
+  config.pages.splice(i, 1);
+  for (const s of config.sections) if (s.page === id) { s.page = config.pages[0].id; s.column = -1; }
+}
 
 /** Ligues d'une section, complétées. La LCF passait par ESPN, qui ne la suit plus : elle passe par son propre fil. */
 const leagues = (list) => (Array.isArray(list) ? list : []).map((x) => ({ ...league('', ''), ...x, teams: Array.isArray(x.teams) ? x.teams : [] }))
@@ -767,6 +829,7 @@ export function normalize(input) {
   // Intervalle de mise à jour : toujours une valeur offerte dans les réglages (30 minutes sinon).
   if (!REFRESH_CHOICES.includes(config.general.refreshMinutes)) config.general.refreshMinutes = 30;
   if (!TEXT_SIZES[config.general.textSize]) config.general.textSize = 'normal';
+  if (!['bottom', 'top'].includes(config.general.phoneTabs)) config.general.phoneTabs = 'bottom';
   for (const [key, fallback] of [['quietStart', GENERAL.quietStart], ['quietEnd', GENERAL.quietEnd], ['morningTime', GENERAL.morningTime]]) config.general[key] = clockTime(config.general[key], fallback);
   for (const raw of input.sections) {
     if (!raw || !KINDS[raw.kind]) continue;
@@ -791,14 +854,32 @@ export function normalize(input) {
     s.api = { ...API, ...(raw.api ?? {}) };
     s.releases = { ...RELEASES, ...(raw.releases ?? {}) };
     s.calendar = { ...CALENDAR, ...(raw.calendar ?? {}) };
-    s.calendar.calendars = (Array.isArray(s.calendar.calendars) ? s.calendar.calendars : []).map((x) => ({ ...calendarSource(), ...x }));
+    if (!REMIND_CHOICES.includes(s.calendar.remind)) s.calendar.remind = 0;
+    s.calendar.calendars = (Array.isArray(s.calendar.calendars) ? s.calendar.calendars : []).filter((x) => x && typeof x === 'object').map((x) => ({ ...calendarSource(), ...x }));
+    for (const c of s.calendar.calendars) {
+      if (!['ics', 'caldav', 'hass'].includes(c.type)) c.type = 'ics';
+      texts(c, ['name', 'user', 'home'], 300);
+      texts(c, ['url', 'password'], 4000);   // un jeton peut être long
+      // Nom et mot de passe tapés dans l'adresse d'un compte : ils vont à leur place, où le mot de passe est gardé secret.
+      const typed = c.type === 'caldav' && /^(\w+:\/\/)([^/?#@:]*)(?::([^/?#@]*))?@/.exec(c.url.trim());
+      if (typed) {
+        const word = (x) => { try { return decodeURIComponent(x); } catch { return x; } };
+        c.url = typed[1] + c.url.trim().slice(typed[0].length);
+        c.user ||= word(typed[2]);
+        c.password ||= word(typed[3] ?? '');
+      }
+      // Chaque sorte de source n'a que ses champs : un mot de passe ne reste pas derrière un calendrier qui n'en a plus.
+      if (c.type !== 'caldav') c.user = c.password = '';
+      if (c.type !== 'hass') c.home = '';
+      c.only = (c.type === 'ics' || !Array.isArray(c.only) ? [] : c.only).filter((x) => typeof x === 'string' && x).map((x) => x.slice(0, 1000)).slice(0, 60);
+    }
     s.standings = { ...STANDINGS, ...(raw.standings ?? {}) };
     s.standings.leagues = leagues(s.standings.leagues);
     if (!['conference', 'division'].includes(s.standings.grouping)) s.standings.grouping = 'conference';
     s.hass = { ...HASS, ...(raw.hass ?? {}) };
-    s.hass.entities = (Array.isArray(s.hass.entities) ? s.hass.entities : []).filter((x) => x && typeof x === 'object').map((x) => ({ ...hassEntity(), ...x })).slice(0, 60);
+    s.hass.entities = (Array.isArray(s.hass.entities) ? s.hass.entities : []).filter((x) => x && typeof x === 'object').map((x) => ({ ...hassEntity(), ...x })).slice(0, LIMITS.entities);
     s.stocks = { ...STOCKS, ...(raw.stocks ?? {}) };
-    s.stocks.symbols = (Array.isArray(s.stocks.symbols) ? s.stocks.symbols : []).filter((x) => x && typeof x === 'object').map((x) => ({ ...stockSymbol(), ...x })).slice(0, 40);
+    s.stocks.symbols = (Array.isArray(s.stocks.symbols) ? s.stocks.symbols : []).filter((x) => x && typeof x === 'object').map((x) => ({ ...stockSymbol(), ...x })).slice(0, LIMITS.symbols);
     ownOptions(s, raw);
     if (!config.pages.some((p) => p.id === s.page)) s.page = config.pages[0].id;   // page inconnue ou supprimée
     config.sections.push(s);
@@ -834,12 +915,13 @@ export function fetchSignature(s, units) {
     : s.kind === 'sports' ? [s.sports.leagues.map((l) => [l.id, l.path, l.enabled, l.provider, l.key]), s.sports.showYesterday, s.sports.showUpcoming, s.sports.apiSportsKey,
       s.sports.showStandings, s.sports.leagues.map((l) => l.teams.map((x) => x.id))]
     : s.kind === 'releases' ? s.releases
-    : s.kind === 'calendar' ? [s.calendar.calendars.map((c) => [c.id, c.url, c.enabled, c.name, c.colorHex]), s.calendar.days, s.calendar.showEnded]
+    : s.kind === 'calendar' ? [s.calendar.calendars.map((c) => [c.id, c.url, c.enabled, c.name, c.colorHex, ...(c.type === 'ics' ? [] : [c.type, c.user, c.password, c.home, c.only])]), s.calendar.days, s.calendar.showEnded]
     : s.kind === 'hass' ? [s.hass.url, s.hass.token, s.hass.entities.map((e) => [e.id, e.entity, e.enabled]), s.hass.showHistory]
     : s.kind === 'standings' ? [s.standings.leagues.map((l) => [l.id, l.name, l.path, l.enabled, l.provider, l.key, l.teams.map((x) => x.id)]), s.standings.showStandings, s.standings.showLeaders, s.standings.showTeams, s.standings.upcoming, s.standings.grouping, s.maxItems]
     : s.kind === 'stocks' ? s.stocks.symbols.map((x) => [x.id, x.symbol, x.enabled])
     : s.kind === 'links' ? [s.links.check, s.links.items.map((x) => [x.id, x.url, x.enabled, x.check, x.checkURL])]
     : s.kind === 'mail' ? s.mail.accounts
+    : s.kind === 'hydro' ? [s.hydro.latitude, s.hydro.longitude, s.hydro.radius, s.hydro.showOutages, s.hydro.showPlanned, s.hydro.offer]
     : LOCAL_KINDS.has(s.kind) ? []
     : [s.api, s.title];
   return JSON.stringify([s.kind, units, data]);

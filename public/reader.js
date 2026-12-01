@@ -2,9 +2,23 @@
 // n'est exécuté ici. On passe d'un article à l'autre de la même liste sans refermer.
 import { h, raw, icon, sfIcon, fmt, t, api, openDialog, share } from './ui.js';
 import { modelName } from './shared.js';
+import { getLang } from './i18n.js';
 
 const picture = (src, alt = '') => h('img', { src, alt: raw(alt), loading: 'lazy', referrerpolicy: 'no-referrer', onError: (e) => e.target.remove() });
 const text = (value) => document.createTextNode(value);
+const isWeb = (url) => /^https?:\/\//i.test(url ?? '');
+
+/** Texte d'un bloc : ses passages en gras, en italique, et ses liens. */
+function words(b) {
+  if (!b.runs) return text(b.text);
+  return b.runs.map(({ t: said, b: bold, i: italic, h: href }) => {
+    let node = text(said);
+    if (italic) node = h('em', {}, node);
+    if (bold) node = h('strong', {}, node);
+    return isWeb(href) ? h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, node) : node;
+  });
+}
+const figure = (src, alt, caption) => { const img = picture(src, alt); return h('figure', {}, img, caption && h('figcaption', {}, text(caption))); };
 
 /** Blocs de texte d'une page -> éléments. Les éléments de liste qui se suivent forment une seule liste. */
 function blocksView(page, images) {
@@ -13,74 +27,149 @@ function blocksView(page, images) {
     const b = blocks[i];
     if (b.type === 'li') {
       const items = [];
-      while (blocks[i]?.type === 'li') items.push(h('li', {}, text(blocks[i++].text)));
+      while (blocks[i]?.type === 'li') items.push(h('li', { 'data-say': '' }, words(blocks[i++])));
       i--;
       out.push(h('ul', {}, items));
-    } else if (b.type === 'img') out.push(h('figure', {}, picture(b.src, b.alt)));
-    else out.push(h(b.type === 'h' ? 'h3' : b.type === 'quote' ? 'blockquote' : b.type === 'pre' ? 'pre' : 'p', {}, text(b.text)));
+    } else if (b.type === 'img') out.push(figure(b.src, b.alt, b.caption));
+    else out.push(h(b.type === 'h' ? 'h3' : b.type === 'quote' ? 'blockquote' : b.type === 'pre' ? 'pre' : 'p', b.type === 'pre' ? {} : { 'data-say': '' }, words(b)));
   }
-  const lead = images && page.image && page.blocks[0]?.type !== 'img' && picture(page.image);
-  return [lead && h('figure', {}, lead), ...out].filter(Boolean);
+  const lead = images && page.image && page.blocks[0]?.type !== 'img' && page.blocks.find((b) => b.type === 'img' && b.src === page.image);
+  if (images && page.image && page.blocks[0]?.type !== 'img') out.unshift(figure(page.image, '', lead?.caption));
+  return out;
+}
+
+/** Langue d'un texte, d'après ses mots les plus courants : 'fr', 'en', ou vide. */
+export function guessLang(sample) {
+  const count = (pattern) => (sample.toLowerCase().match(pattern) ?? []).length;
+  const fr = count(/\b(le|la|les|des|une|est|dans|pour|que|qui|sur|avec|du|au|pas)\b/g), en = count(/\b(the|and|of|to|is|in|that|for|with|on|was|are|it)\b/g);
+  return fr + en < 8 || Math.abs(fr - en) < 4 ? '' : fr > en ? 'fr' : 'en';
+}
+
+// --- Écouter l'article, par la voix de l'appareil ---
+/** Phrases d'un texte, assez courtes pour que toutes les voix les disent jusqu'au bout. */
+const sentences = (value) => (value.match(/[^.!?…]+[.!?…]+["»”)]*\s*|[^.!?…]+$/g) ?? [value]).flatMap((s) => s.match(/.{1,220}(?:\s|$)|.{1,220}/g) ?? []).map((s) => s.trim()).filter(Boolean);
+function voiceFor(lang) {
+  const all = globalThis.speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith(lang));
+  return all.find((v) => /[-_]ca/i.test(v.lang) && v.localService) ?? all.find((v) => v.default) ?? all.find((v) => v.localService) ?? all[0] ?? null;
+}
+/** Lit les éléments à voix haute, l'un après l'autre. `onState(état)` : 'lit', 'pause' ou 'fini'. */
+function speaker(elements, lang, onState) {
+  const synth = globalThis.speechSynthesis, list = elements.flatMap((el) => sentences(el.textContent).map((said) => ({ el, said })));
+  let at = 0, turn = 0, marked = null;
+  const mark = (el) => { if (marked === el) return; marked?.classList.remove('spoken'); marked = el; el?.classList.add('spoken'); el?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
+  const say = () => {
+    if (at >= list.length) { mark(null); at = 0; return onState('fini'); }
+    const mine = ++turn, { el, said } = list[at], line = new SpeechSynthesisUtterance(said), voice = voiceFor(lang);
+    line.lang = voice?.lang ?? (lang === 'en' ? 'en-CA' : 'fr-CA');
+    if (voice) line.voice = voice;
+    line.onend = () => { if (mine === turn) { at++; say(); } };
+    line.onerror = (e) => { if (mine === turn && e.error !== 'canceled' && e.error !== 'interrupted') { at++; say(); } };
+    mark(el);
+    synth.speak(line);
+  };
+  return { start() { synth.cancel(); onState('lit'); say(); }, pause() { turn++; synth.cancel(); onState('pause'); }, stop() { turn++; synth.cancel(); mark(null); } };
 }
 
 /**
  * Ouvre un article. `list` : les articles entre lesquels on se déplace ; `images` : montrer les images ; `on` : ce que le
- * tableau de bord sait faire (opened, isSaved, toggleSaved — nul si l'on ne peut pas garder —, summarize : a-t-on une clé).
+ * tableau de bord sait faire (opened, isSaved, toggleSaved — nul si l'on ne peut pas garder —, summarize : a-t-on une clé,
+ * load(article) : le texte d'un article).
  */
 export function openReader(first, { list = [first], images = true, singleKeys = true, on }) {
-  let at = Math.max(0, list.findIndex((a) => a.id === first.id)), turn = 0, closed = false;
+  let at = Math.max(0, list.findIndex((a) => a.id === first.id)), turn = 0, closed = false, voice = null;
   if (!list.some((a) => a.id === first.id)) list = [first, ...list];
-  const meta = h('div', { class: 'a-meta' }), title = h('h2', {}), summary = h('aside', { class: 'reader-summary', hidden: true, 'aria-live': 'polite' }), body = h('div', { class: 'reader-body' });
+  const meta = h('div', { class: 'a-meta' }), title = h('h2', { 'data-say': '' }), tools = h('div', { class: 'reader-tools' }), summary = h('aside', { class: 'reader-summary', hidden: true, 'aria-live': 'polite' }), body = h('div', { class: 'reader-body' });
   // Le texte a le focus : les flèches verticales, la barre d'espace et Page suivante le font défiler.
-  const scroll = h('div', { class: 'reader-scroll', tabindex: '0', 'data-focus': '' }, h('article', { class: 'reader-text' }, meta, title, summary, body));
+  const scroll = h('div', { class: 'reader-scroll', tabindex: '0', 'data-focus': '' }, h('article', { class: 'reader-text' }, meta, title, tools, summary, body));
   const actions = h('div', { class: 'actions' });
   const skeleton = (n) => h('div', { class: 'skeleton', role: 'status', 'aria-label': 'Chargement' }, Array.from({ length: n }, () => h('i')));
+  const hush = () => { voice?.stop(); voice = null; };
   let shut = () => {};
 
   function show(i) {
     at = i;
+    hush();
     const article = list[at], mine = ++turn, current = () => !closed && mine === turn;
+    const asked = { url: article.link, id: article.id, title: article.title, source: article.source, date: article.date };
     on.opened(article);
     meta.textContent = [article.source, article.date && fmt.ago(article.date)].filter(Boolean).join(' · ');
     title.textContent = article.title;
     summary.hidden = true;
+    tools.replaceChildren();
     body.replaceChildren(skeleton(12));
     scroll.scrollTop = 0;
-    const keep = on.toggleSaved && h('button', { class: 'btn', 'data-act': 'keep', 'aria-pressed': String(on.isSaved(article)), title: 'À lire plus tard', onClick: async (e) => {
+    const keep = on.toggleSaved && h('button', { class: 'btn', 'data-act': 'keep', 'aria-pressed': String(on.isSaved(article)), title: 'À lire plus tard', 'aria-label': 'À lire plus tard', onClick: async (e) => {
       const button = e.currentTarget;
       button.setAttribute('aria-pressed', String(!on.isSaved(article)));
       await on.toggleSaved(article);
       button.setAttribute('aria-pressed', String(on.isSaved(article)));
     } }, sfIcon('bookmark.fill'), h('span', { class: 'wide-only' }, 'À lire plus tard'));
-    // Résumé par Claude : offert quand le profil a une clé (la sienne, dans Réglages → Résumé par courriel, ou la clé partagée).
-    const summarize = on.summarize && h('button', { class: 'btn', title: 'Résumer', onClick: async (e) => {
-      const button = e.currentTarget;
-      button.disabled = true;
-      summary.hidden = false;
-      summary.replaceChildren(skeleton(4));
-      try {
-        const done = await api('/api/reader/summary', { method: 'POST', body: { url: article.link }, asViewed: false });
-        if (!current()) return;
-        summary.replaceChildren(h('h3', {}, 'En bref'), h('ul', {}, done.points.map((p) => h('li', {}, text(p)))), h('small', {}, t('Résumé par {0}. À vérifier dans le texte.', modelName(done.model))));
-      } catch (error) {
-        if (!current()) return;
-        summary.replaceChildren(h('span', { class: 'note' }, icon('warning'), text(error.message)));
-        button.disabled = false;
-      }
-    } }, sfIcon('bolt.fill'), h('span', { class: 'wide-only' }, 'Résumer'));
     const step = (delta, label, ic) => h('button', { class: 'btn', disabled: !list[at + delta], title: label, 'aria-label': label, onClick: () => show(at + delta) }, icon(ic));
     const several = list.length > 1 && h('span', { class: 'reader-steps' }, step(-1, 'Article précédent', 'left'), h('small', { class: 'a-meta' }, raw(`${at + 1} / ${list.length}`)), step(1, 'Article suivant', 'right'));
-    actions.replaceChildren(...[keep, summarize, h('button', { class: 'btn', title: 'Partager', 'aria-label': 'Partager', onClick: () => share(article.title, article.link) }, icon('share')), several, h('span', { class: 'grow' }),
-      h('a', { class: 'btn', href: article.link, target: '_blank', rel: 'noopener noreferrer', title: 'Ouvrir sur le site' }, icon('open'), h('span', { class: 'wide-only' }, 'Ouvrir sur le site')),
+    actions.replaceChildren(...[keep, h('button', { class: 'btn', title: 'Partager', 'aria-label': 'Partager', onClick: () => share(article.title, article.link) }, icon('share')), several, h('span', { class: 'grow' }),
+      h('a', { class: 'btn', href: article.link, target: '_blank', rel: 'noopener noreferrer', title: 'Ouvrir sur le site', 'aria-label': 'Ouvrir sur le site' }, icon('open'), h('span', { class: 'wide-only' }, 'Ouvrir sur le site')),
       h('button', { class: 'btn primary', onClick: () => shut() }, 'Fermer')].filter(Boolean));
-    api('/api/reader', { method: 'POST', body: { url: article.link }, asViewed: false }).then((page) => {
+
+    /** Ce qu'on peut faire du texte une fois qu'il est là. */
+    const offer = (page) => {
+      const sample = page.blocks.filter((b) => b.text).map((b) => b.text).join(' ').slice(0, 4000), lang = guessLang(sample) || page.lang || getLang();
+      // Résumé et traduction par Claude : offerts quand le profil a une clé (la sienne, dans Réglages → Résumé par courriel, ou la clé partagée).
+      const summarize = on.summarize && h('button', { class: 'btn small', onClick: async (e) => {
+        const button = e.currentTarget;
+        button.disabled = true;
+        summary.hidden = false;
+        summary.replaceChildren(skeleton(4));
+        try {
+          const done = await api('/api/reader/summary', { method: 'POST', body: asked, asViewed: false });
+          if (!current()) return;
+          summary.replaceChildren(h('h3', {}, 'En bref'), h('ul', {}, done.points.map((p) => h('li', {}, text(p)))), h('small', {}, t('Résumé par {0}. À vérifier dans le texte.', modelName(done.model))));
+        } catch (error) {
+          if (!current()) return;
+          summary.replaceChildren(h('span', { class: 'note' }, icon('warning'), text(error.message)));
+          button.disabled = false;
+        }
+      } }, sfIcon('bolt.fill'), 'Résumer');
+      const translate = on.summarize && lang !== getLang() && h('button', { class: 'btn small', 'aria-pressed': 'false', onClick: async (e) => {
+        const button = e.currentTarget;
+        hush();
+        listenState('fini');
+        if (button.getAttribute('aria-pressed') === 'true') { button.setAttribute('aria-pressed', 'false'); return fill(page); }
+        button.disabled = true;
+        try {
+          const done = await api('/api/reader/translate', { method: 'POST', body: asked, asViewed: false });
+          if (!current()) return;
+          button.setAttribute('aria-pressed', 'true');
+          fill({ ...page, ...done, lang: getLang() }, h('p', { class: 'a-meta reader-note' }, t(done.partial ? 'Début de l’article, traduit par {0}. À vérifier dans le texte.' : 'Traduit par {0}. À vérifier dans le texte.', modelName(done.model))), done.title);
+        } catch (error) { if (current()) document.dispatchEvent(new CustomEvent('lookout:notice', { detail: error.message })); } finally { button.disabled = false; }
+      } }, icon('translate'), 'Traduire');
+      // Lu à voix haute par l'appareil : rien ne part ailleurs.
+      const listen = 'speechSynthesis' in globalThis && h('button', { class: 'btn small', onClick: () => {
+        if (listen.dataset.state === 'lit') return voice.pause();
+        voice ??= speaker([title, ...body.querySelectorAll('[data-say]')], body.lang.slice(0, 2) || lang, listenState);
+        voice.start();
+      } });
+      const listenState = (state) => { if (!listen || !current()) return; listen.dataset.state = state; listen.replaceChildren(icon(state === 'lit' ? 'pause' : 'play'), text(t(state === 'lit' ? 'Pause' : state === 'pause' ? 'Reprendre' : 'Écouter'))); if (state === 'fini') voice = null; };
+      listenState('fini');
+      tools.replaceChildren(...[listen, translate, summarize].filter(Boolean));
+      const fill = (shown, note = null, heading = null) => {
+        title.textContent = heading || article.title;
+        body.lang = shown.lang || lang;
+        title.lang = heading ? getLang() : '';
+        body.replaceChildren(...[note, ...blocksView(shown, images), shown.locked && shown.words < 400 && h('p', { class: 'a-meta reader-note' }, icon('key'), 'Ce site réserve la suite de cet article à ses abonnés.')].filter(Boolean));
+        scroll.scrollTop = 0;
+      };
+      fill(page, page.fromFeed ? h('p', { class: 'a-meta reader-note' }, 'La page de l’article ne se laisse pas lire ici : voici le texte que son fil en donne.') : null);
+    };
+    on.load(asked).then((page) => {
       if (!current()) return;
       meta.textContent = [page.site || article.source, page.byline, article.date && fmt.ago(article.date), t('{0} min de lecture', page.minutes)].filter(Boolean).join(' · ');
-      body.replaceChildren(...blocksView(page, images));
+      offer(page);
     }).catch((error) => {
       if (!current()) return;
-      body.replaceChildren(h('div', { class: 'error-state' }, icon('warning'), h('span', {}, text(error.message)),
-        h('a', { class: 'btn primary', href: article.link, target: '_blank', rel: 'noopener noreferrer' }, icon('open'), 'Ouvrir sur le site')));
+      // Au moins ce que le fil en dit.
+      body.replaceChildren(...[images && isWeb(article.image) && figure(article.image, ''), article.summary && h('p', {}, text(article.summary)),
+        h('div', { class: 'error-state' }, icon('warning'), h('span', {}, text(error.message)),
+          h('a', { class: 'btn primary', href: article.link, target: '_blank', rel: 'noopener noreferrer' }, icon('open'), 'Ouvrir sur le site'))].filter(Boolean));
     });
   }
 
@@ -88,7 +177,7 @@ export function openReader(first, { list = [first], images = true, singleKeys = 
     shut = close;
     show(at);
     return [scroll, actions];
-  }, { cls: 'dialog reader', label: first.title, onClose: () => { closed = true; } });
+  }, { cls: 'dialog reader', label: first.title, onClose: () => { closed = true; hush(); } });
   // D'un article à l'autre : les flèches, ou J et K. S garde l'article.
   scroll.closest('.dialog').addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;

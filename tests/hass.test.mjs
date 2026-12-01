@@ -120,3 +120,40 @@ test('image d’une caméra : seulement une image, seulement une caméra', async
   await assert.rejects(cameraImage(access, 'camera.x/../../states'), /Entité invalide/);
   await assert.rejects(cameraImage(access, 'sensor.temperature_salon'), /Entité invalide/);
 });
+
+test('un Home Assistant muet n’est attendu qu’une fois, pas une fois par entité', async (t) => {
+  let asked = 0;
+  const mute = http.createServer((req) => { asked++; req.socket.destroy(); }).listen(0, '127.0.0.1');
+  await new Promise((resolve) => mute.once('listening', resolve));
+  t.after(() => mute.close());
+  const entities = Array.from({ length: 6 }, (_, i) => ({ id: `e${i}`, entity: `sensor.s${i}`, enabled: true }));
+  await assert.rejects(fetchHass({ url: `http://127.0.0.1:${mute.address().port}`, token: 'essai', entities }), /Home Assistant/);
+  assert.equal(asked, 2, 'une entité, et un second essai');
+});
+
+test('listes de tâches : leurs éléments, ce qu’elles permettent, et les commandes', async (t) => {
+  const lists = { 'todo.epicerie': [{ uid: 'a', summary: 'Lait', status: 'needs_action', due: '2026-12-24' }, { uid: 'b', summary: 'Pain', status: 'completed' }, { summary: 'Sans numéro', status: 'needs_action' }], 'todo.lecture': [] }, sent = [];
+  const ha = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    res.setHeader('Content-Type', 'application/json');
+    const id = req.url.split('/').pop();
+    if (req.method === 'GET') return res.end(JSON.stringify({ entity_id: id, state: '2', attributes: { friendly_name: id, supported_features: id === 'todo.epicerie' ? 7 : 0 } }));
+    if (req.url === '/api/services/todo/get_items?return_response') return res.end(JSON.stringify({ changed_states: [], service_response: Object.fromEntries(Object.entries(lists).map(([x, items]) => [x, { items }])) }));
+    sent.push([req.url.replace('/api/services/', ''), JSON.parse(body)]);
+    res.end('[]');
+  });
+  await new Promise((resolve) => ha.listen(0, '127.0.0.1', resolve));
+  t.after(() => { ha.closeAllConnections(); ha.close(); });
+  const options = { url: `http://127.0.0.1:${ha.address().port}`, token: 'x', showHistory: false, entities: [{ id: '1', entity: 'todo.epicerie' }, { id: '2', entity: 'todo.lecture' }] };
+  const [list, other] = (await fetchHass(options)).entities;
+  assert.deepEqual(list.items.map((x) => [x.uid, x.text, x.done, x.due]), [['a', 'Lait', false, '2026-12-24'], ['Sans numéro', 'Sans numéro', false, null], ['b', 'Pain', true, null]], 'à faire d’abord');
+  assert.deepEqual([list.adds, list.removes, list.edits, other.adds, other.items], [true, true, true, false, []]);
+  await callHass(options, 'todo.epicerie', 'add', '  Œufs ');
+  await callHass(options, 'todo.epicerie', 'check', { uid: 'a', done: true });
+  await callHass(options, 'todo.epicerie', 'remove', { uid: 'b' });
+  await callHass(options, 'todo.epicerie', 'clear');
+  assert.deepEqual(sent, [['todo/add_item', { entity_id: 'todo.epicerie', item: 'Œufs' }], ['todo/update_item', { entity_id: 'todo.epicerie', item: 'a', status: 'completed' }], ['todo/remove_item', { entity_id: 'todo.epicerie', item: 'b' }], ['todo/remove_completed_items', { entity_id: 'todo.epicerie' }]]);
+  await assert.rejects(callHass(options, 'todo.epicerie', 'add', '   '), /Valeur invalide/);
+  await assert.rejects(callHass(options, 'todo.epicerie'), /ne peut pas être actionnée/);
+});

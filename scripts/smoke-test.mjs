@@ -143,12 +143,16 @@ await check('deux appareils : un enregistrement parti d\'une version périmée e
   const { config: current } = await refused.json();
   expect(current.sections[0].title === 'Changé sur le Mac' && current.revision === done.revision, 'la version en place n\'est pas renvoyée');
   expect((await request('/api/config', { method: 'PUT', ...json({ ...phone, revision: undefined }) })).status === 409, 'un enregistrement sans version a été accepté');
+  // Une page fermée avant la réponse demande, en se rouvrant, lesquels de ses envois sont arrivés.
+  const numbered = await (await request('/api/config', { method: 'PUT', ...json({ ...part, revision: done.revision, ticket: 'envoi-1' }) })).json();
+  expect(!('ticket' in numbered) && JSON.stringify((await (await request('/api/config?tickets=envoi-1,envoi-2')).json()).received) === '["envoi-1"]', 'un envoi reçu n\'est pas reconnu');
+  expect(!('received' in await (await request('/api/config?tickets=envoi-2')).json()), 'un envoi jamais reçu est reconnu');
   // Synchronisation : rien de neuf, puis les réglages et les articles lus changés ailleurs.
-  const idle = await (await request(`/api/sync?config=${done.revision}&read=&saved=`)).json();
+  const idle = await (await request(`/api/sync?config=${numbered.revision}&read=&saved=`)).json();
   expect(!idle.config && idle.changes === null && Array.isArray(idle.saved), `synchronisation inattendue : ${JSON.stringify(idle).slice(0, 200)}`);
-  expect((await (await request(`/api/sync?config=ancienne&read=${idle.read}&saved=${idle.savedStamp}`)).json()).config?.revision === done.revision, 'les réglages changés ailleurs ne sont pas renvoyés');
+  expect((await (await request(`/api/sync?config=ancienne&read=${idle.read}&saved=${idle.savedStamp}`)).json()).config?.revision === numbered.revision, 'les réglages changés ailleurs ne sont pas renvoyés');
   await request('/api/read', { method: 'POST', ...json({ add: ['a', 'b'], remove: ['a'] }) });
-  const after = await (await request(`/api/sync?config=${done.revision}&read=${idle.read}&saved=${idle.savedStamp}`)).json();
+  const after = await (await request(`/api/sync?config=${numbered.revision}&read=${idle.read}&saved=${idle.savedStamp}`)).json();
   expect(JSON.stringify(after.changes) === JSON.stringify([['a', 1], ['b', 1], ['a', 0]]) && !after.saved && !after.config, `changements inattendus : ${JSON.stringify(after.changes)}`);
   expect((await request('/api/config?replace=1', { method: 'PUT', ...json(config) })).status === 200, 'remise en état refusée');
 });
@@ -229,6 +233,12 @@ await check('profils : copie des réglages, indépendance, droits et mots de pas
   expect(received.sections.at(-1).title === 'Marque du profil admin' && received.sections.at(-1).id !== firstID, 'la section reçue est inattendue');
   received.sections.pop();   // une fois la page rechargée, l'invitée peut la supprimer pour de bon
   expect((await (await request('/api/config', { method: 'PUT', ...json(received) }, guestCookie)).json()).sections.length === stale.sections.length, 'la section reçue ne se supprime pas');
+
+  // L'adresse que portent les courriels de tous vient d'un administrateur, pas de ce qu'annonce un autre profil.
+  const announced = (host, who) => request('/api/config', { headers: { 'X-Forwarded-Proto': 'https', 'X-Forwarded-Host': host } }, who);
+  await announced('lookout.exemple.test', cookie);
+  await announced('piege.exemple.test', guestCookie);
+  expect((await (await request('/api/server')).json()).seenURL === 'https://lookout.exemple.test', 'un simple utilisateur a changé l\'adresse des courriels');
 
   // Présence : l'administrateur voit qui est en ligne et depuis quels appareils.
   const seen = (await (await request('/api/users')).json()).find((u) => u.id === guest.id);
@@ -343,6 +353,39 @@ await check('nouvelles cartes : mots de passe jamais renvoyés, et contenu priv�
   expect((await request('/api/history', view, there)).status === 403, 'un administrateur lit l’historique d’un autre profil');
   expect((await request(`/api/users/${other.id}`, { method: 'DELETE' })).status === 200, 'suppression refusée');
   expect((await request('/api/config?replace=1', { method: 'PUT', ...json(config) })).status === 200, 'remise en état refusée');
+});
+await check('ouverture : tout ce qu’il faut d’un coup, rien sans connexion', async () => {
+  const closed = await (await request('/api/start', {}, '')).json();
+  expect(closed.auth && !closed.auth.user && !closed.config && !closed.sections, 'des réglages sont donnés sans connexion');
+  const all = await (await request(`/api/start?page=${config.pages[0].id}`)).json();
+  expect(all.auth.user && all.config.sections.length === config.sections.length && all.about.version && all.sections && typeof all.sections === 'object', 'réponse incomplète');
+});
+await check('agenda : mot de passe d’un compte CalDAV jamais renvoyé, et jamais envoyé ailleurs', async () => {
+  const own = structuredClone(config), section = { ...structuredClone(own.sections[0]), id: crypto.randomUUID(), kind: 'calendar', title: 'Agenda', enabled: true,
+    calendar: { calendars: [{ id: 'c1', name: 'Compte', type: 'caldav', url: 'http://127.0.0.1:1/dav/', user: 'moi', password: 'SECRET-AGENDA-1', enabled: true }, { id: 'c2', name: 'Lien', url: 'http://127.0.0.1:1/SECRET-AGENDA-2.ics', enabled: true }], days: 7 } };
+  own.sections.push(section);
+  const texts = [await (await request('/api/config?replace=1', { method: 'PUT', ...json(own) })).text(), await (await request('/api/config')).text(), await (await request(`/api/section/${section.id}`)).text(),
+    await (await request(`/api/calendar/list?section=${section.id}&id=c1`)).text()];
+  expect(texts.every((x) => !x.includes('SECRET-AGENDA')), 'un secret est renvoyé');
+  expect(JSON.parse(texts[1]).sections.find((s) => s.id === section.id).calendar.calendars[0].user === 'moi', 'compte perdu');
+  expect((await request(`/api/calendar/list?section=${section.id}&id=c2`)).status === 404 && (await request(`/api/calendar/list?section=${section.id}&id=x`)).status === 404, 'calendrier inattendu');
+  expect((await request('/api/calendar/list?section=x&id=x', {}, '')).status === 401, 'liste donnée sans connexion');
+  expect((await request('/api/config?replace=1', { method: 'PUT', ...json(config) })).status === 200, 'remise en état refusée');
+});
+await check('versions des réglages : propres au profil, on y revient, et le texte gardé aussi lui est propre', async () => {
+  const own = await (await request('/api/config')).json(), title = own.sections[0].title;
+  own.sections[0].title = 'Titre essayé';
+  await request('/api/config', { method: 'PUT', ...json(own) });
+  await request('/api/config/reset', { method: 'POST', ...json({}) });
+  const list = await (await request('/api/config/versions')).json();
+  expect(Array.isArray(list) && list.length > 0 && list.every((v) => v.id && v.at && !v.config), `liste inattendue : ${JSON.stringify(list).slice(0, 200)}`);
+  expect((await request('/api/config/versions', {}, '')).status === 401, 'versions lisibles sans connexion');
+  expect((await request('/api/config/versions', { method: 'POST', ...json({ restore: '../../users' }) })).status === 404, 'version inconnue acceptée');
+  const back = await request('/api/config/versions', { method: 'POST', ...json({ restore: list[0].id }) });
+  expect(back.status === 200 && (await (await request('/api/config')).json()).sections[0].title === 'Titre essayé', 'retour en arrière sans effet');
+  own.sections[0].title = title;
+  expect((await request('/api/config?replace=1', { method: 'PUT', ...json(config) })).status === 200, 'remise en état refusée');
+  expect((await request('/api/saved-text/inconnu')).status === 404 && (await request('/api/saved-text/inconnu', {}, '')).status === 401, 'texte inconnu servi');
 });
 await check('serveur : réglages réservés aux administrateurs, noms cachés à l’écran de connexion', async () => {
   expect((await request('/api/server', {}, '')).status === 401, 'réglages du serveur lisibles sans connexion');

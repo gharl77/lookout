@@ -1,7 +1,7 @@
 // Configuration : valeurs par défaut, et secrets jamais renvoyés au navigateur.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalize, defaultConfig, newSection, calendarSource, SECRET_MASK, KINDS, KIND_REFRESH, REFRESH_CHOICES } from '../public/shared.js';
+import { normalize, defaultConfig, newSection, newPage, movePageIn, removePageFrom, calendarSource, noteItem, trimNotes, LIMITS, SECRET_MASK, KINDS, KIND_REFRESH, REFRESH_CHOICES } from '../public/shared.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -147,4 +147,33 @@ test('mise à jour : les jetons déjà en place restent valables à toutes leurs
   assert.equal(bindings.fresh, false);
   for (const [secret, url] of [['jeton', 'http://10.0.0.5:8123'], ['jeton', 'https://maison.test/'], ['application/json', 'https://a.test/z'], ['application/json', 'https://b.test/z']]) bindings.check(secret, url);
   assert.throws(() => bindings.check('jeton', 'http://pirate.test'), /ressaisissez/);
+});
+
+test('pages : déplacées ou retirées par leur identifiant ; une page déjà partie n’en emporte pas une autre', () => {
+  const pages = ['Un', 'Deux', 'Trois'].map(newPage), names = (list) => list.map((p) => p.name).join();
+  movePageIn(pages, pages[0].id, 1);
+  assert.equal(names(pages), 'Deux,Un,Trois');
+  movePageIn(pages, pages[0].id, -1);
+  movePageIn(pages, pages[2].id, 1);
+  for (const offset of [1, -1]) movePageIn(pages, 'partie', offset);
+  assert.equal(names(pages), 'Deux,Un,Trois');
+  const config = { pages, sections: pages.map((p, i) => ({ id: `s${i}`, page: p.id, column: 2 })) };
+  removePageFrom(config, 'partie');
+  assert.equal(names(config.pages), 'Deux,Un,Trois');
+  const gone = pages[1].id;
+  removePageFrom(config, gone);
+  removePageFrom(config, gone);
+  assert.deepEqual([names(config.pages), config.sections.map((s) => [s.page, s.column])], ['Deux,Trois', [[pages[0].id, 2], [pages[0].id, -1], [pages[1].id, 2]]]);
+  for (const p of [...config.pages]) removePageFrom(config, p.id);
+  assert.equal(config.pages.length, 1, 'la dernière reste');
+});
+
+test('limites : une liste pleine garde ce qui reste à faire ; une longue adresse n’est pas coupée', () => {
+  const list = Array.from({ length: LIMITS.notes + 2 }, (_, i) => ({ ...noteItem(`n${i}`), done: i === 3 || i === 7 }));
+  const kept = trimNotes(list);
+  assert.deepEqual([kept.length, kept.some((x) => x.text === 'n3' || x.text === 'n7'), kept.at(-1).text], [LIMITS.notes, false, `n${LIMITS.notes + 1}`], 'les éléments cochés cèdent la place');
+  assert.equal(trimNotes(list.map((x) => ({ ...x, done: false }))).at(-1).text, `n${LIMITS.notes - 1}`);
+  const url = `https://exemple.test/?${'x'.repeat(1500)}`;
+  const [links, image, notes] = normalize({ sections: [{ kind: 'links', links: { items: [{ url, checkURL: url }] } }, { kind: 'image', image: { items: [{ url, link: url }] } }, { kind: 'notes', notes: { items: list, text: 'y'.repeat(30000) } }] }).sections;
+  assert.deepEqual([links.links.items[0].url, links.links.items[0].checkURL, image.image.items[0].link, notes.notes.items.length, notes.notes.text.length], [url, url, url, LIMITS.notes, LIMITS.note]);
 });

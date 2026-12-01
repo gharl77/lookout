@@ -1,7 +1,7 @@
 # Lookout
 
 [![Docker image](https://github.com/gharl77/lookout/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/lookout/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.12.1-blue)
+![Version](https://img.shields.io/badge/version-2026.12.2-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platforms](https://img.shields.io/badge/platforms-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
@@ -18,15 +18,16 @@ without editing a single file.
 
 - One small container, no database, no external dependency
 - Multi-user: each person has a profile with their own sections, sources and preferences
-- Works in any browser; on iPhone it can be added to the Home Screen like an app
+- Works in any browser; on iPhone it can be added to the Home Screen like an app, with tabs under your thumb and a swipe from one page to the next
 - Light and dark themes, accent colour, adjustable density and column count
 - Several pages (tabs), drag-and-drop layout with undo, and a badge on articles published since your last visit
 - Follow a site or a topic by pasting its address or a few words; import and export your feeds (OPML); listen to your podcasts
-- Search across every article and calendar, a “Read later” list, a reading history, filters and followed keywords
-- Calendar (iCal), live Home Assistant (states, controls, cameras, curves), stocks and currencies, standings and leaders of your leagues
+- Built-in article reader (text, images, listening, translation and summary), search across every article and calendar, a “Read later” list that can be read offline, a reading history, filters and followed keywords
+- Calendar (iCal, CalDAV, Home Assistant) with reminders and online meetings, live Home Assistant (states, controls, lists, cameras, curves), stocks and currencies, standings and leaders of your leagues, Hydro-Québec outages and peak demand events
 - Links and the status of your services, images and cameras, notes and lists, unread mail
-- Notifications on iPhone, iPad, Mac and PC: weather alerts, your teams' games, new articles, unusually long commutes, outages of your services, morning summary, quiet hours
-- Opens offline with the last data received, and right away after a restart
+- Notifications on iPhone, iPad, Mac and PC: weather alerts, your teams' games, new articles, unusually long commutes, rain on its way, events, power outages, outages of your services, morning summary, quiet hours
+- Opens at once, even offline, with the last data received; what you do offline is sent when the network is back
+- Previous versions of your settings, and undo for every deletion
 - Sign in with a password or a passkey (Face ID, Touch ID)
 - Display mode for a wall screen or a TV
 - A new profile is welcomed by a few questions that set up its dashboard
@@ -37,20 +38,21 @@ without editing a single file.
 
 | Section | Source | Key required |
 |---|---|---|
-| RSS feeds and podcasts | Any RSS, Atom or JSON Feed, found from the address of the site; topics followed through Google News; keyword filters and four layouts; a catalogue of 24 categories and over 170 feeds | No |
+| RSS feeds and podcasts | Any RSS, Atom or JSON Feed, found from the address of the site; topics followed through Google News and Bing; keyword filters and four layouts; a catalogue of 24 categories and over 170 feeds | No |
 | YouTube | Latest videos from your channels, played inside Lookout; list maintained by hand, imported from Google Takeout or synced with a Google account | No (Google client ID for syncing) |
-| Weather | [Open-Meteo](https://open-meteo.com) (stand-in: MET Norway), with amounts, air quality, and Environment Canada alerts and radar | No |
+| Weather | [Open-Meteo](https://open-meteo.com) (stand-in: MET Norway), with amounts, the next two hours, air quality, and Environment Canada alerts and radar | No |
 | Commute | OSRM, TomTom (live traffic) or a Home Assistant sensor, with an alert when a route takes unusually long | TomTom only |
 | Sports scores | ESPN, HockeyTech (QMJHL, PWHL, OHL, WHL, AHL), cfl.ca (CFL), API-Sports — pick teams per league, standings, live games refreshed every minute | API-Sports only |
 | Standings and statistics | ESPN, HockeyTech, cfl.ca — standings, playoff race, leaders, your teams' sheets | No |
-| Calendar | The iCal address of your calendars (Google, iCloud, Outlook, `.ics` files) | No |
-| Home Assistant | Live states, controls, cameras and curves of the entities you choose | Your Home Assistant token |
+| Calendar | The iCal address of your calendars (Google, iCloud, Outlook, `.ics` files), a CalDAV account (iCloud, Nextcloud, Stalwart…) or Home Assistant calendars | App password for CalDAV |
+| Home Assistant | Live states, controls, to-do lists, cameras and curves of the entities you choose | Your Home Assistant token |
 | Stocks and currencies | Yahoo Finance | No |
+| Hydro-Québec | Power outages around an address, planned interruptions, peak demand events (open data) | No |
 | JSON API | Any API returning a list, mapped by field path | Depends on the API |
 | Releases | New series seasons (TVmaze) and movies in theatres or upcoming (TMDB) | TMDB only |
 | Links and services | Your favourite addresses, with the status of each service and its certificate | No |
 | Images and cameras | Any self-updating image: webcam, camera on the local network, map | No |
-| Notes and lists | A free note or a checklist, on all your devices | No |
+| Notes and lists | A free note or a checklist you can reorder, on all your devices | No |
 | Unread mail | Your IMAP or JMAP mailboxes, read-only | App password |
 | Email summary | The essentials of your pages and sections every morning, by Claude (Anthropic API); set up in Settings, no card | Yes, billed per use |
 
@@ -156,7 +158,7 @@ The container runs as UID/GID `1000:1000` and must be able to write to `/data`.
 | Tag | Description |
 |---|---|
 | `latest` | Latest build of the `main` branch |
-| `2026.12.1` | A specific release |
+| `2026.12.2` | A specific release |
 | `test` | Development branch, to try things before a release |
 
 Images are built for `linux/amd64` and `linux/arm64`.

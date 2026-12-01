@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { parseICS, eventsBetween, fetchCalendar } from '../lib/calendar.js';
+import { parseICS, eventsBetween, fetchCalendar, meetingLink, tidyText } from '../lib/calendar.js';
+import { calendarSource } from '../public/shared.js';
 
 const ics = (body) => `BEGIN:VCALENDAR\r\nX-WR-CALNAME:Essai\r\n${body.trim().replace(/\n/g, '\r\n')}\r\nEND:VCALENDAR\r\n`;
 const ZONE = 'America/Toronto';
@@ -156,4 +157,56 @@ test('« Mettre à jour maintenant » redemande vraiment le calendrier', async (
   assert.equal((await fetchCalendar(options, ZONE)).events[0].title, 'version 1');
   assert.equal((await fetchCalendar(options, ZONE)).events[0].title, 'version 1', 'le même calendrier n’est pas redemandé deux fois de suite');
   assert.equal((await fetchCalendar(options, ZONE, { fresh: true })).events[0].title, 'version 2');
+});
+
+// --- Version 2026.12.2 : détails, réunions en ligne, calendriers de Home Assistant ---
+test('réunion en ligne : reconnue où qu’elle soit, et dite par le service quand il le dit', () => {
+  const link = (x) => meetingLink(x);
+  assert.equal(link({ said: ['https://meet.google.com/abc-defg-hij'] }), 'https://meet.google.com/abc-defg-hij');
+  assert.equal(link({ location: 'Salle 2 / https://us02web.zoom.us/j/123456?pwd=abc' }), 'https://us02web.zoom.us/j/123456?pwd=abc');
+  assert.equal(link({ description: 'Rejoindre : <https://teams.microsoft.com/l/meetup-join/19%3ameeting_x%40thread.v2/0?context=a>.' }), 'https://teams.microsoft.com/l/meetup-join/19%3ameeting_x%40thread.v2/0?context=a');
+  assert.equal(link({ location: 'https://visio.exemple.test/salle' }), 'https://visio.exemple.test/salle');
+  assert.equal(link({ location: '123, rue des Érables', description: 'Plan : https://exemple.test/plan', link: 'https://exemple.test' }), null);
+  assert.equal(link({ said: ['javascript:alert(1)'] }), null);
+});
+
+test('description : en texte, sans HTML ni pavé de connexion', () => {
+  assert.equal(tidyText('<p>Ordre du jour</p><ul><li>Un</li><li>Deux</li></ul><a href="https://exemple.test/x">le document</a><script>alert(1)</script>'), 'Ordre du jour\n• Un\n• Deux\nle document (https://exemple.test/x)');
+  assert.equal(tidyText('Bonjour\n\n\n\n-::~:~::~:~:~:~::-\nRejoindre Google Meet\nNe pas modifier\n-::~:~::~:~:~::-'), 'Bonjour');
+  assert.equal(tidyText('a < b &amp; c'), 'a < b & c');
+  assert.ok(tidyText('mot '.repeat(2000)).length <= 1501);
+});
+
+test('un événement .ics avec son lieu, sa description et sa réunion', () => {
+  const ics = ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:a', 'DTSTART:20261201T150000Z', 'DTEND:20261201T160000Z', 'SUMMARY:Revue', 'LOCATION:https://zoom.us/j/99', 'URL:https://agenda.test/a', 'DESCRIPTION:Un\\nDeux\\, trois', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  const [e] = eventsBetween(ics, Date.UTC(2026, 11, 1), Date.UTC(2026, 11, 2), 'America/Toronto').events;
+  assert.deepEqual([e.location, e.join, e.link, e.description], ['', 'https://zoom.us/j/99', 'https://agenda.test/a', 'Un\nDeux, trois']);
+});
+
+test('calendriers de Home Assistant : heures, journées entières, choix, section disparue', async (t) => {
+  const seen = [], soon = Date.now() + 3600e3, tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0, 10), after = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10);
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    seen.push(url.pathname);
+    res.setHeader('Content-Type', 'application/json');
+    if (req.headers.authorization !== 'Bearer bon') { res.statusCode = 401; return res.end('{}'); }
+    if (url.pathname === '/api/calendars') return res.end(JSON.stringify([{ entity_id: 'calendar.famille', name: 'Famille' }, { entity_id: 'calendar.dechets', name: 'Déchets' }, { entity_id: 'sensor.x', name: 'x' }]));
+    if (url.pathname === '/api/calendars/calendar.famille') { assert.ok(Date.parse(url.searchParams.get('end')) > Date.parse(url.searchParams.get('start'))); return res.end(JSON.stringify([{ uid: 'f', summary: 'Souper', start: { dateTime: new Date(soon).toISOString() }, end: { dateTime: new Date(soon + 3600e3).toISOString() }, location: 'Chez Maman\n123 rue', description: 'Dessert' }])); }
+    if (url.pathname === '/api/calendars/calendar.dechets') return res.end(JSON.stringify([{ summary: 'Bac bleu', start: { date: tomorrow }, end: { date: after } }, { summary: 'sans date' }]));
+    res.statusCode = 404; res.end('{}');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const hass = { url: `http://127.0.0.1:${server.address().port}`, token: 'bon' }, source = (only = []) => ({ ...calendarSource('', '', 'hass'), home: 's1', only }), home = (id) => (id === 's1' ? hass : null);
+  const all = await fetchCalendar({ calendars: [source()], days: 7 }, 'America/Toronto', { home });
+  assert.deepEqual(all.events.map((e) => [e.title, e.allDay, e.calendar, e.location, e.description]), [['Souper', false, 'Famille', 'Chez Maman, 123 rue', 'Dessert'], ['Bac bleu', true, 'Déchets', '', '']]);
+  assert.equal(all.events[0].start, Math.floor(soon));
+  assert.deepEqual((await fetchCalendar({ calendars: [source(['calendar.dechets'])], days: 7 }, 'America/Toronto', { home })).events.map((e) => e.title), ['Bac bleu']);
+  await assert.rejects(fetchCalendar({ calendars: [{ ...source(), home: 'disparue' }], days: 7 }, 'America/Toronto', { home }), /n'existe plus/);
+  // Un jeton refusé n'est présenté qu'une fois.
+  const wrong = { calendars: [source()], days: 7 }, refused = { home: () => ({ ...hass, token: 'mauvais' }) };
+  seen.length = 0;
+  await assert.rejects(fetchCalendar(wrong, 'America/Toronto', refused), /Jeton Home Assistant refusé/);
+  await assert.rejects(fetchCalendar(wrong, 'America/Toronto', refused), /Jeton Home Assistant refusé/);
+  assert.equal(seen.length, 1);
 });

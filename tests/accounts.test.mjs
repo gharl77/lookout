@@ -10,7 +10,7 @@ import { Backups, latestBackup } from '../lib/backups.js';
 import { DamagedFile, UnreadableFile, inaccessible, restrict, writeJSON } from '../lib/files.js';
 import { ReadState, dayNumber } from '../lib/read-state.js';
 import { Limiter } from '../lib/limiter.js';
-import { newSection } from '../public/shared.js';
+import { newSection, calendarSource } from '../public/shared.js';
 
 const folder = (t) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lookout-comptes-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true })); return dir; };
 const PASSWORD = 'un-mot-de-passe';
@@ -367,4 +367,63 @@ test('mot de passe oublié : la commande dit quoi faire', (t) => {
   assert.match(run(dir, '').text, /reset-password "Nom"[\s\S]*Alex/);
   assert.equal(run(dir, 'Personne').code, 1);
   assert.match(run(path.join(dir, 'ailleurs'), 'Alex').text, /no account/);
+});
+
+// --- Version 2026.12.2 ---
+test('versions des réglages : gardées, bornées, et relues', (t) => {
+  const { dir, admin, profile } = installation(t, { backup: false }), accounts = new Accounts(dir);
+  const change = (title) => { const config = structuredClone(accounts.profile(admin.id).config); config.sections[0].title = title; accounts.saveConfig(admin.id, config); };
+  fs.rmSync(profile('versions'), { recursive: true, force: true });
+  const first = accounts.keepVersion(admin.id, 'importation');
+  change('Après');
+  const [version] = accounts.versions(admin.id);
+  assert.deepEqual([version.id, version.why, version.config.sections[0].title], [first, 'importation', 'Ma section à moi']);
+  assert.equal(titles(accounts, admin.id)[0], 'Après');
+  // Un fichier abîmé, ou étranger, ne gêne pas les autres.
+  fs.writeFileSync(profile('versions', `${Date.now() + 1}-jour.json`), '{"sections"');
+  fs.writeFileSync(profile('versions', 'autre.txt'), 'x');
+  assert.equal(accounts.versions(admin.id).length, 1);
+  // Au-delà de quarante, les plus anciennes sortent ; des jours passés, la première de chaque jour suffit.
+  fs.rmSync(profile('versions'), { recursive: true, force: true });
+  const now = Date.now(), DAY = 864e5, put = (at, why) => writeJSON(profile('versions', `${at}-${why}.json`), accounts.profile(admin.id).config);
+  for (let i = 0; i < 4; i++) put(now - 3 * DAY - i * 3600e3 * 0.1, 'jour');
+  for (let i = 0; i < 45; i++) put(now - 2 * DAY - i * 1000, 'importation');
+  accounts.keepVersion(admin.id, 'jour');
+  const kept = accounts.versions(admin.id);
+  assert.ok(kept.length <= 40, String(kept.length));
+  assert.equal(kept[0].why, 'jour');
+  assert.ok(kept.filter((v) => v.why === 'jour' && v.at < now - DAY).length <= 1);
+});
+
+test('texte des articles gardés : avec la liste, borné, retiré avec l’article', (t) => {
+  const { dir, admin, profile } = installation(t, { backup: false }), accounts = new Accounts(dir), page = (n) => ({ title: 'Un titre', blocks: Array.from({ length: n }, () => ({ type: 'p', text: 'x'.repeat(1000) })) });
+  accounts.keepText(admin.id, 'a', page(2));
+  assert.equal(accounts.savedText(admin.id, 'a'), null, 'pas dans la liste : rien n’est gardé');
+  accounts.keepArticle(admin.id, { id: 'a', title: 'Un titre', link: 'https://exemple.test/a' });
+  accounts.keepText(admin.id, 'a', page(2));
+  assert.equal(accounts.savedText(admin.id, 'a').blocks.length, 2);
+  accounts.keepText(admin.id, 'a', page(2000));
+  assert.ok(fs.statSync(profile('texts', fs.readdirSync(profile('texts'))[0])).size < 320e3);
+  accounts.dropArticles(admin.id, ['a']);
+  assert.deepEqual([accounts.savedText(admin.id, 'a'), fs.readdirSync(profile('texts'))], [null, []]);
+  fs.mkdirSync(profile('versions'), { recursive: true });
+  fs.chmodSync(profile('texts'), 0o000);
+  const told = inaccessible(dir);
+  fs.chmodSync(profile('texts'), 0o700);
+  assert.ok(process.getuid?.() === 0 || told.some((x) => x.endsWith('texts')), 'un dossier illisible est signalé au démarrage');
+});
+
+test('copie d’un profil ou d’une section : ni mot de passe de boîte, ni de compte CalDAV', (t) => {
+  const { dir, admin } = installation(t, { backup: false }), accounts = new Accounts(dir), other = accounts.create({ name: 'Autre', password: PASSWORD });
+  const agenda = newSection('calendar', { title: 'Agenda' }), config = structuredClone(accounts.profile(admin.id).config);
+  agenda.calendar.calendars = [{ ...calendarSource('Compte', 'https://dav.test', 'caldav'), user: 'alex', password: 'mdp' }, calendarSource('Lien', 'https://agenda.test/a.ics')];
+  config.sections.push(agenda);
+  accounts.saveConfig(admin.id, config);
+  const passwords = (id) => accounts.profile(id).config.sections.filter((s) => s.title === 'Agenda').map((s) => s.calendar.calendars.map((c) => [c.user, c.password, c.url]));
+  const expected = [['alex', '', 'https://dav.test'], ['', '', 'https://agenda.test/a.ics']];
+  accounts.addSection(other.id, accounts.profile(admin.id).config.sections.at(-1));
+  assert.deepEqual(passwords(other.id), [expected]);
+  accounts.copyProfile(admin.id, other.id);
+  assert.deepEqual(passwords(other.id), [expected]);
+  assert.equal(passwords(admin.id)[0][0][1], 'mdp', 'l’original garde le sien');
 });

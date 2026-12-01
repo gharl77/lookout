@@ -1,17 +1,19 @@
 // Lookout — tableau de bord.
-import { h, raw, icon, sfIcon, badge, fmt, t, tn, refreshTimes, keepCopy, forgetCopy, whenOffline, api, openMenu, openDialog, confirmDialog, hasOverlay, keepFocus, whenSignedOut, viewProfile } from './ui.js';
+import { h, raw, icon, sfIcon, badge, fmt, t, tn, refreshTimes, keepCopy, copyHere, copyTexts, renewCopy, forgetDevice, fromCopy, whenOffline, api, openMenu, openDialog, confirmDialog, hasOverlay, closeOverlays, keepFocus, whenSignedOut, viewProfile } from './ui.js';
 import { showAuth, showPasswordChange, signOut } from './auth.js';
 import { runOnboarding } from './onboarding.js';
 import { setLangProvider, resolveLang, getLang } from './i18n.js';
 import { cardBody, refreshImages, refreshNotes, shownArticles, setRankProvider, setTopicProvider, WMO } from './cards.js';
-import { KINDS, LOCAL_KINDS, TEXT_SIZES, FEED_CATALOG, template, youtubeSection, categorySection, newPage, fetchSignature, youtubeVideoID, articleFilter, articleKeys, topicClusters, searcher, fold } from './shared.js';
+import { KINDS, LOCAL_KINDS, TEXT_SIZES, FEED_CATALOG, template, youtubeSection, categorySection, newPage, fetchSignature, youtubeVideoID, articleFilter, articleKeys, topicClusters, searcher, fold, uuid, movePageIn, removePageFrom, seedSection, HYDRO_PARTS } from './shared.js';
 import { openSettings, refreshSettings } from './settings.js';
 import { openRadar } from './radar.js';
+import { openEvent, moments } from './event.js';
 import { followDialog } from './finder.js';
 import { openReader } from './reader.js';
 import { playAudio } from './player.js';
 import { accentColors } from './colors.js';
 import { merge, adopt } from './merge.js';
+import { SECRETS, SECRET_LISTS, ADDRESSED, waiting, hold, release, resume, slotOf } from './pending.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -19,6 +21,9 @@ const $ = (id) => document.getElementById(id);
 // refusé par le navigateur (navigation privée) : dans ce cas on s'en passe.
 function remembered(key) { try { return localStorage.getItem(key); } catch { return null; } }
 function remember(key, value) { try { localStorage.setItem(key, String(value)); } catch { /* stockage indisponible */ } }
+/** Empreinte courte d'un texte : l'adresse d'une icône change avec celle du site. */
+const shortHash = (text) => ([...String(text)].reduce((n, c) => (n * 31 + c.codePointAt(0)) | 0, 7) >>> 0).toString(36);
+const localStore = () => { try { return localStorage; } catch { return null; } };
 const state = {
   config: null,
   base: null,             // réglages tels que le serveur les a : ce qui en diffère reste à enregistrer
@@ -55,6 +60,7 @@ function applyLanguage() {
   const next = resolveLang(general().language, navigator.languages ?? [navigator.language]);
   const changed = next !== language;
   language = next;
+  if (!app.viewing) remember('lookout.langue', next);
   document.documentElement.lang = language;
   for (const [id, label] of [['btn-refresh', 'Actualiser'], ['btn-edit', 'Organiser'], ['btn-settings', 'Réglages']]) $(id).setAttribute('aria-label', t(label));
   $('btn-refresh').title = t('Recharger les sections (les sources sont interrogées selon leur intervalle)');
@@ -93,19 +99,19 @@ let lastSaved = '';      // réglages d'ici au dernier enregistrement
 let unsaved = false;     // le dernier enregistrement a échoué : on réessaie
 const isDirty = () => Boolean(state.base) && !app.viewing && JSON.stringify(state.config) !== lastSaved;
 
-/** Réponse du serveur : les réglages d'un côté, leur version et les messages à montrer de l'autre. */
-const split = ({ revision, notices = [], ...config }) => ({ revision, notices, config });
+/** Réponse du serveur : les réglages d'un côté, leur version et les messages à montrer de l'autre ; `before` : ceux qu'ils remplacent, mis de côté. */
+const split = ({ revision, notices = [], received = [], before, ...config }) => ({ revision, notices, received, before, config });
 /** Réglages reçus du serveur : ceux de la page, et la version dont ses changements partiront. */
 function takeConfig(answer) {
   const { revision, config } = split(answer);
   Object.assign(state, { config, base: structuredClone(config), revision });
   lastSaved = JSON.stringify(config);
+  releasePending();   // réglages remplacés (importation, réinitialisation) : ce qui attendait ne les concerne plus
 }
 function pendingChanges() {
   const known = new Map(state.base.sections.map((s) => [s.id, JSON.stringify(s)])), { sections, ...rest } = state.config;
   return { ...rest, revision: state.revision, order: sections.map((s) => s.id), sections: sections.filter((s) => known.get(s.id) !== JSON.stringify(s)) };
 }
-const SECRETS = [['sports', 'apiSportsKey'], ['commute', 'tomtomKey'], ['commute', 'hassToken'], ['releases', 'tmdbKey'], ['hass', 'token'], ['api', 'headers']];
 /**
  * Après un enregistrement, la page ne garde d'un secret que ce que le serveur en montre : le masque d'une clé tapée ici,
  * ou rien si le masque envoyé ne correspondait à aucune (section importée d'ailleurs). Ce qui a été retapé entre-temps reste.
@@ -117,21 +123,54 @@ function settleSecrets(config, sent) {
     const was = before.get(s.id), now = after.get(s.id);
     delete s.copyOf;
     for (const [group, key] of SECRETS) settle(s[group], was?.[group], now?.[group], key);
-    for (const [list, key] of [[(x) => x?.calendar.calendars, 'url'], [(x) => x?.mail?.accounts, 'password'], [(x) => x?.image?.items, 'url']]) {
+    for (const [list, key] of SECRET_LISTS) {
       for (const item of list(s) ?? []) { delete item.copyOf; settle(item, list(was)?.find((x) => x.id === item.id), list(now)?.find((x) => x.id === item.id), key); }
     }
   }
+  for (const list of ADDRESSED) for (const s of state.config.sections) (list(s) ?? []).forEach((item, i) => {
+    const same = (x) => (item.id === undefined ? list(x)?.[i] : list(x)?.find((y) => y.id === item.id));
+    settle(item, same(before.get(s.id)), same(after.get(s.id)), 'url');
+  });
   settle(state.config.digest, sent.digest, config.digest, 'anthropicKey');
 }
+// Ce que le serveur n'a pas reçu, ou dont on ne sait pas s'il l'a reçu (la page se ferme, le réseau tombe), reste sur cet
+// appareil et sera repris à la prochaine ouverture. Chaque envoi porte un numéro : le serveur dit alors s'il l'a eu.
+const slot = uuid().slice(0, 8);
+let ticket = null, ticketFor = '', refusedFor = '', held = false;
+function holdPending() {
+  if (app.viewing || !app.user) return;
+  const now = JSON.stringify(state.config);
+  if (!isDirty() || now === refusedFor) return releasePending();
+  held = hold(localStore(), slot, { user: app.user.id, ticket: ticketFor === now ? ticket : null, base: state.base, config: state.config });
+}
+function releasePending() {
+  if (held) release(localStore(), [slotOf(slot)]);
+  held = false;
+}
+/** Reprend ce qu'une page fermée avait laissé, réuni à ce qui a pu changer ailleurs depuis. */
+function resumePending(entries, received) {
+  const config = resume(entries, app.user.id, state.config, received), others = entries.map((x) => x.key).filter((key) => key !== slotOf(slot));
+  if (!config) return release(localStore(), others);
+  state.config = config;
+  holdPending();
+  if (held) release(localStore(), others);
+  saveNow().then(() => { if (!unsaved) showNotice(t('Vos changements faits hors connexion ont été enregistrés.')); });
+}
+
 async function pushConfig(leaving, tries = 0) {
   if (!isDirty()) return;
   const sent = JSON.stringify(state.config);
+  ticket = uuid();
+  ticketFor = sent;
+  if (leaving) holdPending();
   try {
-    const { revision, config } = split(await api('/api/config', { method: 'PUT', body: pendingChanges(), keepalive: leaving }));
+    const answer = await api('/api/config', { method: 'PUT', body: { ...pendingChanges(), ticket }, keepalive: leaving }), { revision, config } = split(answer);
     const unchanged = JSON.stringify(state.config) === sent;
     Object.assign(state, { base: config, revision });
     settleSecrets(config, JSON.parse(sent));
     lastSaved = unchanged ? JSON.stringify(state.config) : sent;   // ce qui a changé pendant l'envoi suivra
+    renewCopy('/api/config', answer);
+    if (held) holdPending();
     if (unsaved) { unsaved = false; updateToolbar(); }
   } catch (error) {
     if (error.status === 409 && error.data?.config && tries < 4) {
@@ -139,8 +178,13 @@ async function pushConfig(leaving, tries = 0) {
       return pushConfig(leaving, tries + 1);
     }
     // Refus définitif (réglage invalide) : le répéter ne servirait à rien. Panne : on réessaie jusqu'à ce que ça passe.
-    if (error.status >= 400 && error.status < 500 && error.status !== 429) return showToast(t('Enregistrement impossible : {0}', error.message), 'OK', () => {}, { persistent: true });
+    if (error.status >= 400 && error.status < 500 && error.status !== 429) {
+      refusedFor = sent;
+      releasePending();
+      return showToast(t('Enregistrement impossible : {0}', error.message), 'OK', () => {}, { persistent: true });
+    }
     unsaved = true;
+    holdPending();
     updateToolbar();
     clearTimeout(retryTimer);
     retryTimer = setTimeout(() => saveNow(), 10e3);
@@ -155,11 +199,13 @@ function saveNow({ leaving = false } = {}) {
   return savePromise;
 }
 /** Réglages enregistrés par un autre appareil : repris ici, réunis à ce qui n'est pas encore enregistré. */
-function reconcile(answer) {
+function reconcile(answer, { quiet = false } = {}) {
   const { revision, config: theirs } = split(answer), clean = !isDirty(), before = new Map(state.config.sections.map((s) => [s.id, fetchSignature(s, general().units)]));
   adopt(state.config, structuredClone(clean ? theirs : merge(state.base, state.config, theirs)));
   Object.assign(state, { base: theirs, revision });
   lastSaved = clean ? JSON.stringify(state.config) : JSON.stringify(theirs);
+  if (quiet) return;   // à l'ouverture, la suite s'en charge
+  renewCopy('/api/config', answer);
   dataChanged();
   hideToast();   // « Annuler » remettrait aussi en arrière ce qui vient d'ailleurs
   renderAll();
@@ -185,7 +231,8 @@ function sync() {
     }
     const first = state.readRevision === null;
     state.readRevision = answer.read;
-    if (answer.saved) { state.savedStamp = answer.savedStamp; applySaved(answer.saved); }
+    if (answer.saved) { state.savedStamp = answer.savedStamp; applySaved(withGestes(answer.saved)); }
+    sendGestes();
     if (answer.changes === null && !first) {
       // Trop de changements pour les connaître un à un : les articles seront redemandés, avec leur état.
       for (const payload of state.data.values()) if (payload.articles) payload.nextUpdateAt = 0;
@@ -209,19 +256,22 @@ function applyReads(changes) {
 }
 // Rien n'attend quand on s'en va : ce qui reste à enregistrer part tout de suite, même si la page se ferme.
 function flushAll() {
+  if (!state.config) return;
   if (saveTimer || unsaved) saveNow({ leaving: true });
+  holdPending();
   flushRead(true);
 }
 window.addEventListener('pagehide', flushAll);
 document.addEventListener('visibilitychange', () => { if (document.hidden) flushAll(); });
-window.addEventListener('online', () => { if (unsaved) saveNow(); flushRead(); });
-window.addEventListener('beforeunload', (e) => { if (unsaved) e.preventDefault(); });
+window.addEventListener('online', () => { if (unsaved) saveNow(); flushRead(); sendGestes(); });
+window.addEventListener('beforeunload', (e) => { if (unsaved && !held) e.preventDefault(); });
 
 let renderTimer = null, syncTimer = null;
 /** À appeler après toute modification de la configuration. */
 function commit() {
   if (app.viewing) return;   // profil d'un autre, en lecture seule : rien n'est enregistré
   dataChanged();
+  if (unsaved) holdPending();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => saveNow(), 400);
   clearTimeout(renderTimer);
@@ -258,11 +308,13 @@ async function loadSection(id, force = false, { silent = false } = {}) {
   // Sans bruit (une carte « en direct » redemandée toutes les trente secondes) : rien ne tourne à l'écran.
   if (silent) quiet.add(id); else { state.loading.add(id); renderCard(id); updateToolbar(); }
   let payload;
+  const turn = gestures.get(id);
   // « force » : mise à jour immédiate demandée pour cette section seulement (le serveur la limite à une par minute).
   try { payload = await api(`/api/section/${encodeURIComponent(id)}${force ? '?force=1' : ''}`); }
   catch (error) { payload = { ...(state.data.get(id) ?? {}), error: error.message, sourceErrors: {} }; }
   if (silent) quiet.delete(id);
   if (state.signatures.get(id) !== signature) return;   // une demande plus récente est en cours
+  if (gestures.get(id) !== turn) { state.loading.delete(id); renderCard(id); return updateToolbar(); }   // un geste fait entre-temps en sait plus
   noteRead(payload.articles);
   state.data.set(id, payload);
   dataChanged();
@@ -357,39 +409,96 @@ document.addEventListener('visibilitychange', () => {
 // --- À lire plus tard ---
 // Les articles gardés sont enregistrés sur le serveur, par profil : on les retrouve sur tous ses appareils,
 // même une fois sortis des fils.
-function applySaved(list) {
+function applySaved(list, copy = true) {
   state.saved = list;
+  if (copy) renewCopy('/api/saved', list);
   const button = $('btn-saved');
   button.hidden = !list.length || Boolean(app.viewing);
   button.replaceChildren(sfIcon('bookmark.fill'), h('span', { class: 'count' }, String(list.length)));
   for (const s of visible()) if (state.data.get(s.id)?.articles) renderCard(s.id);
+  clearTimeout(textsTimer);
+  textsTimer = setTimeout(() => { if (offlineSince === null && !app.viewing) copyTexts(state.saved.map((a) => a.id)); }, 4000);   // une fois la page tranquille
 }
+let textsTimer = null;
 /** Article gardé qui est celui-ci : même identifiant, ou même adresse si elle n'appartient qu'à lui dans son fil. */
 const savedAs = (article) => state.saved.find((a) => a.id === article.id || (article.key && a.link === article.link));
+// Garder, retirer, ouvrir un article : fait ici tout de suite, puis dit au serveur. S'il ne répond pas, le geste reste sur l'appareil
+// et repart à son retour.
+const GESTES = 'lookout.gestes', GESTES_MAX = 400;
+let waitingGestes = [], gestesBusy = false, gestesTaken = false;   // { add } ou { remove } (à lire plus tard), { opened, at } (historique)
+function storeGestes() { try { if (waitingGestes.length) localStorage.setItem(GESTES, JSON.stringify({ user: app.user.id, list: waitingGestes.slice(-GESTES_MAX) })); else localStorage.removeItem(GESTES); } catch { /* stockage indisponible */ } }
+function takeGestes() {
+  if (gestesTaken) return;
+  gestesTaken = true;
+  let kept = null;
+  try { kept = JSON.parse(remembered(GESTES)); } catch { /* illisible */ }
+  if (kept?.user === app.user.id && Array.isArray(kept.list)) waitingGestes = [...kept.list, ...waitingGestes];
+}
+/** La liste du serveur, avec les gestes qu'il n'a pas encore reçus. */
+const withGestes = (list) => waitingGestes.reduce((all, g) => (g.add ? [{ ...g.add, savedAt: g.at }, ...all.filter((a) => a.id !== g.add.id)] : g.remove ? all.filter((a) => a.id !== g.remove) : all), list);
+async function sendGestes() {
+  if (gestesBusy || !waitingGestes.length || app.viewing) return;
+  gestesBusy = true;
+  try {
+    while (waitingGestes.length) {
+      const [first] = waitingGestes, batch = first.opened ? [first] : waitingGestes.slice(0, waitingGestes.findIndex((g) => g.opened) >>> 0);
+      const list = first.opened ? await api('/api/history', { method: 'POST', body: { add: first.opened, at: first.at } }) : await api('/api/saved', { method: 'POST', body: { changes: batch.map(({ add, remove }) => (add ? { add } : { remove })) } });
+      waitingGestes.splice(0, batch.length);
+      storeGestes();
+      if (!first.opened) applySaved(withGestes(list));
+    }
+  } catch (error) {
+    if (!error.offline && error.status < 500) {   // refusé (liste pleine) : le répéter ne servirait à rien
+      const refused = waitingGestes.shift();
+      storeGestes();
+      if (!refused.opened) { showNotice(error.message); api('/api/saved').then((list) => applySaved(withGestes(list))).catch(() => {}); }
+    }
+  } finally { gestesBusy = false; }
+}
+function noteGeste(geste) {
+  waitingGestes.push({ ...geste, at: Date.now() });
+  storeGestes();
+  if (!geste.opened) applySaved(withGestes(state.saved));
+  return sendGestes();
+}
 async function toggleSaved(article, section) {
   const saved = savedAs(article);
-  try {
-    applySaved(await api('/api/saved', { method: 'POST', body: saved ? { remove: [saved.id] }
-      : { add: { id: article.id, title: article.title, link: article.link, image: article.image, date: article.date, source: article.source || section?.title } } }));
-  } catch (error) { showNotice(error.message); }
+  await noteGeste(saved ? { remove: saved.id } : { add: { id: article.id, title: article.title, link: article.link, image: article.image, date: article.date, source: article.source || section?.title } });
 }
+/** Le texte d'un article ({ url, id, title, source, date }) : celui gardé avec lui s'il est « à lire plus tard », qui se lit aussi sans connexion. */
+async function loadText(asked) {
+  const kept = !app.viewing && state.saved.find((a) => a.id === asked.id || a.link === asked.url);
+  if (kept) try { return await api(`/api/saved-text/${encodeURIComponent(kept.id)}`); } catch (error) { if (error.status !== 404) throw error; }
+  return api('/api/reader', { method: 'POST', body: asked, asViewed: false });
+}
+/** Redessine une liste d'articles ; au clavier, on reste au même rang (ou sur `fallback` s'il n'en reste aucun). */
+function redrawList(body, children, fallback) {
+  const rows = () => [...body.querySelectorAll('.saved-item')], focused = body.contains(document.activeElement) ? document.activeElement : null;
+  const at = focused ? rows().indexOf(focused.closest('.saved-item')) : -1, kind = focused?.dataset.act ? `[data-act="${focused.dataset.act}"]` : 'a';
+  body.replaceChildren(...children);
+  if (focused) (rows()[Math.min(Math.max(0, at), rows().length - 1)]?.querySelector(kind) ?? fallback())?.focus({ preventScroll: true });
+}
+/** Lien d'un article d'une liste : lu ici si c'est le réglage, sinon dans un nouvel onglet ; dans les deux cas, noté comme ouvert. */
+const articleLink = (a, ...content) => h('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer', onClick: (e) => follow(e, a), onAuxclick: (e) => { if (e.button === 1) setTimeout(() => opened(a)); } }, ...content);
 function savedDialog() {
   openDialog((close) => {
     const body = h('div', { class: 'saved-list' });
-    const change = async (payload) => {
-      try { applySaved(await api('/api/saved', { method: 'POST', body: payload })); } catch (error) { showNotice(error.message); }
+    const change = (ids) => {
+      for (const id of ids) waitingGestes.push({ remove: id, at: Date.now() });
+      storeGestes();
+      applySaved(withGestes(state.saved));
+      sendGestes();
       if (state.saved.length) draw(); else close();
     };
-    const draw = () => body.replaceChildren(...state.saved.map((a) => h('div', { class: 'saved-item' },
-      h('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer', onClick: (e) => { if (openHere(a, null, e)) e.preventDefault(); } }, h('span', { class: 'a-title' }, raw(a.title || a.link)),
-        h('span', { class: 'a-meta' }, raw([a.source, a.date && fmt.ago(a.date)].filter(Boolean).join(' · ')))),
-      readable(a) && h('button', { class: 'icon-btn', title: 'Lire ici', 'aria-label': t('{0} : {1}', t('Lire ici'), a.title), onClick: () => readArticle(a) }, icon('reader')),
-      h('button', { class: 'icon-btn', title: 'Retirer de la liste', 'aria-label': t('Retirer {0}', a.title), onClick: () => change({ remove: [a.id] }) }, icon('close')))));
+    const draw = () => redrawList(body, state.saved.map((a) => h('div', { class: 'saved-item' },
+      articleLink(a, h('span', { class: 'a-title' }, raw(a.title || a.link)), h('span', { class: 'a-meta' }, raw([a.source, a.date && fmt.ago(a.date)].filter(Boolean).join(' · ')))),
+      readable(a) && h('button', { class: 'icon-btn', 'data-act': 'read', title: 'Lire ici', 'aria-label': t('{0} : {1}', t('Lire ici'), a.title), onClick: () => readArticle(a) }, icon('reader')),
+      h('button', { class: 'icon-btn', 'data-act': 'remove', title: 'Retirer de la liste', 'aria-label': t('Retirer {0}', a.title), onClick: () => change([a.id]) }, icon('close')))), () => null);
     draw();
     return [h('h3', {}, 'À lire plus tard'), body,
       h('div', { class: 'actions' },
         h('button', { class: 'btn', onClick: async () => {
-          if (await confirmDialog('Vider la liste ?', 'Tous les articles gardés seront retirés de la liste.', 'Vider')) change({ clear: true });
+          if (await confirmDialog('Vider la liste ?', 'Tous les articles gardés seront retirés de la liste.', 'Vider')) change(state.saved.map((a) => a.id));
         } }, 'Tout retirer'),
         h('button', { class: 'btn primary', onClick: close }, 'Terminé'))];
   }, { cls: 'dialog wide' });
@@ -435,7 +544,8 @@ function opened(article, section = null) {
   if (app.viewing) return;
   setRead([article.id], true);
   if (general().keepHistory === false || !article.link) return;
-  api('/api/history', { method: 'POST', keepalive: true, body: { add: { id: article.id, title: article.title, link: article.link, source: article.source || (section && t(section.title)) || '', date: article.date } } }).catch(() => { /* l'historique n'est pas essentiel */ });
+  const add = { id: article.id, title: article.title, link: article.link, source: article.source || (section && t(section.title)) || '', date: article.date };
+  api('/api/history', { method: 'POST', keepalive: true, body: { add } }).catch((error) => { if (error.offline) noteGeste({ opened: add }); });
 }
 /** Écoute un épisode dans la barre du bas. */
 function playEpisode(article, section = null) {
@@ -446,21 +556,43 @@ function playEpisode(article, section = null) {
  * Ouvre un article comme le ferait sa carte : une vidéo ou un épisode sur place, le lecteur intégré s'il est choisi par
  * défaut. Sinon, et avec Cmd/Ctrl/Maj, renvoie faux : le lien ouvre un nouvel onglet.
  */
-function openHere(article, section, event, list = null) {
+function openHere(article, section, event) {
   if (event?.metaKey || event?.ctrlKey || event?.shiftKey) return false;
   const inline = section?.feed.playInline !== false;
   if (inline && youtubeVideoID(article.link)) { playVideo(article); return true; }
   if (inline && article.audio) { playEpisode(article, section); return true; }
   if (!general().readerDefault || !readable(article)) return false;
-  readArticle(article, section, list);
+  readArticle(article, section);
   return true;
 }
-/** Lit un article ici. `list` : les articles entre lesquels on se déplace ; par défaut, ceux de sa carte. */
-function readArticle(article, section = null, list = null) {
+/** Un clic sur un article d'une liste (à lire plus tard, historique, recherche). Le lecteur et le balado le notent eux-mêmes comme ouvert. */
+function follow(event, article, section = null) {
+  const here = openHere(article, section, event);
+  if (here) event.preventDefault();
+  if (!here || youtubeVideoID(article.link)) opened(article, section);
+}
+/** Lit un article ici ; on passe de l'un à l'autre parmi ceux de sa carte. */
+function readArticle(article, section = null) {
   const own = section && state.data.get(section.id)?.articles;
-  openReader(article, { list: (list ?? (own ? shownArticles(section, own, general(), skipFor(section)) : [article])).filter(readable), images: section ? section.feed.showImages !== false : true, singleKeys: general().singleKeys !== false,
-    on: { opened: (a) => opened(a, section), isSaved: (a) => Boolean(savedAs(a)), toggleSaved: app.viewing ? null : (a) => toggleSaved(a, section),
+  openReader(article, { list: (own ? shownArticles(section, own, general(), skipFor(section)) : [article]).filter(readable), images: section ? section.feed.showImages !== false : true, singleKeys: general().singleKeys !== false,
+    on: { opened: (a) => opened(a, section), isSaved: (a) => Boolean(savedAs(a)), toggleSaved: app.viewing ? null : (a) => toggleSaved(a, section), load: loadText,
       summarize: !app.viewing && Boolean(app.sharedKeys?.anthropicKey || state.config.digest?.anthropicKey) } });
+}
+
+/** Article ouvert par une notification : comme le ferait sa carte ; s'il doit s'ouvrir sur son site, on le propose (un lien ne s'ouvre que d'un geste). */
+function openNotified({ article, section: id }) {
+  if (app.viewing || !state.config || !/^https?:\/\//i.test(article?.link ?? '') || typeof article.id !== 'string') return;
+  const from = section(id) ?? null;
+  closeOverlays();
+  if (openHere(article, from, null)) { if (youtubeVideoID(article.link)) opened(article, from); } else showToast(article.title, 'Ouvrir', () => { window.open(article.link, '_blank', 'noopener'); opened(article, from); });
+}
+navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type === 'ouvrir') openNotified(e.data); });
+/** Article demandé par l'adresse de la page (« #ouvrir=… », une notification touchée quand Lookout était fermé). */
+function openAsked() {
+  const asked = /^#ouvrir=(.+)$/.exec(location.hash)?.[1];
+  if (!asked) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  try { openNotified(JSON.parse(decodeURIComponent(asked))); } catch { /* adresse abîmée */ }
 }
 
 // --- Historique de lecture ---
@@ -470,20 +602,22 @@ async function historyDialog() {
   let list;
   try { list = await api('/api/history'); } catch (error) { return showNotice(error.message); }
   openDialog((close) => {
-    const body = h('div', { class: 'saved-list' }), input = h('input', { class: 'field search-input', type: 'search', placeholder: t('Rechercher dans l’historique'), 'aria-label': 'Rechercher dans l’historique', autocomplete: 'off', spellcheck: 'false', onInput: () => draw() });
+    const STEP = 200;
+    let limit = STEP;
+    const body = h('div', { class: 'saved-list' }), input = h('input', { class: 'field search-input', type: 'search', placeholder: t('Rechercher dans l’historique'), 'aria-label': 'Rechercher dans l’historique', autocomplete: 'off', spellcheck: 'false', onInput: () => { limit = STEP; draw(); } });
     const day = (ms) => { const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 864e5); return days === 0 ? t("Aujourd'hui") : days === 1 ? t('Hier') : fmt.longDate(ms); };
     const change = async (payload) => { try { list = await api('/api/history', { method: 'POST', body: payload }); draw(); } catch (error) { showNotice(error.message); } };
     const draw = () => {
-      const has = searcher(input.value), found = list.filter((a) => !has || has(`${a.title} ${a.source}`)).slice(0, 200), out = [];
+      const has = searcher(input.value), found = list.filter((a) => !has || has(`${a.title} ${a.source}`)), out = [];
       let current = null;
-      for (const a of found) {
+      for (const a of found.slice(0, limit)) {
         if (day(a.at) !== current) out.push(h('h4', { class: 'day-label' }, raw(current = day(a.at))));
-        out.push(h('div', { class: 'saved-item' }, h('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer', onClick: (e) => { if (openHere(a, null, e)) e.preventDefault(); } }, h('span', { class: 'a-title' }, raw(a.title || a.link)),
-          h('span', { class: 'a-meta' }, raw([a.source, fmt.time(a.at)].filter(Boolean).join(' · ')))),
-        readable(a) && h('button', { class: 'icon-btn', title: 'Lire ici', 'aria-label': t('{0} : {1}', t('Lire ici'), a.title), onClick: () => readArticle(a) }, icon('reader')),
-        h('button', { class: 'icon-btn', title: 'Retirer de l’historique', 'aria-label': t('Retirer {0}', a.title), onClick: () => change({ remove: [a.id] }) }, icon('close'))));
+        out.push(h('div', { class: 'saved-item' }, articleLink(a, h('span', { class: 'a-title' }, raw(a.title || a.link)), h('span', { class: 'a-meta' }, raw([a.source, fmt.time(a.at)].filter(Boolean).join(' · ')))),
+        readable(a) && h('button', { class: 'icon-btn', 'data-act': 'read', title: 'Lire ici', 'aria-label': t('{0} : {1}', t('Lire ici'), a.title), onClick: () => readArticle(a) }, icon('reader')),
+        h('button', { class: 'icon-btn', 'data-act': 'remove', title: 'Retirer de l’historique', 'aria-label': t('Retirer {0}', a.title), onClick: () => change({ remove: [a.id] }) }, icon('close'))));
       }
-      body.replaceChildren(...(out.length ? out : [h('p', {}, list.length ? 'Rien ne contient ces mots.' : general().keepHistory === false ? 'L’historique est désactivé (Réglages → Lecture et filtres).' : 'Les articles que vous ouvrez apparaîtront ici.')]));
+      if (found.length > limit) out.push(h('div', { class: 'line' }, h('small', { class: 'grow' }, t('{0} articles sur {1}', limit, found.length)), h('button', { class: 'btn small', onClick: () => { const at = limit; limit += STEP; draw(); body.querySelectorAll('.saved-item')[at]?.querySelector('a').focus(); } }, 'Afficher la suite')));
+      redrawList(body, out.length ? out : [h('p', {}, list.length ? 'Rien ne contient ces mots.' : general().keepHistory === false ? 'L’historique est désactivé (Réglages → Lecture et filtres).' : 'Les articles que vous ouvrez apparaîtront ici.')], () => input);
     };
     draw();
     return [h('h3', {}, 'Historique de lecture'), input, body, h('div', { class: 'actions' },
@@ -576,19 +710,17 @@ function searchDialog() {
         // Événements des agendas : cherchés dans le titre et le lieu.
         for (const s of calendars) {
           for (const e of state.data.get(s.id)?.events ?? []) {
-            if (has(`${e.title} ${e.location ?? ''} ${e.calendar ?? ''}`)) found.set(`e:${s.id}:${e.start}:${e.title}`, { title: e.title || t('(sans titre)'), link: e.link || null, date: e.start, event: e, where: t(s.title) });
+            if (has(`${e.title} ${e.location ?? ''} ${e.calendar ?? ''} ${e.description ?? ''}`)) found.set(`e:${s.id}:${e.start}:${e.title}`, { title: e.title || t('(sans titre)'), link: null, date: e.start, event: e, where: t(s.title) });
           }
         }
       }
       const list = [...found.values()].sort((a, b) => (b.date ?? 0) - (a.date ?? 0)).slice(0, 60);
-      results.replaceChildren(...list.map((a) => h(a.link ? 'a' : 'div', { class: 'saved-item search-item', href: a.link, target: '_blank', rel: 'noopener noreferrer',
+      results.replaceChildren(...list.map((a) => h(a.event ? 'button' : a.link ? 'a' : 'div', { class: 'saved-item search-item', href: a.link, ...(a.link ? { target: '_blank', rel: 'noopener noreferrer' } : {}), 'aria-haspopup': a.event ? 'dialog' : null,
         onClick: (e) => {
-          if (a.event || !a.link) return;
-          if (a.section) opened(a, a.section);
-          if (openHere(a, a.section, e)) e.preventDefault();
-        } },
+          if (a.event) openEvent(a.event); else if (a.link) follow(e, a, a.section);
+        }, onAuxclick: (e) => { if (e.button === 1 && !a.event && a.link) setTimeout(() => opened(a, a.section)); } },
       h('span', { class: 'a-title' }, raw(a.title)), h('span', { class: 'a-meta' }, raw((a.event
-        ? [a.where, a.event.allDay ? new Intl.DateTimeFormat(document.documentElement.lang, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(a.date) : fmt.dayTime(a.date), a.event.location]
+        ? [a.where, a.event.allDay ? fmt.date(a.date, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) : fmt.dayTime(a.date), a.event.location]
         : [a.where, a.source !== a.where && a.source, a.date && fmt.ago(a.date)]).filter(Boolean).join(' · '))))));
       const pendingCount = [...feeds, ...calendars].filter((s) => state.loading.has(s.id)).length;
       status.textContent = !has ? t('Tapez un ou plusieurs mots. La recherche couvre les articles de toutes vos pages, vos agendas et « À lire plus tard ».')
@@ -702,6 +834,23 @@ function namesOf(ids, read) {
 const readQueue = new Map();    // id -> lu ou non : gestes pas encore reçus par le serveur
 const readSent = new Map();     // id -> moment où le serveur l'a reçu
 let readBusy = false, readRetry = null;
+// Ces gestes restent aussi sur cet appareil : ceux que le serveur n'a pas reçus repartent à la prochaine ouverture, les autres
+// complètent la copie hors connexion, qui date d'avant eux.
+const READS = 'lookout.lus', READS_MAX = 2000, READS_MS = 3 * 24 * 3600e3;
+const readLog = new Map();      // id -> [lu, moment, reçu par le serveur]
+function storeReads() {
+  const kept = [...readLog].filter(([, [, at, received]]) => !received || (Date.now() - at < READS_MS && copyHere(general()))).slice(-READS_MAX);
+  try { if (kept.length) localStorage.setItem(READS, JSON.stringify({ user: app.user.id, log: kept })); else localStorage.removeItem(READS); } catch { /* stockage indisponible */ }
+}
+let readsTaken = false, fromDevice = false;   // `fromDevice` : les articles montrés viennent d'une copie, plus ancienne que ce qu'on a fait ici
+/** Reprend les gestes de lecture de cet appareil ; ceux que le serveur n'a pas reçus repartiront. `all` : ceux qu'il a reçus aussi (une copie est plus ancienne qu'eux). */
+function takeReads(all) {
+  let kept = null;
+  if (!readsTaken) try { kept = JSON.parse(remembered(READS)); } catch { /* illisible */ }
+  readsTaken = true;
+  if (kept?.user === app.user.id && Array.isArray(kept.log)) for (const [id, entry] of kept.log) if (!readLog.has(id)) { readLog.set(id, entry); if (!entry[2]) readQueue.set(id, entry[0]); }
+  for (const [id, [read, , received]] of readLog) if (all || !received) { if (read) state.readIDs.add(id); else state.readIDs.delete(id); }
+}
 function pendingRead(id) {
   if (readQueue.has(id)) return true;
   const sent = readSent.get(id);
@@ -711,7 +860,8 @@ function pendingRead(id) {
 function noteRead(articles) {
   for (const a of articles ?? []) {
     if (typeof a.read !== 'boolean' || pendingRead(a.id)) continue;
-    if (a.read) state.readIDs.add(a.id);
+    const known = (offlineSince !== null || fromDevice) && readLog.get(a.id);   // une copie : plus ancienne que ce qu'on a fait ici
+    if (known ? known[0] : a.read) state.readIDs.add(a.id);
     else { state.readIDs.delete(a.id); if (a.key && !pendingRead(a.key)) state.readIDs.delete(a.key); }
   }
 }
@@ -723,11 +873,16 @@ async function flushRead(leaving = false) {
   let failed = false;
   try {
     await api('/api/read', { method: 'POST', keepalive: true, body: { add: batch.filter(([, read]) => read).map(([id]) => id), remove: batch.filter(([, read]) => !read).map(([id]) => id) } });
-    for (const [id, read] of batch) { if (readQueue.get(id) === read) readQueue.delete(id); readSent.set(id, Date.now()); }
+    for (const [id, read] of batch) {
+      if (readQueue.get(id) === read) readQueue.delete(id);
+      readSent.set(id, Date.now());
+      if (readLog.get(id)?.[0] === read) readLog.get(id)[2] = true;
+    }
+    storeReads();
   } catch (error) {
     failed = true;
     if (error.offline || error.status >= 500) readRetry = setTimeout(() => flushRead(), 10e3);
-    else for (const [id] of batch) readQueue.delete(id);   // refusé : le répéter ne servirait à rien
+    else { for (const [id] of batch) { readQueue.delete(id); readLog.delete(id); } storeReads(); }   // refusé : le répéter ne servirait à rien
   } finally { readBusy = false; }
   if (readQueue.size && !failed) flushRead(leaving);
 }
@@ -740,7 +895,10 @@ function setRead(ids, read, advance = false) {
   for (const id of namesOf(ids, read)) {
     if (read) state.readIDs.add(id); else state.readIDs.delete(id);
     readQueue.set(id, read);
+    readLog.delete(id);   // remis en dernier
+    readLog.set(id, [read, Date.now(), false]);
   }
+  storeReads();
   flushRead();
   // « Tout marquer comme lu » : on a fini ces articles, les cartes passent tout de suite aux non lus suivants.
   if (advance) rerank();
@@ -808,7 +966,7 @@ function related(article) {
   if (topic == null) return [];
   const bySource = new Map();
   for (const a of members.get(topic).sort((x, y) => (y.date ?? 0) - (x.date ?? 0))) {
-    if (a.link && a.link !== article.link && a.source && a.source !== article.source && !bySource.has(a.source)) bySource.set(a.source, { source: a.source, title: a.title, link: a.link });
+    if (a.link && a.link !== article.link && a.source && a.source !== article.source && !bySource.has(a.source)) bySource.set(a.source, a);
   }
   return [...bySource.values()].slice(0, 4);
 }
@@ -845,9 +1003,19 @@ function alsoIn(article, section) {
 }
 
 // --- Home Assistant : actionner une entité depuis sa carte ---
+const gestures = new Map(), afterGesture = new Map();   // id de section -> gestes faits (une lecture partie avant ne compte plus), relectures prévues
 async function callEntity(s, entity, command = null, value = null) {
-  try { state.data.set(s.id, await api('/api/hass/call', { method: 'POST', body: { section: s.id, entity, command, value } })); dataChanged(); }
-  catch (error) { showNotice(error.message); }
+  const count = () => gestures.set(s.id, (gestures.get(s.id) ?? 0) + 1);
+  count();
+  try {
+    const payload = await api('/api/hass/call', { method: 'POST', body: { section: s.id, entity, command, value } });
+    state.data.set(s.id, payload);
+    dataChanged();
+    // Un store, un aspirateur, un thermostat mettent quelques secondes à changer d'état.
+    for (const timer of afterGesture.get(s.id) ?? []) clearTimeout(timer);
+    afterGesture.set(s.id, [2000, 6000, 12000].map((ms) => setTimeout(() => { if (!document.hidden && section(s.id)) loadSection(s.id, false, { silent: true }); }, ms)));
+  } catch (error) { showNotice(error.message); }
+  count();
   renderCard(s.id);
 }
 
@@ -858,11 +1026,11 @@ setRankProvider((s) => {
   return (a) => (isReadIn(read, a) ? 2 : arrivedSince(a) ? 0 : 1);
 });
 
-const ctx = { get general() { return general(); }, skipFor, alsoIn, related, get viewing() { return Boolean(app.viewing); }, get openRadar() { return app.display ? null : openRadar; }, get openPicture() { return app.display ? null : openPicture; },
-  sectionOf: section, get edit() { return app.viewing || app.display ? null : commit; }, iconURL: (s, id) => `/api/links/icon?${new URLSearchParams({ section: s.id, id })}`,
+const ctx = { get general() { return general(); }, skipFor, alsoIn, related, get viewing() { return Boolean(app.viewing); }, get openRadar() { return app.display ? null : openRadar; }, get openPicture() { return app.display ? null : openPicture; }, get openEvent() { return app.display ? null : openEvent; },
+  sectionOf: section, get edit() { return app.viewing || app.display ? null : commit; }, get withUndo() { return app.viewing || app.display ? null : withUndo; }, iconURL: (s, item) => `/api/links/icon?${new URLSearchParams({ section: s.id, id: item.id, v: shortHash(item.url) })}`,
   cameraURL: (s, entity, at) => (app.viewing ? null : `/api/hass/camera?${new URLSearchParams({ section: s.id, entity, at: String(at ?? 0) })}`), get configure() { return app.viewing || app.display ? null : (s) => openSettings(app, { sectionID: s.id }); }, get callEntity() { return app.viewing ? null : callEntity; }, isRead: (article) => isReadIn(state.readIDs, article), setRead,
   get canSave() { return !app.viewing && !app.display; }, get playVideo() { return app.display ? null : playVideo; }, get readArticle() { return app.display ? null : readArticle; },
-  opened, get playEpisode() { return app.display ? null : playEpisode; }, get muteSource() { return app.viewing || app.display ? null : muteSource; }, muteWord, isSaved: (article) => Boolean(savedAs(article)), toggleSaved,
+  opened, openRelated: (other, article, event) => { follow(event, other, other.section); setRead([article.id], true); }, get playEpisode() { return app.display ? null : playEpisode; }, get muteSource() { return app.viewing || app.display ? null : muteSource; }, muteWord, isSaved: (article) => Boolean(savedAs(article)), toggleSaved,
   isNew: (article) => arrivedSince(article) && !isReadIn(state.readIDs, article) };
 
 // --- Barre supérieure et en-tête ---
@@ -934,8 +1102,9 @@ function tick() {
   const passed = (ms) => ms > before.getTime() && ms <= now.getTime();
   for (const s of visible()) {
     const payload = state.data.get(s.id);
-    if (s.kind === 'weather' ? payload?.weather && now.getHours() !== before.getHours()
-      : s.kind === 'calendar' && payload?.events?.some((e) => passed(e.start) || passed(e.end))) renderCard(s.id);
+    if (s.kind === 'weather' ? payload?.weather && (now.getHours() !== before.getHours() || (payload.weather.soon?.length && Math.floor(now / 3e5) !== Math.floor(before / 3e5)))
+      : s.kind === 'hydro' ? payload?.hydro && [...payload.hydro.peaks ?? [], ...payload.hydro.planned ?? []].some((x) => passed(x.start) || passed(x.end))
+      : s.kind === 'calendar' && payload?.events?.some((e) => moments(e).some(passed))) renderCard(s.id);
   }
 }
 setInterval(tick, 30e3);
@@ -956,7 +1125,7 @@ function paletteItems() {
 
 /** Ajoute une section à la page affichée : à l'endroit visé (`target`, voir dropTargetAt) ou dans la colonne la moins remplie. */
 function addSection(item, target = null) {
-  const s = item.make();
+  const s = seedSection(item.make(), state.config);
   s.title = t(s.title);
   s.page = currentPage();
   withUndo(t('Section « {0} » ajoutée', s.title), () => {
@@ -985,7 +1154,7 @@ function renderPages() {
   const nav = $('pages'), list = pages(), current = currentPage(), editing = state.editing && !app.viewing;
   nav.hidden = list.length < 2 && !editing;
   nav.classList.toggle('editing', editing);
-  if (nav.hidden) return nav.replaceChildren();
+  if (nav.hidden) { placeTabs(); return nav.replaceChildren(); }
   if (renaming && nav.querySelector('input')) return;   // saisie en cours : on n'y touche pas
   nav.replaceChildren(...[...list.flatMap((p) => {
     if (editing && renaming === p.id) return [renameField(p)];
@@ -1005,7 +1174,61 @@ function renderPages() {
   }), editing && h('button', { class: 'page-tab add', title: 'Ajouter une page', 'aria-label': 'Ajouter une page', 'aria-haspopup': 'menu', onClick: (e) => addPageMenu(e.currentTarget) }, icon('plus'), h('span', {}, 'Page'))].filter(Boolean));
   paintCounts();
   updatePageCounts();
+  placeTabs(true);
 }
+const phoneScreen = matchMedia('(max-width: 720px) and (pointer: coarse)');
+/** Les onglets au bas de l'écran, sur un téléphone ; celui de la page affichée y est toujours en vue. */
+function placeTabs(reveal = false) {
+  if (!state.config) return;
+  const nav = $('pages'), low = phoneScreen.matches && general().phoneTabs !== 'top' && !nav.hidden && !state.editing && !app.display;
+  document.body.classList.toggle('tabs-low', low);
+  if (low && reveal) { const tab = nav.querySelector('[aria-current]'); if (tab) nav.scrollLeft = tab.offsetLeft - (nav.clientWidth - tab.offsetWidth) / 2; }
+}
+phoneScreen.addEventListener('change', () => placeTabs(true));
+
+// --- Au doigt : glisser d'une page à l'autre ---
+let swipe = null;   // { x, y, at, dx, on }
+/** Ce qui défile de côté garde son geste. */
+function scrollsSideways(el) {
+  for (; el && el.id !== 'main'; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
+  return false;
+}
+function endSwipe() {
+  if (swipe?.on) { const grid = $('grid'); grid.classList.remove('swiping'); grid.style.removeProperty('--swipe'); grid.style.removeProperty('--swiped'); }
+  swipe = null;
+}
+document.addEventListener('touchstart', (e) => {
+  endSwipe();
+  if (e.touches.length !== 1 || !state.config || state.editing || app.display || hasOverlay() || pages().length < 2 || general().swipePages === false) return;
+  const { clientX: x, clientY: y } = e.touches[0];
+  // Les bords de l'écran sont au système (revenir en arrière) ; un curseur, un champ, un texte sélectionné ont leur propre geste.
+  if (x < 28 || x > innerWidth - 28 || e.target.closest('input, textarea, select, .note-grip, #pages, #topbar, #layer, .player, .toast') || !(document.getSelection()?.isCollapsed ?? true) || scrollsSideways(e.target)) return;
+  swipe = { x, y, at: Date.now(), dx: 0, on: false };
+}, { passive: true });
+document.addEventListener('touchmove', (e) => {
+  if (!swipe) return;
+  if (e.touches.length !== 1) return endSwipe();
+  const dx = e.touches[0].clientX - swipe.x, dy = e.touches[0].clientY - swipe.y;
+  if (!swipe.on) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) * 1.5 > Math.abs(dx)) return endSwipe();   // on fait défiler la page
+    if (Math.abs(dx) < 16 || Math.abs(dx) < Math.abs(dy) * 2) return;
+    swipe.on = true;
+    $('grid').classList.add('swiping');
+  }
+  swipe.dx = dx;
+  const list = pages(), next = list[list.findIndex((p) => p.id === currentPage()) + (dx < 0 ? 1 : -1)], pull = next ? dx * 0.5 : dx * 0.15;   // au bout, la page résiste
+  $('grid').style.setProperty('--swipe', `${pull}px`);
+  $('grid').style.setProperty('--swiped', String(next ? Math.min(0.5, Math.abs(dx) / 400) : 0));
+}, { passive: true });
+document.addEventListener('touchend', () => {
+  if (!swipe?.on) { swipe = null; return; }
+  const { dx, at } = swipe, side = dx < 0 ? 1 : -1, list = pages(), next = list[list.findIndex((p) => p.id === currentPage()) + side], flick = Date.now() - at < 260;
+  endSwipe();
+  if (!next || Math.abs(dx) < (flick ? 40 : Math.min(110, innerWidth * 0.28))) return;
+  showPage(next.id);
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) $('grid').animate([{ transform: `translateX(${side * 60}px)`, opacity: 0.2 }, { transform: 'none', opacity: 1 }], { duration: 200, easing: 'ease-out' });
+});
+document.addEventListener('touchcancel', endSwipe);
 
 function showPage(id) {
   if (id === currentPage()) return;
@@ -1091,21 +1314,15 @@ function addPage(sectionID = null, tpl = null) {
 }
 
 function movePage(p, direction) {
-  withUndo('Pages réorganisées', () => {
-    const list = pages(), i = list.indexOf(p), j = i + direction;
-    if (j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]];
-  });
+  withUndo('Pages réorganisées', () => movePageIn(pages(), p.id, direction));
 }
 
 async function deletePage(p) {
-  const list = pages(), count = state.config.sections.filter((s) => s.page === p.id).length;
-  if (list.length < 2) return;
+  const count = state.config.sections.filter((s) => s.page === p.id).length;
+  if (pages().length < 2) return;
   if (count && !await confirmDialog('Supprimer cette page ?', tn(count, 'Sa section sera déplacée vers une autre page, pas supprimée.', 'Ses {0} sections seront déplacées vers une autre page, pas supprimées.'), 'Supprimer')) return;
-  withUndo('Page supprimée', () => {
-    list.splice(list.indexOf(p), 1);
-    for (const s of state.config.sections) if (s.page === p.id) { s.page = list[0].id; s.column = -1; }
-  });
-  state.page = list[0].id;
+  withUndo('Page supprimée', () => removePageFrom(state.config, p.id));
+  state.page = pages()[0].id;
   remember('lookout.page', state.page);
   renderAll();
   catchUp();
@@ -1220,18 +1437,24 @@ function hideToast() {
 /** « Annuler » ce qui vient d'être fait. Ailleurs, le même mot renonce à une action : l'anglais en a deux. */
 const undoLabel = () => (getLang() === 'en' ? 'Undo' : 'Annuler');
 
-/** Applique un changement de disposition et propose de l'annuler. */
+/**
+ * Applique un changement de disposition et propose de l'annuler. Annuler ne défait que lui : ce qu'on a écrit ou coché
+ * entre-temps reste.
+ */
 function withUndo(message, change, extra = null) {
-  const take = () => JSON.stringify([state.config.sections, state.config.pages]);
-  const snapshot = take(), page = state.page;
+  const now = () => ({ general: state.config.general, sections: state.config.sections, pages: state.config.pages });
+  const before = structuredClone(now()), page = state.page;
   change();
-  if (take() === snapshot) return;
+  const after = structuredClone(now());
+  if (JSON.stringify(after) === JSON.stringify(before)) return;
   commit();
   showToast(message, undoLabel(), () => {
-    [state.config.sections, state.config.pages] = JSON.parse(snapshot);
+    const back = merge(after, before, now());
+    adopt(state.config, { ...state.config, ...structuredClone(back) });
     state.page = page;
     renaming = null;
     commit();
+    refreshSettings();
   }, { extra });
 }
 
@@ -1287,8 +1510,9 @@ function moveInColumn(id, direction) {
   if (!target) return;
   const list = state.config.sections;
   withUndo('Carte déplacée', () => {
-    const moved = list.splice(list.findIndex((x) => x.id === id), 1)[0];
-    const at = list.findIndex((x) => x.id === target.id);
+    const from = list.findIndex((x) => x.id === id);
+    if (from < 0 || !list.some((x) => x.id === target.id)) return;   // retirée entre-temps sur un autre appareil
+    const [moved] = list.splice(from, 1), at = list.findIndex((x) => x.id === target.id);
     list.splice(direction < 0 ? at : at + 1, 0, moved);
   });
 }
@@ -1326,7 +1550,7 @@ function markPageRead() {
 function cardMenu(anchor, s) {
   const payload = state.data.get(s.id);
   // Profil d'un autre : on peut seulement redemander les données.
-  if (app.viewing) return LOCAL_KINDS.has(s.kind) ? null : openMenu(anchor, [{ label: 'Mettre à jour maintenant', icon: icon('refresh'), action: () => loadSection(s.id, true) }]);
+  if (app.viewing) return openMenu(anchor, [{ label: 'Mettre à jour maintenant', icon: icon('refresh'), action: () => loadSection(s.id, true) }]);
   openMenu(anchor, [
     !LOCAL_KINDS.has(s.kind) && { label: 'Mettre à jour maintenant', icon: icon('refresh'), action: () => loadSection(s.id, true) },
     payload?.articles && { label: 'Tout marquer comme lu', icon: icon('check-on'), action: () => markAllRead(s) },
@@ -1371,7 +1595,7 @@ document.addEventListener('lookout:notice', (e) => showNotice(e.detail));
 
 function sourceErrorText(s, payload) {
   const names = new Map([...s.feed.sources, ...s.sports.leagues, ...s.standings.leagues, ...s.calendar.calendars, ...s.hass.entities.map((e) => ({ id: e.id, name: e.name || e.entity })),
-    ...s.stocks.symbols.map((x) => ({ id: x.id, name: x.name || x.symbol })), ...(s.mail?.accounts ?? []).map((x) => ({ id: x.id, name: x.name || x.user }))].map((x) => [x.id, x.name]));
+    ...s.stocks.symbols.map((x) => ({ id: x.id, name: x.name || x.symbol })), ...(s.mail?.accounts ?? []).map((x) => ({ id: x.id, name: x.name || x.user })), ...(s.hydro ? HYDRO_PARTS.map(([id, name]) => ({ id, name: t(name) })) : [])].map((x) => [x.id, x.name]));
   return Object.entries(payload.sourceErrors ?? {}).map(([id, message]) => `${names.get(id) ?? t('Source')} : ${message}`).sort().join('\n');
 }
 
@@ -1409,16 +1633,18 @@ function clearBadge() {
 clearBadge();
 document.addEventListener('visibilitychange', clearBadge);
 function paintCounts() {
-  for (const tab of $('pages').querySelectorAll('.page-tab[data-page]')) {
+  const nav = $('pages'), shown = () => { const tab = nav.querySelector('[aria-current]')?.getBoundingClientRect(), r = nav.getBoundingClientRect(); return !tab || (tab.left >= r.left - 1 && tab.right <= r.right + 1); }, before = shown();
+  for (const tab of nav.querySelectorAll('.page-tab[data-page]')) {
     const pill = !state.editing && countPill(pageCounts.get(tab.dataset.page));
     const old = tab.querySelector('.new-count');
     if (old && pill) old.replaceWith(pill); else if (old) old.remove(); else if (pill) tab.append(pill);
   }
+  if (before && !shown()) placeTabs(true);   // les chiffres élargissent les onglets : celui de la page reste en vue
 }
 
 function buildCard(s) {
   const payload = state.data.get(s.id), loading = state.loading.has(s.id);
-  const hasContent = payload && (payload.articles || payload.weather || payload.games || payload.routes || payload.releases || payload.events || payload.entities || payload.quotes || payload.tables || payload.local || payload.links || payload.mail || payload.private);
+  const hasContent = payload && (payload.hydro || payload.articles || payload.weather || payload.games || payload.routes || payload.releases || payload.events || payload.entities || payload.quotes || payload.tables || payload.local || payload.links || payload.mail || payload.private);
   const errors = payload && !payload.links ? sourceErrorText(s, payload) : '';   // l'état d'un service se voit sur sa tuile
 
   const controls = state.editing
@@ -1438,7 +1664,8 @@ function buildCard(s) {
         'aria-label': t('Mettre à jour la section {0} maintenant', t(s.title)),
         title: payload?.updatedAt ? t('Mettre à jour maintenant (données de {0})', fmt.time(payload.updatedAt)) : 'Mettre à jour maintenant',
         onClick: () => { if (!isLoading(s.id)) loadSection(s.id, true); } }, icon('refresh')),
-      h('button', { class: 'icon-btn', 'data-act': 'options', 'aria-haspopup': 'menu', 'aria-label': t('Options de la section {0}', t(s.title)),
+      // Profil d'un autre : d'une note ou d'une image, il n'y a rien à redemander.
+      !(app.viewing && LOCAL_KINDS.has(s.kind)) && h('button', { class: 'icon-btn', 'data-act': 'options', 'aria-haspopup': 'menu', 'aria-label': t('Options de la section {0}', t(s.title)),
         title: payload?.updatedAt ? t('Mis à jour {0}', fmt.ago(payload.updatedAt)) : 'Options', 'data-updated': payload?.updatedAt ? String(payload.updatedAt) : null, onClick: (e) => cardMenu(e.currentTarget, s) }, icon('more')),
     ];
 
@@ -1471,7 +1698,7 @@ const madeFrom = new WeakMap();   // carte -> la section et les données dont el
  * son défilement et ce qu'on y a déplié.
  */
 /** Une carte qu'on est en train d'utiliser (curseur tenu, liste ouverte, texte en cours de saisie) n'est pas redessinée sous la main. */
-const inUse = (card) => Boolean(card.querySelector('[data-held], .ha-extra select:focus, textarea:focus, input[type=text]:focus'));
+const inUse = (card) => Boolean(card.querySelector('[data-held], .ha-extra select:focus, textarea:focus, input[type=text]:focus:not(.ha-todo .note-add:placeholder-shown)'));
 function freshCard(s, old) {
   if (old && inUse(old)) { clearTimeout(heldTimers.get(s.id)); heldTimers.set(s.id, setTimeout(() => renderCard(s.id), 1500)); return old; }
   const card = buildCard(s);
@@ -1666,6 +1893,7 @@ function endDrag(cancelled) {
 
 /** Dépose une carte : fixe sa colonne et l'insère à l'endroit visé dans l'ordre des sections. */
 function placeCard(id, target) {
+  if (!section(id)) return false;   // retirée entre-temps sur un autre appareil
   const list = state.config.sections, before = JSON.stringify(list.map((s) => [s.id, s.column]));
   if (metrics.columns > 1) {
     // Au premier déplacement, chaque carte garde la colonne où elle se trouve : plus rien ne se replace tout seul.
@@ -1809,9 +2037,14 @@ const app = {
   viewing: null,   // { id, name } quand un administrateur consulte le profil d'un autre, en lecture seule
   version: '',
   build: '',
-  state, commit, saveNow, loadSection, refreshAll, restartTimer, renderAll, currentPage,
-  async replaceConfig(answer) {
+  state, commit, withUndo, saveNow, loadSection, refreshAll, restartTimer, renderAll, currentPage,
+  /** Réglages remplacés d'un coup (importation, réinitialisation, retour à une version) ; `message` : on propose d'annuler. */
+  async replaceConfig(answer, message = '') {
+    const { before, ...kept } = answer;
+    if (message && before) showToast(message, undoLabel(), async () => { try { await app.replaceConfig(await api('/api/config/versions', { method: 'POST', body: { restore: before } })); refreshSettings(); } catch (error) { showNotice(error.message); } });
+    answer = kept;
     takeConfig(answer);
+    renewCopy('/api/config', answer);
     state.data.clear();
     state.signatures.clear();
     dataChanged();
@@ -1937,57 +2170,125 @@ document.addEventListener('keydown', (e) => {
   if (/^[1-9]$/.test(e.key) && list[Number(e.key) - 1] && list.length > 1) showPage(list[Number(e.key) - 1].id);
 });
 
+// --- Ouverture ---
+/** Rien n'est à personne : l'écran de connexion (ou la création de l'administrateur) suit le thème de l'appareil. */
+function plainTheme() { Object.assign(document.documentElement.dataset, { theme: darkQuery.matches ? 'dark' : 'light', tinted: 'true' }); }
+/** Section reçue avec l'ouverture de la page. */
+function takeSection(id, payload) {
+  const s = section(id);
+  if (!s) return;
+  state.signatures.set(id, fetchSignature(s, general().units));
+  noteRead(payload.articles);
+  state.data.set(id, payload);
+  if (payload.articles) readAtLoad.set(id, new Set(state.readIDs));
+  // Servie depuis le cache pendant que le serveur interroge les sources : on revient la chercher sous peu.
+  if (payload.refreshing) setTimeout(() => { if (state.data.get(id) === payload && !state.loading.has(id)) loadSection(id); }, Math.max(1500, payload.nextUpdateAt - Date.now()));
+}
+/**
+ * La page telle qu'elle était la dernière fois sur cet appareil, montrée tout de suite : le serveur confirmera ou corrigera. Rien de
+ * plus n'est fait avant sa réponse.
+ */
+async function showKept() {
+  const kept = await fromCopy(['/api/auth/state', '/api/config', '/api/about', '/api/shared-keys']);
+  if (!kept || app.user) return false;
+  const [auth, config, about, keys] = kept;
+  if (!auth.user || auth.user.mustChangePassword || auth.user.id !== remembered('lookout.copieDe') || !Array.isArray(config.sections) || config.general?.onboarded === false) return false;
+  if ((/\/v\/([0-9a-f]{12})\//.exec(import.meta.url)?.[1] ?? about.build) !== about.build) return false;   // gardé par une autre version
+  app.user = auth.user;
+  app.sharedKeys = keys;
+  app.version = about.version;
+  app.build = about.build;
+  takeConfig(config);
+  fromDevice = true;
+  takeReads(true);
+  const list = visible().filter((s) => !LOCAL_KINDS.has(s.kind) && s.kind !== 'hass' && s.kind !== 'mail');
+  await Promise.all(list.map(async (s) => { const [payload] = await fromCopy([`/api/section/${encodeURIComponent(s.id)}`]) ?? []; if (payload && !state.data.has(s.id)) takeSection(s.id, { ...payload, refreshing: false, nextUpdateAt: 0 }); }));
+  state.loading.add('ouverture');   // « Actualisation… », en attendant la réponse
+  renderUserButton();
+  renderAll();
+  return true;
+}
+
 (async () => {
+  let shown = null;   // la page d'avant, si l'on a pu la montrer
   try {
-    // Qui est là ? Sans session, on affiche la connexion (ou la création de l'administrateur) et on s'arrête.
-    language = resolveLang('auto', navigator.languages ?? [navigator.language]);
+    language = ['fr', 'en'].includes(remembered('lookout.langue')) ? remembered('lookout.langue') : resolveLang('auto', navigator.languages ?? [navigator.language]);
     document.documentElement.lang = language;
-    const auth = await api('/api/auth/state');
-    if (!auth.user) {
-      await forgetCopy();
-      // Pas encore de réglages à appliquer : l'écran de connexion suit le thème de l'appareil.
-      Object.assign(document.documentElement.dataset, { theme: darkQuery.matches ? 'dark' : 'light', tinted: 'true' });
-      return showAuth(auth);
+    const viewed = new URLSearchParams(location.search).has('voir'), left = viewed ? [] : waiting(localStore()), tickets = left.map((x) => x.ticket).filter(Boolean);
+    const early = globalThis.lookoutStart?.lang === language && !left.length ? globalThis.lookoutStart.answer : null;
+    const asked = api(`/api/start?${new URLSearchParams({ page: state.page ?? '', ...(tickets.length ? { tickets: tickets.join(',') } : {}) })}`, { early });
+    asked.catch(() => {});
+    if (!viewed && !left.length) shown = showKept().catch(() => false);
+    let start;
+    try { start = await asked; } catch (error) {
+      if (!error.offline || !await shown) throw error;
+      offlineSince ??= Date.now();   // le serveur ne répond pas : la page d'avant reste là
+      start = null;
+    }
+    shown = await shown;
+    fromDevice = false;
+    state.loading.delete('ouverture');
+    // Qui est là ? Sans session, on affiche la connexion (ou la création de l'administrateur) et on s'arrête.
+    if (start && !start.auth.user) {
+      await forgetDevice();
+      if (shown) return location.reload();
+      plainTheme();
+      return showAuth(start.auth);
     }
     // Mot de passe provisoire donné par un administrateur : on choisit le sien avant d'aller plus loin.
-    if (auth.user.mustChangePassword) {
-      Object.assign(document.documentElement.dataset, { theme: darkQuery.matches ? 'dark' : 'light', tinted: 'true' });
-      return showPasswordChange(auth.user);
+    if (start?.auth.user.mustChangePassword) {
+      if (shown) { await forgetDevice(); return location.reload(); }
+      plainTheme();
+      return showPasswordChange(start.auth.user);
     }
-    app.user = auth.user;
-    // Un autre profil sur cet appareil : la copie du précédent n'est pas la sienne.
-    if (remembered('lookout.copieDe') && remembered('lookout.copieDe') !== app.user.id) await forgetCopy();
-    remember('lookout.copieDe', app.user.id);
+    if (start) {
+      // Un autre profil sur cet appareil : la copie du précédent n'est pas la sienne.
+      if (remembered('lookout.copieDe') && remembered('lookout.copieDe') !== start.auth.user.id) { await forgetDevice(); if (shown) return location.reload(); }
+      app.user = start.auth.user;
+      remember('lookout.copieDe', app.user.id);
+      app.sharedKeys = start.sharedKeys;   // clés d'API fournies par l'administrateur : { tomtomKey: true, … }
+    }
     whenSignedOut(() => location.reload());
     renderUserButton();
     await enterViewMode();
-    const [config, about, sharedKeys] = await Promise.all([api('/api/config'), api('/api/about'), api('/api/shared-keys', { asViewed: false }).catch(() => ({}))]);
-    app.sharedKeys = sharedKeys;   // clés d'API fournies par l'administrateur : { tomtomKey: true, … }
-    renderUserButton();   // une nouvelle version à signaler ?
-    app.version = about.version;
-    // Version de l'interface réellement chargée : elle est dans l'adresse de ce script (« /v/<empreinte>/app.js »).
-    app.build = /\/v\/([0-9a-f]{12})\//.exec(import.meta.url)?.[1] ?? about.build;
-    if (app.build !== about.build && offlineSince === null) checkVersion(true);   // page plus ancienne que le serveur : on se met à jour
-    takeConfig(config);
+    // Un autre profil : ses réglages remplacent les nôtres, et rien de ce qui suit ne concerne cet appareil.
+    const config = app.viewing ? await api('/api/config') : start?.config;
+    if (start) {
+      app.version = start.about.version;
+      // Version de l'interface réellement chargée : elle est dans l'adresse de ce script (« /v/<empreinte>/app.js »).
+      app.build = /\/v\/([0-9a-f]{12})\//.exec(import.meta.url)?.[1] ?? start.about.build;
+      if (app.build !== start.about.build && offlineSince === null) checkVersion(true);   // page plus ancienne que le serveur : on se met à jour
+      renderUserButton();   // une nouvelle version à signaler ?
+    }
+    const { notices, received } = config ? split(config) : { notices: [], received: [] };
+    if (shown && config) reconcile(config, { quiet: true }); else if (config) takeConfig(config);
+    if (!app.viewing) {
+      for (const [id, payload] of Object.entries(start?.sections ?? {})) takeSection(id, payload);
+      dataChanged();
+      resumePending(left, offlineSince === null ? received : []);
+      takeReads(offlineSince !== null);
+      flushRead();
+      takeGestes();
+    }
     // Articles gardés, et repère à partir duquel suivre ce qui change sur les autres appareils.
     sync();
     // La liste « à lire plus tard » et l'état de lecture viennent de là quand le serveur ne répond pas ; en temps normal, la copie est ainsi tenue à jour.
-    if (!app.viewing) api('/api/saved').then((list) => { if (offlineSince !== null) applySaved(list); }).catch(() => {});
-    const { notices } = split(config);
+    if (!app.viewing) api('/api/saved').then((list) => { if (offlineSince !== null) applySaved(withGestes(list), false); }).catch(() => {});
     if (notices.length) showToast(notices.join(' '), 'OK', () => {}, { persistent: true });
     if (!app.viewing) googleFollowUp();
     // Profil tout neuf : quelques questions pour remplacer le tableau de bord d'exemple par le sien.
     if (!app.viewing && !app.display && state.config.general.onboarded === false) runOnboarding(app);
     // Copie pour lire hors connexion, et mise à jour du service worker avec l'application.
-    if (!app.viewing) keepCopy(general().offlineCopy !== false).then(() => navigator.serviceWorker?.getRegistration()).then((registration) => registration?.update()).catch(() => {});
+    if (!app.viewing) keepCopy(copyHere(general())).then(() => navigator.serviceWorker?.getRegistration()).then((registration) => registration?.update()).catch(() => {});
     if (new URLSearchParams(location.search).has('affichage')) startDisplay({ fullscreen: false });
     renderAll();
     restartTimer();
-    refreshAll();
+    catchUp();
+    updatePageCounts();
+    openAsked();
   } catch (error) {
     $('empty').hidden = false;
     $('empty').replaceChildren(h('div', { class: 'error-state' }, icon('offline'), h('span', {}, error.message),
       h('button', { class: 'btn', onClick: () => location.reload() }, 'Réessayer')));
   }
 })();
-

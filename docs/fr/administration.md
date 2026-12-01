@@ -59,7 +59,7 @@ connexion : c'est la dernière adresse de la liste, celle que le proxy a constat
 
 - **Créer un profil** : nom, mot de passe provisoire, rôle, et réglages de départ (ceux par défaut, ou une
   copie d'un autre profil, clés comprises). Le prénom, le résumé par courriel (adresse, activation, clé), le contenu des
-  notes et les mots de passe des boîtes de courriel ne sont jamais copiés. La personne choisit son propre mot de passe à sa
+  notes et les mots de passe des boîtes de courriel et des comptes CalDAV ne sont jamais copiés. La personne choisit son propre mot de passe à sa
   première connexion.
 - **Rôles** : *Utilisateur* ou *Administrateur*. Il doit toujours rester au moins un administrateur.
 - **Menu `⋯` d'un profil** :
@@ -74,9 +74,10 @@ connexion : c'est la dernière adresse de la liste, celle que le proxy a constat
 
 - **Présence** : une pastille verte signale un profil en ligne, avec le nombre d'appareils et la dernière visite.
 - **Lecture seule** : un bandeau le rappelle en permanence. Le serveur refuse toute écriture au nom de l'autre
-  profil, et ses clés restent masquées. Ses courriels, ses notes, son historique et ses caméras ne sont pas montrés.
+  profil, et ses clés restent masquées. Ses courriels, ses notes, son historique, ses caméras, le détail de ses rendez-vous et ses
+  listes de Home Assistant ne sont pas montrés.
 - **Envoyer une section** : depuis le menu `⋯` d'une de vos cartes, *Envoyer à un profil…* dépose une copie
-  indépendante chez un ou plusieurs profils, jetons compris (sauf le mot de passe d'une boîte de courriel). Elle apparaît dans
+  indépendante chez un ou plusieurs profils, jetons compris (sauf le mot de passe d'une boîte de courriel ou d'un compte CalDAV). Elle apparaît dans
   leur page d'ici une minute.
 
 ### Mot de passe oublié
@@ -100,7 +101,7 @@ profils. Les réglages ne changent pas.
 
 | Réglage | Effet |
 |---|---|
-| Adresse de Lookout | Sert au bouton *Ouvrir Lookout* des courriels. Vide : celle par laquelle on arrive en HTTPS |
+| Adresse de Lookout | Sert au bouton *Ouvrir Lookout* des courriels. Vide : celle par laquelle un administrateur arrive en HTTPS |
 | Montrer les noms des profils | Désactivé, l'écran de connexion n'affiche plus aucun nom : chacun tape le sien |
 | Me prévenir d'une nouvelle version | Une fois par jour, le serveur demande à GitHub la dernière version publiée ; rien d'autre ne lui est envoyé et rien n'est installé. Seuls les administrateurs sont prévenus, par un point sur la pastille du compte et dans son menu |
 
@@ -116,7 +117,7 @@ propre clé dans une section garde la sienne.
 | TomTom | Trajets avec circulation | Tous les profils |
 | API-Sports | Ligues API-Sports | Tous les profils |
 | TMDB | Films de la section Sorties | Tous les profils |
-| Anthropic | Résumé par courriel, résumé d'article | Les administrateurs, et les profils que vous cochez |
+| Anthropic | Résumé par courriel, résumé et traduction d'article | Les administrateurs, et les profils que vous cochez |
 
 Les clés enregistrées ne sont plus affichées à personne, pas même à un administrateur. Videz un champ pour
 retirer une clé.
@@ -243,7 +244,7 @@ si vous êtes en train de faire quelque chose.
 | Étiquette d'image | Contenu |
 |---|---|
 | `latest` | Dernière version officielle |
-| `2026.12.1` | Une version précise |
+| `2026.12.2` | Une version précise |
 | `test` | Branche de développement, pour essayer avant une version |
 
 ## Ce que contient le dossier de données
@@ -264,8 +265,9 @@ si vous êtes en train de faire quelque chose.
 | `seen.json` | Moment où chaque article a été reçu (étiquette *Nouveau*) |
 | `bindings.json` | Serveurs à qui chaque jeton a servi (empreintes seulement) |
 | `profiles/<id>/read-state.json` | Articles lus (`read.json` : ancien format, gardé tel quel) |
-| `profiles/<id>/digest.json`, `notify.json` | Derniers envois du résumé par courriel et du résumé du matin |
-| `profiles/<id>/saved.json` | Articles gardés « à lire plus tard » |
+| `profiles/<id>/digest.json`, `notify.json` | Derniers envois du résumé par courriel et du résumé du matin, rappels déjà faits |
+| `profiles/<id>/saved.json`, `texts/` | Articles gardés « à lire plus tard », et leur texte |
+| `profiles/<id>/versions/` | Réglages précédents du profil, clés comprises (quarante au plus ; soixante jours, sauf les dix derniers) |
 | `profiles/<id>/history.json` | Articles ouverts (mille au plus, quatre mois) |
 | `profiles/<id>/push.json` | Appareils abonnés aux notifications |
 | `profiles/<id>/google.json` | Jeton du compte Google relié |
@@ -291,16 +293,17 @@ Les trois derniers ne sont jamais nettoyés automatiquement : supprimez-les quan
   l'appareil, et ne servent qu'à l'adresse où elles ont été créées.
 - **Écran de connexion** : les noms des profils peuvent y être cachés (*Réglages → Serveur*).
 - **Copie hors connexion** : elle reste dans le navigateur de l'appareil et s'efface à la déconnexion. Elle n'est pas offerte quand
-  `LOOKOUT_PASSWORD` est défini, ni sans HTTPS.
+  `LOOKOUT_PASSWORD` est défini, ni sans HTTPS. Les changements qui attendent le serveur y restent aussi, sans les clés ni les mots
+  de passe.
 - **Requêtes venues d'un autre site** : toute requête qui modifie quelque chose doit porter un en-tête que seul
   Lookout ajoute.
 - **Clés et jetons** : en écriture seule. Le serveur ne les renvoie jamais au navigateur ; ils sont absents des
   exports de profil. Ils sont cachés pendant la saisie, et la page n'en garde rien une fois enregistrés. Ils sont
   enregistrés en clair sur le disque : protégez `/data`. Un jeton (Home Assistant, en-tête
-  d'une API JSON, boîte de courriel) ne part que vers le serveur qui l'a déjà accepté ; pour une autre adresse, il faut le
-  ressaisir.
+  d'une API JSON, boîte de courriel, compte CalDAV) ne part que vers le serveur qui l'a déjà accepté ; pour une autre adresse, il faut
+  le ressaisir. Le mot de passe que contient l'adresse d'un fil ou d'une API (`https://nom:motdepasse@…`) est masqué aussi.
 - **Ce que le serveur visite** : les adresses que chaque profil met dans ses sections, y compris sur votre réseau local (services
-  surveillés, caméras, Home Assistant, API). Ne créez de profil qu'aux personnes à qui vous feriez confiance sur ce réseau.
+  surveillés, caméras, Home Assistant, calendriers, API). Ne créez de profil qu'aux personnes à qui vous feriez confiance sur ce réseau.
 - **Lecteur d'article** : il n'ouvre jamais une adresse du réseau local, même atteinte par une redirection.
 - **Notifications** : les adresses d'envoi sont limitées aux services d'Apple, Google, Mozilla et Microsoft.
   Un abonnement est lié à la session de l'appareil et disparaît avec elle.
@@ -317,7 +320,8 @@ Ne publiez pas Lookout directement sur Internet sans HTTPS.
 | Le conteneur s'arrête : « Les comptes ne peuvent pas être lus » | `users.json` abîmé ou absent, sans sauvegarde | Remettre une copie du fichier ; pour repartir à neuf, vider aussi `profiles/` |
 | Mot de passe du seul administrateur oublié | — | `docker exec lookout node server.js reset-password "Nom"` (voir [Mot de passe oublié](#mot-de-passe-oublié)) |
 | « La copie des sauvegardes dans le second dossier a échoué » | Dossier absent, plein ou non accessible en écriture | Vérifier le montage et `sudo chown 1000:1000 /chemin/du/dossier` |
-| « L'adresse du serveur a changé : ressaisissez le jeton » | Adresse modifiée dans une section Home Assistant ou API JSON | Ressaisir le jeton, ou remettre l'ancienne adresse |
+| « L'adresse du serveur a changé : ressaisissez le jeton » | Adresse modifiée dans une section Home Assistant ou API JSON, une boîte de courriel ou un compte CalDAV | Ressaisir le jeton ou le mot de passe, ou remettre l'ancienne adresse |
+| « Ce site limite les demandes : nouvel essai dans … » | Le site (souvent Reddit ou Google Actualités) n'en accepte que quelques-unes à la fois | Attendre : Lookout reprend de lui-même, et garde les derniers articles |
 | Pas de bouton *Ajouter une clé d'accès* | Adresse sans HTTPS, ou adresse numérique | Ouvrir Lookout par un nom, en HTTPS |
 | Une clé d'accès n'est pas proposée | Créée à une autre adresse | Se connecter par le mot de passe, puis en ajouter une à cette adresse |
 | « Connexion refusée : vérifiez l'utilisateur et le mot de passe d'application » | Mot de passe principal du compte, refusé par Gmail et iCloud | Créer un mot de passe d'application ; Outlook.com n'en accepte aucun |

@@ -66,12 +66,15 @@ removes the profile's passkeys.
   *Settings*, and your account badge. On a phone, the bar only keeps ✓, *Search* and *Refresh*: the rest is in the
   badge's menu.
 - **Greeting**: the date, a greeting with your first name, and an *at a glance* strip (weather and first commute).
-- **Page tabs**, when there is more than one page.
+- **Page tabs**, when there is more than one page. On a phone they stay at the bottom of the screen, under your thumb, and a sideways
+  swipe goes from one page to the next (*Settings → Appearance → On a phone* to put them back at the top or stop the swipe).
 - **Cards**: one per section.
 
 Relative times (“5 min ago”), arrival times and “Today” move forward on their own, between two updates. The number of new
-articles is shown in the tab title and, if Lookout was added to the Home Screen or the Dock, on its icon (*Settings →
-Notifications*).
+articles is shown in the tab title. Added to the Home Screen or the Dock, the Lookout icon shows the number of notifications received
+since it was last opened (*Settings → Notifications*).
+
+When it opens, Lookout shows at once what the device kept from last time, then updates it.
 
 Each card has two buttons in its header: the circular arrow updates that section only, and `⋯` opens its menu:
 
@@ -134,7 +137,7 @@ everything moves to a single column.
 
 ## Section types
 
-*Add a section* offers fourteen types, plus three shortcuts: *YouTube*, *Follow a site or a topic…* and *Feeds by category…*.
+*Add a section* offers fifteen types, plus three shortcuts: *YouTube*, *Follow a site or a topic…* and *Feeds by category…*.
 
 Wherever an address is expected, `https://` can be left out. Searches and keywords ignore accents and the shape of
 apostrophes: “quebec” finds “Québec”.
@@ -175,10 +178,15 @@ Science, Video games and so on), with three sources in the interface language.
 | A GitHub repository | Its releases |
 | A YouTube channel, video or playlist | The videos of the channel or playlist |
 | A podcast (address of its site, its feed or Apple Podcasts) | Its episodes |
-| A few words (“Montreal Canadiens”) | The news on that topic, through Google News |
+| A few words (“Montreal Canadiens”) | The week's news on that topic, through Google News and Bing News |
 
-The same field adds a source to a feed section. Some sites have no feed, or refuse to be read by a server: Lookout says so, and
-the address can be added anyway.
+The same field adds a source to a feed section. Comment feeds and empty feeds are only offered for want of anything better, and a
+name that looks like an address (“Node.js”) gives the news on that topic. Some sites have no feed, or refuse to be read by a
+server; Reddit often limits requests. Lookout says so, and the feed can be added anyway: it will be read as soon as the site
+allows it. A site that stops answering keeps its last articles in the card for a day.
+
+Google News does not give the articles' addresses, only a redirect: Lookout finds them again by their title when it can, and *Read
+here* then works as it does elsewhere.
 
 ### Podcasts
 
@@ -218,9 +226,11 @@ over; the card says so.
   it and the last known alerts stay on screen until they end.
 - **Details**: feels like, wind and gusts, humidity, sun, UV index, air quality.
 - **Amounts**: expected snow and rain, per day and over the next 24 hours.
+- **Next two hours**: when rain or snow is falling or on its way, a small chart says when and how much, by quarter hour. *Rain or
+  snow is coming* also sends a notification, ten to fifty minutes ahead.
 - **Radar** (in Canada): the last hour of precipitation around the place, animated, on a map. It comes from Environment
   Canada, the map from Natural Resources Canada.
-- **Options**: alerts, details, air quality, amounts, radar, number of hours and days.
+- **Options**: alerts, details, air quality, amounts, next two hours, radar, number of hours and days.
 
 ### Commute
 
@@ -255,11 +265,21 @@ A list taken from any API that returns JSON. You give the address, any headers a
 
 ### Calendar
 
+![The details of an event](../images/en/rendez-vous.jpg)
+
 The upcoming events of one or more calendars, grouped by day.
 
-- **Calendars**: paste the iCal address of each one (Google Calendar, iCloud, Outlook, or any `.ics` file).
-  The `i` button says where to find it. No key or sign-in: Lookout reads the calendar and never changes it.
-- The address gives access to the whole calendar: it is kept on the server and no longer shown once saved.
+- **By its address**: paste a calendar's iCal address (Google Calendar, iCloud, Outlook, or any `.ics` file). The `i` button says where
+  to find it. It gives access to the whole calendar: it is kept on the server and no longer shown once saved.
+- **CalDAV account** (iCloud, Nextcloud, Stalwart, Fastmail, Radicale, Synology…): the server, your name and an *app password* or a
+  token (see [Sources and keys](sources.md#caldav-calendars)). Calendars stay private, with their name and colour; take them all or
+  choose among them. The password stays on the server and is only ever sent to the one that accepted it.
+- **Home Assistant**: its calendars, through the connection of one of your Home Assistant sections.
+- Lookout reads calendars and never changes them.
+- **Details**: a click on an event shows its time, calendar, place (on a map), description and links.
+- **Join**: an online meeting (Meet, Zoom, Teams, Webex, FaceTime, Jitsi…) is one button away, from ten minutes before it starts until
+  it ends.
+- **Reminders**: a notification 5 to 60 minutes before each event, except all-day ones.
 - **Display**: period (today up to 30 days), location, today's events that have already ended.
 - Recurring events (including “the second Monday of October” or “the last working day of the month”), exceptions,
   added dates, all-day events and Outlook time zones are handled.
@@ -283,6 +303,7 @@ The state of the entities you choose: temperatures, doors, lights, vacuum, power
   mode of thermostats; open, stop and close for covers; start, pause and return to base for a vacuum; play, pause and volume
   for a media player; values and choices; a button for scenes, scripts and automations. The option can be turned off; locks
   and alarms can never be operated from Lookout.
+- **To-do lists** (`todo.…`): their items, to tick, add and remove in the card if the list allows it.
 - **Warnings**: a leak, smoke, carbon monoxide, tampering or danger reported by a detector shows in red.
 - The Lookout server must be able to reach Home Assistant (same network, or a public address).
 
@@ -317,6 +338,19 @@ Quotes for stocks, indexes and currency pairs, with the change for the day.
   (index).
 - Quotes are often delayed by about fifteen minutes and are given for information only.
 
+### Hydro-Québec
+
+Power outages around a place, planned interruptions and peak demand events, from Hydro-Québec's open data. No key is needed.
+
+- **Place**: a full address, a city or a postal code, and a radius of one to fifty kilometres. With a full address, Lookout also tells
+  you whether it is in the affected area (approximate). The address is looked up once in OpenStreetMap, then stays on your server:
+  Hydro-Québec receives none of it.
+- **Outages**: number of customers, cause, start, expected return, and where the crew is at.
+- **Planned interruptions**: date and hours, and the alternate date.
+- **Peak demand events**: those of the offer you are enrolled in (winter credit, Rate Flex D…), from December to March. The official
+  notice sent by Hydro-Québec always takes precedence.
+- **Notifications**, as you choose: an outage near you and power restored, a new planned interruption, a peak demand event announced.
+
 ### Releases
 
 Season premieres of series (TVmaze, no key) and movies in theatres or upcoming (TMDB, free key), for a country
@@ -324,7 +358,7 @@ and a period.
 
 ### Links and services
 
-![Links and services, images, notes and mail](../images/en/cartes.jpg)
+![Links and services, images, notes, Hydro-Québec and mail](../images/en/cartes.jpg)
 
 Your favourite addresses, as tiles or as a list, and the status of your services.
 
@@ -332,8 +366,12 @@ Your favourite addresses, as tiles or as a list, and the status of your services
 - **Monitoring**: at the section's interval (5 minutes by default), the Lookout server visits each address. A dot says whether
   it answers, how fast, and since when it no longer does. To monitor something other than the page itself, give another
   address: a health page, or a port (`tcp://nas:22`).
-- **Certificate**: unrecognized (common at home), it is not an outage; expired, or within ten days of it, it is reported.
-- **Notify outages**: an outage is announced after two missed checks, and its end too.
+- **Certificate**: unrecognized (common at home), it is not an outage; expired, or within ten days of it, it is reported. A
+  short-lived certificate (six days) is only reported if its renewal is late.
+- **Notify outages**: an outage is announced after two missed checks, and its end too. A certificate is announced when it is about
+  to expire, three days before the end, then once expired.
+- Two services on the same machine, at different paths (`nas/photos`, `nas/music`), each have their own icon. The icon of a
+  service that is off is requested again a few minutes later.
 
 ### Images and cameras
 
@@ -348,7 +386,10 @@ One or more images that update on their own: webcam, camera, map, chart. Give th
 ### Notes and lists
 
 A free note or a checklist (groceries, things to do). Everything is written in the card, saved on its own and follows you on
-your devices. Checked items can be removed in one go. Switching from one form to the other keeps the content of both.
+your devices, even [offline](#offline). An item's `⋯` menu edits it, moves it up or down, or removes it; it can also be dragged by its
+handle (with the keyboard: `F2` to edit, `Alt` and the arrows to move). A web address becomes a link. Checked items can be removed in
+one go. Switching from one form to the other keeps the content of both. A list holds five hundred items at most (the oldest checked items then make room), a note 20,000 characters; the
+card says so when you get there.
 
 ### Unread mail
 
@@ -369,8 +410,10 @@ The number of unread messages in your mailboxes and the latest of them. A click 
   Lookout. To make it the click behaviour everywhere (cards, search, *Read later*, history): *Settings → Reading and filters →
   Open articles in Lookout*. Cmd-click or Ctrl-click still opens a new tab. In the reader, the arrows go to the previous or next
   article of the card.
-- Some sites refuse the reader or keep their articles for subscribers: a button then opens the article on the
-  site.
+- The reader keeps links, italics and bold, images with their captions, and the article's main picture. *Listen* has it read aloud by
+  the device's voice; *Translate* and *Summarize* need an Anthropic key (see below).
+- Some sites refuse the reader or keep their articles for subscribers: the reader says so, shows what the feed gives of the article,
+  and a button opens it on the site.
 - Read articles are dimmed (adjustable). The read state is stored on the server: it follows you across devices,
   including those where Lookout is already open. An article received by two sections, on the same page or not, is
   read everywhere at once. It stays read for as long as it appears in a feed.
@@ -409,9 +452,10 @@ The number of unread messages in your mailboxes and the latest of them. A click 
 **With the keyboard.** `J` and `K` go from one article to the next; `O` opens it, `V` opens it in the reader, `S` saves it,
 `U` marks it read or unread.
 
-**Summarizing an article.** In the built-in reader, *Summarize* asks Claude for three to five points about the
-article. The button only appears if you have an Anthropic key (under *Settings → Email summary*, or shared by an
-administrator). Each summary is billed per use, a few cents at most; the same article is not summarized twice.
+**Summarizing and translating an article.** In the built-in reader, *Summarize* asks Claude for three to five points about the
+article; *Translate*, for its text in Lookout's language, if the article is in another. The buttons only appear if you have an
+Anthropic key (under *Settings → Email summary*, or shared by an administrator). Each request is billed per use, a few cents at most;
+the same article is neither summarized nor translated twice.
 
 ## Search
 
@@ -425,15 +469,17 @@ matter.
 
 The bookmark on an article keeps it in a personal list. It appears on hover with a mouse and is always visible
 on touch screens, next to the source. The list (a thousand articles at most) is stored on the server and shared across your
-devices. Open it with the bookmark button in the top bar. When it is full, Lookout says so instead of dropping the oldest.
+devices. Open it with the bookmark button in the top bar. When it is full, Lookout says so instead of dropping the oldest. The text of
+saved articles is kept too, when their site allows it: they can then be read [offline](#offline), even if the site has removed them.
 
 ![The “Read later” list](../images/en/a-lire-plus-tard.jpg)
 
 ## Reading history
 
-The articles you opened, newest first, with a search: account badge menu, or the `H` key. The last thousand are kept, four
-months at most, on your server only. Remove an article, clear the list, or turn the history off under *Settings → Reading and
-filters*; articles stay marked as read.
+The articles you opened, newest first, with a search: account badge menu, or the `H` key. Those opened from the search or *Read
+later* are included. The last thousand are kept, four months at most, on your server only; the list shows two hundred, then more
+on demand. Remove an article, clear the list, or turn the history off under *Settings → Reading and filters*; articles stay marked
+as read.
 
 ![The reading history](../images/en/historique.jpg)
 
@@ -484,16 +530,21 @@ An older *Daily summary* card is converted into these settings by itself, then r
 **What triggers a notification**
 - a new **weather alert** for one of your weather sections, or an alert getting worse (from yellow to orange, for example);
 - an unusually long **commute**, in a commute section where you turned the alert on;
+- **rain or snow** on its way, in a weather section where you turned it on;
+- an **event** about to start, in a calendar where you chose a reminder;
+- a **power outage** near you, a planned interruption or a peak demand event, in a *Hydro-Québec* section;
 - a **service** that stops answering, and its return, in a *Links and services* section where you turned on *Notify outages*;
 - the **start of a game** of a team you follow, and its **final score** if you turn that on;
-- a **new article** in a section where you turned on *Notify about new articles*. Tapping the notification
-  opens the article. Beyond three new items at once, a single notification announces them;
+- a **new article** in a section where you turned on *Notify about new articles*. Tapping the notification opens the article (inside
+  Lookout, if that is your choice), marks it as read and adds it to the history. Beyond three new items at once, a single notification
+  announces them;
 - an article containing one of your **followed keywords**, in any of your feeds (except YouTube).
 
-**Quiet hours.** During the chosen range (10 p.m. to 7 a.m. by default) nothing is sent, and nothing is sent
-later to catch up. Weather alerts can still get through.
+**Quiet hours.** During the chosen range (10 p.m. to 7 a.m. by default) nothing is sent, and nothing is sent later to catch up, except
+what is still true: a weather alert, a service or a certificate to look at, a power outage. Event reminders and commute alerts, which
+you asked for at a given time, still get through; so do weather alerts, if you allow them.
 
-**Morning summary.** At the chosen time, one notification brings together the weather, today's events and the
+**Morning summary.** At the chosen time, one notification brings together the weather, today's events and peak demand events, and the
 top headlines of your first sections.
 
 Quiet hours and the morning summary follow the server's clock.
@@ -501,8 +552,9 @@ Quiet hours and the morning summary follow the server's clock.
 Each device subscribes separately. The *Send a test notification* button checks the full path for this device.
 How quickly an article notification arrives depends on the section's interval.
 
-**Number of new items.** The same pane sets the number shown in the tab title and on the Lookout icon, once added to the Home
-Screen or the Dock. On iPhone, the icon only shows a number if notifications are allowed.
+**Number of new items.** The same pane sets the number shown in the tab title (new articles) and on the Lookout icon, once added to the
+Home Screen or the Dock (notifications received since it was last opened). On iPhone, the icon only shows a number if notifications are
+allowed.
 
 ## Display mode
 
@@ -531,14 +583,14 @@ answer, the header says so and saving is tried again.
 | Group | Pane | What it holds |
 |---|---|---|
 | Dashboard | Sections and pages | The tree of pages and their sections: add, drag from one page to another, rename or delete a page (`⋯` menu), configure, duplicate or delete each section |
-| | Appearance | Theme, accent colour, backdrop, density, text size, number of columns |
+| | Appearance | Theme, accent colour, backdrop, density, text size, number of columns, tabs on a phone |
 | | Display mode | Duration of each page; start the mode |
 | Preferences | General | Language, units, greeting, offline copy, single-key shortcuts, default update interval |
 | | Reading and filters | Dim read articles; duplicates; built-in reader; history; hidden words and followed keywords in every feed |
 | | Email summary | Time, days, address, pages and sections covered, model, spending this month; send now |
 | | Notifications | Subscribe this device; choose what triggers a notification; number of new items; quiet hours; morning summary |
 | Account | My account | Password, passkeys, sign-out, signed-in devices |
-| | My data | Export, import or reset your own configuration; export or import your feeds (OPML) |
+| | My data | Export, import or reset your own configuration; go back to a previous version; export or import your feeds (OPML) |
 | — | About | Version, location of your settings, data sources, links |
 
 Administrators also see the *Administration* group: see the [administration guide](administration.md).
@@ -553,10 +605,17 @@ they stay on the server and the page only shows a mask.
 
 **Updating sources.** Each source is queried at most once per interval, even if you reload the page more
 often: this keeps sites from blocking you. The default interval is 30 minutes; scores, commutes, Home Assistant, mail and
-services use 5 minutes; the calendar and stocks use 15 minutes, YouTube and standings one hour, releases 2 hours. Each section
+services use 5 minutes; the calendar, stocks and Hydro-Québec use 15 minutes, YouTube and standings one hour, releases 2 hours. Each section
 can have its own. A failing source is retried twice, two minutes apart, then at the normal pace. When data is due for renewal,
 the card first shows what it has, then updates a few seconds later. After a server restart, the last data received is shown
 right away.
+
+**Going back.** A deletion (section, page, source, calendar, mailbox…) and an import can be undone for a few seconds. Later, *Settings →
+My data → Previous versions* puts your settings back the way they were: they are set aside before your changes (once an hour at most)
+and before anything that replaces them all at once, and each night's backups are listed too. Your read and saved articles do not
+change, and the settings of the moment are themselves set aside.
+
+![The My data pane](../images/en/reglages-donnees.jpg)
 
 **Export and import.** The exported file contains your sections, sources and preferences, but neither your
 keys nor your tokens. *Feeds (OPML)* exports your feeds in the format other readers use, or brings in those of another reader,
@@ -591,13 +650,24 @@ goes back where it was. It also stays put when a card updates.
 ## Offline
 
 When the server does not answer (outage, plane, subway), Lookout still opens and shows the last data received on that device,
-with its time; it updates again as soon as the server answers. It must have been opened once through an HTTPS address. The copy
-stays on the device and is erased when you sign out; it can be turned off under *Settings → General*. Mail, Home Assistant and
-images fetched by the server are not part of it.
+with its time; it updates again as soon as the server answers. It must have been opened once through an HTTPS address. Mail, Home
+Assistant and images fetched by the server are not part of it. A slow source is not an outage: as long as the server is there, the
+page waits for it.
+
+The articles of *Read later* can be read too: their text is kept on the device.
+
+**What you do offline** — ticking an item, writing a note, marking an article as read, saving an article or removing it, changing a
+setting — is kept on the device, even if you close Lookout, and is sent once the server answers, merged with whatever changed
+elsewhere in the meantime. Only keys
+and passwords typed at that moment have to be entered again.
+
+The copy stays on the device and is erased when you sign out. *Settings → General → Keep a copy on this device* turns it off, on
+that device only.
 
 ## On iPhone and iPad
 
 In Safari: *Share → Add to Home Screen*. Lookout then opens like an app, full screen, and can receive
-notifications. Cards move to a single column and settings show one pane at a time, with a *Back* button.
+notifications. Cards move to a single column, page tabs sit at the bottom of the screen, and settings show one pane at a time, with a
+*Back* button.
 
 <p><img src="../images/en/telephone-tableau-de-bord.jpg" alt="Lookout on a phone" width="270"> <img src="../images/en/telephone-reglages.jpg" alt="Lookout on a phone" width="270"> <img src="../images/en/telephone-reglages-rubrique.jpg" alt="Lookout on a phone" width="270"></p>

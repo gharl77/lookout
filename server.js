@@ -7,16 +7,18 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setLangProvider, t } from './public/i18n.js';
-import { defaultConfig, normalize, fetchSignature, youtubeFeedURL, youtubeChannelID, YOUTUBE_REFRESH } from './public/shared.js';
+import { defaultConfig, normalize, fetchSignature, youtubeFeedURL, youtubeChannelID, YOUTUBE_REFRESH, HYDRO_PARTS } from './public/shared.js';
 import { UserError, checkURL, fetchFile, isPrivateAddress } from './lib/util.js';
 import { readJSON, writeJSON, writeText, inaccessible, restrict, UnreadableFile, DamagedFile } from './lib/files.js';
-import { fetchFeeds, fetchJSONAPI } from './lib/feeds.js';
-import { fetchWeather, radarFrames } from './lib/weather.js';
+import { fetchFeeds, fetchJSONAPI, parseFeed } from './lib/feeds.js';
+import { isGoogleLink, directAddress } from './lib/topics.js';
+import { textOf } from './lib/texts.js';
+import { fetchWeather, radarFrames, nowcast } from './lib/weather.js';
 import { searchPlaces } from './lib/places.js';
 import { fetchSports, fetchTeams, searchAPISportsLeagues } from './lib/sports.js';
 import { fetchCommute, initGeocodeCache } from './lib/commute.js';
 import { installDnsCache, dnsStats } from './lib/dns-cache.js';
-import { redact, restoreSecrets, addressedSecrets } from './lib/secrets.js';
+import { redact, restoreSecrets, addressedSecrets, Removed } from './lib/secrets.js';
 import { Bindings } from './lib/bindings.js';
 import { Seen } from './lib/seen.js';
 import { Usual } from './lib/usual.js';
@@ -31,11 +33,13 @@ import { resolveChannel } from './lib/youtube.js';
 import { discover } from './lib/discover.js';
 import { fetchReleases } from './lib/releases.js';
 import { fetchCalendar } from './lib/calendar.js';
+import { davCalendars } from './lib/dav.js';
+import { fetchHydro } from './lib/hydro.js';
 import { readArticle } from './lib/reader.js';
-import { summarizeArticle, fetchEdition } from './lib/summary.js';
+import { summarizeArticle, translateArticle, fetchEdition } from './lib/summary.js';
 import { collectEdition, renderEmail, dayKey, LOGO_CID } from './lib/edition.js';
 import { sendMail, checkAddress } from './lib/mail.js';
-import { fetchHass, searchHass, callHass, cameraImage } from './lib/hass.js';
+import { fetchHass, searchHass, callHass, cameraImage, hassCalendars } from './lib/hass.js';
 import { fetchStocks, searchSymbols } from './lib/stocks.js';
 import { fetchLinks, siteIcon } from './lib/links.js';
 import { fetchMail } from './lib/inbox.js';
@@ -131,6 +135,20 @@ const cache = new Map();   // clé -> { time, payload }
 // Les entrées dont plus personne ne se sert (sources modifiées, profil supprimé) sont retirées après un jour.
 setInterval(() => { for (const [key, entry] of cache) if (Date.now() - entry.time > 24 * 3600e3) cache.delete(key); }, 3600e3).unref();
 const pending = new Map();
+// Home Assistant : un geste vient d'être fait. Les lectures parties avant ne comptent plus, et l'état est relu de près un moment.
+const outdated = new WeakSet(), acted = new Map(), ACTED_MS = 15e3, ACTED_EVERY = 1500;
+function noteGesture(sectionID) {
+  acted.set(sectionID, Date.now());
+  for (const key of cache.keys()) if (key.startsWith(`${sectionID}|`)) cache.delete(key);
+  for (const [key, job] of pending) if (key.startsWith(`${sectionID}|`)) { outdated.add(job); pending.delete(key); }
+}
+// Filet de sécurité : une source qui ne finirait jamais ne bloque pas sa section, c'est un échec comme un autre.
+const SECTION_MS = 10 * 60e3;
+function within(job) {
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new UserError("Délai d'attente dépassé")), SECTION_MS); });
+  return Promise.race([job, late]).finally(() => clearTimeout(timer));
+}
 // Les dernières données connues survivent à un redémarrage : la page les montre aussitôt, puis elles se renouvellent. Ni les
 // courriels ni l'état de la maison n'y sont. Une mise à jour qui change leur forme change aussi ce numéro.
 const CACHE_FILE = path.join(DATA, 'cache.json'), CACHE_FORMAT = 1, CACHE_MAX = 20e6;
@@ -163,6 +181,9 @@ if (bindings.fresh) trustAll();
 setInterval(() => { for (const store of [seen, usual]) try { store.flush(); } catch (error) { console.error('Données non enregistrées :', error.message); } }, 5 * 60e3).unref();
 
 // --- Versions des réglages ---
+// Derniers envois reçus de chaque profil : une page fermée avant la réponse demande, en se rouvrant, s'ils sont arrivés.
+const tickets = new Map();   // profil -> numéros
+const removed = new Removed();
 // Les réglages s'enregistrent depuis plusieurs appareils. Chaque version a une empreinte ; un enregistrement dit de
 // laquelle il part. Si un autre appareil en a enregistré une autre entre-temps, il est refusé (409) : la page reçoit la
 // version en place, y reporte ses propres changements et recommence. Rien n'est donc écrasé sans qu'on l'ait vu.
@@ -214,6 +235,7 @@ function nextUpdate(entry, section, config) {
   if (hasLiveGame(entry.payload, section)) wait = Math.min(wait, LIVE_MS);   // pendant un match : chaque minute
   // Home Assistant « en direct » : tant qu'une page l'affiche, et qu'il répond.
   if (section?.kind === 'hass' && section.hass.live !== false && !entry.payload.error) wait = Math.min(wait, HASS_LIVE_MS);
+  if (section?.kind === 'hass' && Date.now() - (acted.get(section.id) ?? 0) < ACTED_MS) wait = Math.min(wait, ACTED_EVERY);
   return entry.time + wait;
 }
 
@@ -225,7 +247,7 @@ function logSourceErrors(section, sourceErrors = {}) {
   if (before?.said === said && Date.now() - before.at < 3600e3) return;
   logged.set(section.id, { said, at: Date.now() });
   const names = new Map([...section.feed.sources, ...section.sports.leagues, ...section.standings.leagues, ...section.calendar.calendars, ...section.hass.entities.map((e) => ({ id: e.id, name: e.entity })),
-    ...section.stocks.symbols.map((x) => ({ id: x.id, name: x.symbol })), ...section.links?.items ?? [], ...section.mail?.accounts ?? []].map((x) => [x.id, x.name]));
+    ...section.stocks.symbols.map((x) => ({ id: x.id, name: x.symbol })), ...section.links?.items ?? [], ...section.mail?.accounts ?? [], ...(section.hydro ? HYDRO_PARTS.map(([id, name]) => ({ id, name })) : [])].map((x) => [x.id, x.name]));
   for (const [id, message] of Object.entries(sourceErrors)) console.warn(`[${section.title}] ${names.get(id) || 'source'} : ${message}`);
 }
 
@@ -447,7 +469,7 @@ function noteHealth(section, payload) {
   for (const source of [...section.feed.sources, ...section.sports.leagues]) {
     if (source.enabled !== false && (section.kind === 'feed' || section.kind === 'sports')) mark(source.id, payload.sourceErrors?.[source.id] ?? null);
   }
-  if (section.kind === 'calendar') for (const c of section.calendar.calendars) if (c.enabled !== false && c.url) mark(c.id, payload.sourceErrors?.[c.id] ?? null);
+  if (section.kind === 'calendar') for (const c of section.calendar.calendars) if (c.enabled !== false && (c.url || c.home)) mark(c.id, payload.sourceErrors?.[c.id] ?? null);
   if (section.kind === 'standings') for (const l of section.standings.leagues) if (l.enabled !== false) mark(l.id, payload.sourceErrors?.[l.id] ?? null);
   if (section.kind === 'hass') for (const e of section.hass.entities) if (e.enabled !== false && e.entity) mark(e.id, payload.sourceErrors?.[e.id] ?? null);
   if (section.kind === 'stocks') for (const x of section.stocks.symbols) if (x.enabled !== false && x.symbol) mark(x.id, payload.sourceErrors?.[x.id] ?? null);
@@ -487,6 +509,7 @@ function healthReport() {
 async function notify(userID, message, only = null) {
   const result = { devices: 0, delivered: 0, error: null, expired: false };
   if (accounts.profile(userID).config.general.showBadge === false) message = { ...message, badge: false };
+  if (message.article && JSON.stringify(message).length > 2800) message = { ...message, article: undefined, here: false };   // un message chiffré ne dépasse pas 4 ko
   for (const subscription of accounts.pushSubscriptions(userID)) {
     if (only && subscription.endpoint !== only) continue;
     result.devices++;
@@ -514,9 +537,46 @@ function withFollowedTeams(section, config) {
     leagues: section.standings.leagues.map((l) => (l.teams?.length ? l : { ...l, teams: followed.get(`${l.provider}|${l.path}`) ?? [] })) } };
 }
 
+/** Où sont les données d'une section. La clé est une empreinte : ses adresses et ses jetons ne se retrouvent pas dans le fichier des dernières données. */
+function keyOf(section, config) {
+  if (section.kind === 'standings') section = withFollowedTeams(section, config);
+  const signature = `${requestLang.getStore() ?? 'fr'}|${fetchSignature(section, config.general.units)}`;
+  return `${section.id}|${crypto.createHash('sha256').update(signature).digest('base64url')}`;
+}
+/** Données d'une section telles que la page les reçoit : chaque article dit s'il est lu. `viewed` : un administrateur regarde, rien n'est noté. */
+function forPage(payload, section, profile, ownerID, viewed) {
+  // Profil d'un autre : d'un rendez-vous, l'heure, le titre et le lieu ; d'une liste de Home Assistant, son nombre. Le reste est à lui.
+  if (viewed && payload.events) return { ...payload, events: payload.events.map((e) => ({ ...e, description: '', join: null })) };
+  if (viewed && payload.entities) return { ...payload, entities: payload.entities.map((e) => ({ ...e, items: undefined })) };
+  if (!payload.articles) return payload;
+  // Tous les articles du fil sont passés en revue, même ceux que la page ne reçoit pas : c'est ce qui garde en mémoire l'état
+  // des articles encore publiés (voir lib/read-state.js).
+  const day = dayNumber(), read = new Set();
+  for (const a of payload.articles) if (profile.read.flag(a, day, !viewed)) read.add(a);
+  if (!viewed) accounts.touchRead(ownerID);
+  // La page ne reçoit que les articles qui peuvent lui servir (voir lib/trim.js) ; le cache garde tout.
+  return { ...payload, articles: trimArticles(payload.articles, section, profile.config.general).map((a) => ({ ...a, legacy: undefined, read: read.has(a) })) };
+}
+/** Ce qu'on sait déjà des sections d'une page, sans rien attendre : de quoi l'afficher aussitôt. */
+async function atHand(profile, ownerID, pageID) {
+  const { config } = profile, page = config.pages.some((p) => p.id === pageID) ? pageID : config.pages[0]?.id, out = {};
+  for (const section of config.sections.filter((s) => s.enabled && s.page === page && !['notes', 'image'].includes(s.kind))) {
+    const known = cache.get(keyOf(section, config));
+    if (!known?.payload.updatedAt || (section.kind === 'hass' && nextUpdate(known, section, config) <= Date.now())) continue;
+    out[section.id] = forPage(await loadSection(section, config, false, section.kind !== 'hass'), section, profile, ownerID, false);
+  }
+  return out;
+}
+
 // Délai après lequel la page redemande une section servie depuis le cache pendant qu'elle se met à jour.
 const REFRESHING_MS = 4000;
 
+/** Connexion d'une section Home Assistant du profil, pour les calendriers qu'elle donne. */
+const homeOf = (config) => (id) => {
+  const hass = config.sections.find((s) => s.id === id && s.kind === 'hass')?.hass;
+  if (hass) bindings.check(hass.token, hass.url);
+  return hass ?? null;
+};
 /**
  * Données d'une section. `stale` (demandes de la page) : si des données existent déjà mais sont à renouveler, elles
  * sont renvoyées tout de suite, marquées « refreshing », pendant que les sources sont interrogées en arrière-plan ;
@@ -524,35 +584,33 @@ const REFRESHING_MS = 4000;
  */
 async function loadSection(section, config, force = false, stale = false) {
   if (section.kind === 'standings') section = withFollowedTeams(section, config);
-  const units = config.general.units;
-  const signature = `${requestLang.getStore() ?? 'fr'}|${fetchSignature(section, units)}`;
-  // La clé est une empreinte : les adresses et les jetons d'une section ne se retrouvent pas dans le fichier des dernières données.
-  const key = `${section.id}|${crypto.createHash('sha256').update(signature).digest('base64url')}`;
-  const cached = cache.get(key);
+  const units = config.general.units, key = keyOf(section, config), cached = cache.get(key);
   const due = cached && (force ? cached.time + FORCE_MS : nextUpdate(cached, section, config));
   if (cached && Date.now() < due) return { ...cached.payload, nextUpdateAt: nextUpdate(cached, section, config) };
   const meanwhile = stale && cached?.payload.updatedAt ? { ...cached.payload, refreshing: true, nextUpdateAt: Date.now() + REFRESHING_MS } : null;
   if (pending.has(key)) return meanwhile ?? pending.get(key);
 
   const job = (async () => {
+    await null;   // `job` est connu de tous avant que rien ne parte
     let payload;
     try {
       // Un jeton déjà accepté par un serveur ne part pas vers un autre, à moins d'être ressaisi.
       const secrets = addressedSecrets(section);
       for (const [secret, url] of secrets) bindings.check(secret, url);
       const received = (address, articles) => seen.note(address, articles);
-      const data = section.kind === 'feed' ? await fetchFeeds(section.feed.sources, received)
-        : section.kind === 'weather' ? await fetchWeather(section.weather, units)
-        : section.kind === 'commute' ? await fetchCommute(withSharedKey(section.commute, 'tomtomKey'))
-        : section.kind === 'sports' ? await fetchSports(withSharedKey(section.sports, 'apiSportsKey'), { fresh: force })
-        : section.kind === 'releases' ? await fetchReleases(withSharedKey(section.releases, 'tmdbKey'))
-        : section.kind === 'calendar' ? await fetchCalendar(section.calendar, process.env.TZ, { fresh: force })
-        : section.kind === 'hass' ? await fetchHass(section.hass, { fresh: force })
-        : section.kind === 'stocks' ? await fetchStocks(section.stocks)
-        : section.kind === 'links' ? await fetchLinks(section.links)
-        : section.kind === 'mail' ? await fetchMail(section.mail, { fresh: force })
-        : section.kind === 'standings' ? await fetchStandings(section.standings, section.maxItems)
-        : await fetchJSONAPI(section.api, section.title, received);
+      const data = await within(section.kind === 'feed' ? fetchFeeds(section.feed.sources, received)
+        : section.kind === 'weather' ? fetchWeather(section.weather, units)
+        : section.kind === 'commute' ? fetchCommute(withSharedKey(section.commute, 'tomtomKey'), { fresh: force })
+        : section.kind === 'sports' ? fetchSports(withSharedKey(section.sports, 'apiSportsKey'), { fresh: force })
+        : section.kind === 'releases' ? fetchReleases(withSharedKey(section.releases, 'tmdbKey'))
+        : section.kind === 'calendar' ? fetchCalendar(section.calendar, process.env.TZ, { fresh: force, home: homeOf(config) })
+        : section.kind === 'hass' ? fetchHass(section.hass, { fresh: force })
+        : section.kind === 'stocks' ? fetchStocks(section.stocks)
+        : section.kind === 'hydro' ? fetchHydro(section.hydro)
+        : section.kind === 'links' ? fetchLinks(section.links)
+        : section.kind === 'mail' ? fetchMail(section.mail, { fresh: force })
+        : section.kind === 'standings' ? fetchStandings(section.standings, section.maxItems)
+        : fetchJSONAPI(section.api, section.title, received));
       if (!data.routes || data.routes.some((route) => !route.error)) for (const [secret, url, item] of secrets) if (!item || !data.sourceErrors?.[item]) bindings.confirm(secret, url);
       payload = { kind: section.kind, ...data, error: null, updatedAt: Date.now() };
       logSourceErrors(section, data.sourceErrors);
@@ -567,14 +625,50 @@ async function loadSection(section, config, force = false, stale = false) {
     }
     // Les échecs sont mémorisés aussi : une source en panne n'est pas redemandée à chaque chargement de page.
     const entry = { time: Date.now(), payload, retries: hasErrors(payload) ? (cached?.retries ?? 0) + 1 : 0 };
+    if (outdated.has(job)) return { ...payload, nextUpdateAt: Date.now() };   // un geste a été fait entre-temps : cet état est d'avant lui
     cache.set(key, entry);
     cacheDirty = true;
     noteHealth(section, payload);
     return { ...payload, nextUpdateAt: nextUpdate(entry, section, config) };
-  })().finally(() => pending.delete(key));
+  })().finally(() => { if (pending.get(key) === job) pending.delete(key); });
   pending.set(key, job);
   if (meanwhile && !force) { job.catch(() => {}); return meanwhile; }
   return job;
+}
+
+// --- Lecteur ---
+/** Texte que le fil donnait lui-même d'un article, s'il est dans une section de ce profil. */
+function textFromFeed(profile, id) {
+  const text = typeof id === 'string' && id ? textOf(id) : null;
+  if (!text) return null;
+  const mine = profile.config.sections.map((s) => `${s.id}|`);
+  for (const [key, entry] of cache) if (mine.some((start) => key.startsWith(start)) && entry.payload.articles?.some((a) => a.id === id)) return text;
+  return null;
+}
+/** Article à lire ({ url, id, title, source, date }) : sa page, sinon le texte qu'en donne son fil. */
+async function readFor(profile, { url, id, title, source, date } = {}) {
+  let address = checkURL(url).href;
+  const about = { title: String(title ?? '').slice(0, 300), feedText: textFromFeed(profile, id) };
+  if (isGoogleLink(address)) {
+    const direct = await directAddress({ link: address, title: about.title, source: String(source ?? '').slice(0, 100), date: Number(date) || null }, (xml) => parseFeed(xml, { id: '', name: '', url: 'https://www.bing.com/news/search' })).catch(() => null);
+    if (!direct) throw new UserError('Google Actualités ne donne pas l’adresse de cet article, et elle n’a pas été retrouvée. Ouvrez-le sur le site.');
+    address = direct;
+  }
+  return readArticle(address, about);
+}
+
+/** Garde avec un article « à lire plus tard » le texte qu'il a aujourd'hui. */
+async function keepText(userID, article) {
+  const page = await readFor(accounts.profile(userID), { ...article, url: article.link });
+  accounts.keepText(userID, article.id, page);
+  return page;
+}
+
+/** Versions des réglages d'un profil, la plus récente d'abord, sans deux fois les mêmes de suite ni celles d'aujourd'hui telles quelles. */
+function versionsOf(userID) {
+  const saved = backups.profiles(userID).map(({ day, at, config }) => ({ id: `sauvegarde-${day}`, at, why: 'sauvegarde', sections: config.sections.length, pages: config.pages?.length ?? 1, config }));
+  let last = JSON.stringify(accounts.profile(userID).config);
+  return [...accounts.versions(userID), ...saved].sort((a, b) => b.at - a.at).filter((v) => { const now = JSON.stringify(v.config); if (now === last) return false; last = now; return true; });
 }
 
 // Filet de sécurité : une erreur imprévue dans une tâche de fond est journalisée, sans arrêter le serveur.
@@ -673,8 +767,6 @@ async function api(req, res, url) {
   const user = accounts.sessionUser(token);
   if (user && accounts.renew(token)) res.setHeader('Set-Cookie', sessionCookie(req, token));
 
-  if (route === 'GET /api/about') return send(res, 200, { name: 'Lookout', version: VERSION, build: BUILD, dns: dnsStats() });
-
   // Toute requête qui modifie quelque chose doit venir de l'interface elle-même : cet en-tête ne peut pas
   // être ajouté par un formulaire ou un lien placé sur un autre site.
   if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'lookout') {
@@ -682,9 +774,23 @@ async function api(req, res, url) {
   }
 
   // --- Connexion ---
-  if (route === 'GET /api/auth/state') {
-    return send(res, 200, { setup: !accounts.hasUsers, user: user ? accounts.describe(user) : null,
-      profiles: user || !accounts.hasUsers || accounts.server.showNames === false ? [] : accounts.names() });
+  const about = () => ({ name: 'Lookout', version: VERSION, build: BUILD, dns: dnsStats() });
+  const who = () => ({ setup: !accounts.hasUsers, user: user ? accounts.describe(user) : null, profiles: user || !accounts.hasUsers || accounts.server.showNames === false ? [] : accounts.names() });
+  const sharedKeys = () => (user.role === 'admin' ? { ...accounts.sharedKeysSet, update: updates.available, policy: accounts.sharedPolicy, usage: usageReport(), mailSecurity: accounts.sharedKey('smtpSecurity') || 'starttls' } : accounts.sharedKeysFor(user.id));
+  /** Réglages du profil connecté, avec ce qu'il y a à lui dire une fois, et les envois reçus parmi ceux qu'une page fermée demande. */
+  const ownConfig = () => {
+    const notices = accounts.takeNotices(user).map((n) => t(n.key, ...n.args.map((x) => t(x)))), received = String(q.get('tickets') ?? '').split(',').filter((x) => tickets.get(user.id)?.includes(x));
+    return { ...publicConfig(accounts.profile(user.id).config), ...(notices.length ? { notices } : {}), ...(received.length ? { received } : {}) };
+  };
+  if (route === 'GET /api/about') return send(res, 200, about());
+  if (route === 'GET /api/auth/state') return send(res, 200, who());
+  // Tout ce qu'il faut pour ouvrir la page, en une seule demande : qui est là, ses réglages, et ce qu'on sait déjà de ses sections.
+  if (route === 'GET /api/start') {
+    if (!user || user.mustChangePassword) return send(res, 200, { auth: who() });
+    if (req.headers['x-lang']) accounts.noteLanguage(user, requestLang.getStore());
+    // L'adresse que porteront les courriels de tous : celle d'où vient un administrateur, pas ce qu'un autre profil annonce.
+    if (user.role === 'admin') accounts.noteAddress(publicOrigin(req));
+    return send(res, 200, { auth: who(), config: ownConfig(), about: about(), sharedKeys: sharedKeys(), sections: await atHand(accounts.profile(user.id), user.id, q.get('page')) });
   }
   if (route === 'POST /api/auth/setup') {
     if (accounts.hasUsers) throw Object.assign(new UserError('Un administrateur existe déjà'), { status: 403 });
@@ -782,9 +888,7 @@ async function api(req, res, url) {
 
   // --- Clés d'API partagées : tout le monde sait lesquelles existent, seul un administrateur les définit ---
   // Chacun apprend quelles clés partagées il peut utiliser ; l'administrateur voit en plus qui a droit à la clé Anthropic.
-  if (route === 'GET /api/shared-keys') {
-    return send(res, 200, user.role === 'admin' ? { ...accounts.sharedKeysSet, update: updates.available, policy: accounts.sharedPolicy, usage: usageReport(), mailSecurity: accounts.sharedKey('smtpSecurity') || 'starttls' } : accounts.sharedKeysFor(user.id));
-  }
+  if (route === 'GET /api/shared-keys') return send(res, 200, sharedKeys());
   if (route === 'PUT /api/shared-keys') {
     requireAdmin(user);
     const body = await readBody(req);
@@ -901,9 +1005,9 @@ async function api(req, res, url) {
   // --- Réglages et données du profil connecté ---
   // Le navigateur ne reçoit jamais les clés ni les jetons : seulement un masque.
   if (route === 'GET /api/config') {
-    if (!viewedID) accounts.noteAddress(publicOrigin(req));
-    const notices = viewedID ? [] : accounts.takeNotices(user).map((n) => t(n.key, ...n.args.map((x) => t(x))));
-    return send(res, 200, { ...publicConfig(viewedID ? viewedConfig(profile.config) : profile.config), ...(notices.length ? { notices } : {}) });
+    if (viewedID) return send(res, 200, publicConfig(viewedConfig(profile.config)));
+    if (user.role === 'admin') accounts.noteAddress(publicOrigin(req));
+    return send(res, 200, ownConfig());
   }
   if (route === 'PUT /api/config') {
     const body = await readBody(req), current = profile.config;
@@ -915,14 +1019,30 @@ async function api(req, res, url) {
     let next, retyped = false;
     const received = new Set(body.sections.map((s) => s?.id));
     try {
-      next = restoreSecrets(normalize(assemble(body, current)), current, { received, typed: (secret) => { bindings.typed(secret); retyped = true; } });
+      next = restoreSecrets(normalize(assemble(body, current)), current, { received, gone: removed.of(user.id), typed: (secret) => { bindings.typed(secret); retyped = true; } });
     } catch (e) { return send(res, 400, { error: e.message }); }
     // Jeton ressaisi : l'erreur d'avant ne reste pas affichée en attendant le prochain essai.
     if (retyped) for (const [key, entry] of cache) if (hasErrors(entry.payload) && received.has(key.split('|')[0])) cache.delete(key);
     holdDigest(user.id, current.digest, next.digest);
-    return send(res, 200, publicConfig(accounts.saveConfig(user.id, next)));
+    removed.note(user.id, current, next);
+    const before = q.get('replace') === '1' ? accounts.keepVersion(user.id, 'importation') : null, saved = accounts.saveConfig(user.id, next);
+    if (typeof body.ticket === 'string' && body.ticket) tickets.set(user.id, [...tickets.get(user.id) ?? [], body.ticket.slice(0, 60)].slice(-40));
+    return send(res, 200, { ...publicConfig(saved), ...(before ? { before } : {}) });
   }
-  if (route === 'POST /api/config/reset') return send(res, 200, publicConfig(accounts.saveConfig(user.id, normalize(defaultConfig()))));
+  if (route === 'POST /api/config/reset') {
+    const before = accounts.keepVersion(user.id, 'reinitialisation');
+    return send(res, 200, { ...publicConfig(accounts.saveConfig(user.id, normalize(defaultConfig()))), ...(before ? { before } : {}) });
+  }
+  // Versions précédentes de ses réglages : celles gardées en chemin, et celles des sauvegardes automatiques.
+  if (route === 'GET /api/config/versions') return send(res, 200, versionsOf(user.id).map(({ id, at, why, sections, pages }) => ({ id, at, why, sections, pages })));
+  if (route === 'POST /api/config/versions') {
+    const wanted = String((await readBody(req, 1e4))?.restore ?? ''), version = versionsOf(user.id).find((v) => v.id === wanted);
+    if (!version) throw Object.assign(new UserError('Version introuvable'), { status: 404 });
+    const current = profile.config, next = normalize(version.config), before = accounts.keepVersion(user.id, 'retour');
+    holdDigest(user.id, current.digest, next.digest);
+    bindings.trust(addressed(next.sections));   // ses jetons retrouvent l'adresse qu'ils avaient
+    return send(res, 200, { ...publicConfig(accounts.saveConfig(user.id, next)), ...(before ? { before } : {}) });
+  }
   // Ce qui a changé sur un autre appareil depuis la dernière fois : réglages, articles lus, liste « à lire plus tard ».
   if (route === 'GET /api/sync') {
     const revision = revisionOf(profile.config), savedStamp = `${profile.saved.length}-${profile.saved[0]?.savedAt ?? 0}`;
@@ -948,15 +1068,7 @@ async function api(req, res, url) {
     // Home Assistant répond vite, et l'on veut l'état présent : pas celui d'avant en attendant.
     const payload = await loadSection(section, profile.config, q.get('force') === '1', section.kind !== 'hass');
     // Les courriels et l'état de la maison ne restent pas dans la copie hors connexion d'un appareil.
-    if (!payload.articles) return send(res, 200, payload, UNKEPT.has(section.kind) ? { 'X-Lookout-Copie': 'non' } : {});
-    // Chaque article dit s'il est lu. Tous ceux du fil sont passés en revue, même ceux que la page ne reçoit pas : c'est
-    // ce qui garde en mémoire l'état des articles encore publiés (voir lib/read-state.js).
-    const day = dayNumber(), read = new Set();
-    for (const a of payload.articles) if (profile.read.flag(a, day, !viewedID)) read.add(a);
-    if (!viewedID) accounts.touchRead(owner.id);
-    // La page ne reçoit que les articles qui peuvent lui servir (voir lib/trim.js) ; le cache garde tout.
-    const articles = trimArticles(payload.articles, section, profile.config.general);
-    return send(res, 200, { ...payload, articles: articles.map((a) => ({ ...a, legacy: undefined, read: read.has(a) })) });
+    return send(res, 200, forPage(payload, section, profile, owner.id, Boolean(viewedID)), UNKEPT.has(section.kind) ? { 'X-Lookout-Copie': 'non' } : {});
   }
   if (route === 'GET /api/read') return send(res, 200, profile.read.ids());
   if (route === 'POST /api/read') {
@@ -993,33 +1105,41 @@ async function api(req, res, url) {
   }
 
   // Lecteur d'article : le texte principal d'une page, pour le lire sans quitter Lookout.
-  if (route === 'POST /api/reader') {
-    const body = await readBody(req);
-    return send(res, 200, await readArticle(checkURL(body?.url).href));
-  }
+  if (route === 'POST /api/reader') return send(res, 200, await readFor(profile, await readBody(req, 1e5)));
   // Résumé d'un article par Claude : avec la clé du profil (Réglages → Résumé par courriel), sinon la clé partagée.
-  if (route === 'POST /api/reader/summary') {
-    const body = await readBody(req);
+  if (route === 'POST /api/reader/summary' || route === 'POST /api/reader/translate') {
+    const body = await readBody(req, 1e5);
     const { key, model, payer } = anthropicAccess(profile.config.digest, user);
     // Sans clé, on le dit tout de suite, avant d'aller chercher l'article.
     if (!key) throw new UserError('Clé Anthropic manquante : saisissez-la dans Réglages → Résumé par courriel, ou demandez-la à un administrateur');
-    const page = await readArticle(checkURL(body?.url).href);
-    return send(res, 200, await summarizeArticle(page, model, key, payer ? (spent) => recordUsage(payer, spent) : null));
+    const page = await readFor(profile, body), count = payer ? (spent) => recordUsage(payer, spent) : null;
+    return send(res, 200, route.endsWith('summary') ? await summarizeArticle(page, model, key, count) : await translateArticle(page, model, key, count));
   }
   // Historique de lecture : propre au profil. Un administrateur qui consulte un autre profil n'y a pas accès.
   if (route === 'GET /api/history') return send(res, 200, profile.history);
   if (route === 'POST /api/history') {
     const body = await readBody(req, 1e5);
-    if (body?.add) { if (profile.config.general.keepHistory !== false) accounts.noteHistory(user.id, body.add); return send(res, 200, { ok: true }); }
+    if (body?.add) { if (profile.config.general.keepHistory !== false) accounts.noteHistory(user.id, body.add, Math.min(Date.now(), Math.max(Date.now() - 7 * 24 * 3600e3, Number(body.at) || Date.now()))); return send(res, 200, { ok: true }); }   // `at` : ouvert hors connexion
     if (body?.clear === true) return send(res, 200, accounts.dropHistory(user.id, null));
     if (Array.isArray(body?.remove)) return send(res, 200, accounts.dropHistory(user.id, body.remove.map(String)));
     throw new UserError('JSON invalide');
   }
   // Articles gardés « à lire plus tard » : propres au profil, partagés entre ses appareils.
   if (route === 'GET /api/saved') return send(res, 200, profile.saved);
+  // Le texte d'un article gardé : celui gardé avec lui, sinon la page, qu'on garde alors.
+  if (req.method === 'GET' && url.pathname.startsWith('/api/saved-text/')) {
+    const id = decoded(url.pathname.slice('/api/saved-text/'.length)), article = profile.saved.find((a) => a.id === id);
+    if (!article) throw Object.assign(new UserError('Introuvable'), { status: 404 });
+    return send(res, 200, accounts.savedText(user.id, id) ?? await keepText(user.id, article));
+  }
   if (route === 'POST /api/saved') {
     const body = await readBody(req);
-    if (body?.add) return send(res, 200, accounts.keepArticle(user.id, body.add));
+    // Gestes faits hors connexion, dans l'ordre : [{ add } ou { remove }].
+    if (Array.isArray(body?.changes)) {
+      for (const change of body.changes.slice(0, 300)) { if (change?.add) { accounts.keepArticle(user.id, change.add); keepText(user.id, change.add).catch(() => {}); } else if (change?.remove) accounts.dropArticles(user.id, [String(change.remove)]); }
+      return send(res, 200, profile.saved);
+    }
+    if (body?.add) { const saved = accounts.keepArticle(user.id, body.add); keepText(user.id, saved[0]).catch(() => {}); return send(res, 200, saved); }
     if (body?.clear === true) return send(res, 200, accounts.dropArticles(user.id, null));
     if (Array.isArray(body?.remove)) return send(res, 200, accounts.dropArticles(user.id, body.remove.map(String)));
     throw new UserError('JSON invalide');
@@ -1080,8 +1200,22 @@ async function api(req, res, url) {
     if (!listed || section.hass.allowControl === false) throw Object.assign(new UserError('Cette entité ne peut pas être actionnée depuis Lookout'), { status: 403 });
     bindings.check(section.hass.token, section.hass.url);
     await callHass(section.hass, body.entity, body.command ?? null, body.value ?? null);
-    for (const key of cache.keys()) if (key.startsWith(`${section.id}|`)) cache.delete(key);   // l'état vient de changer
+    noteGesture(section.id);
     return send(res, 200, await loadSection(section, profile.config));
+  }
+  // --- Agenda : calendriers d'un compte CalDAV, ou de Home Assistant ---
+  if (route === 'GET /api/calendar/list') {
+    const section = findSection(q.get('section')), source = section.kind === 'calendar' ? section.calendar.calendars.find((c) => c.id === q.get('id')) : null;
+    if (!source || source.type === 'ics') throw Object.assign(new UserError('Introuvable'), { status: 404 });
+    if (source.type === 'hass') {
+      const home = homeOf(profile.config)(source.home);
+      if (!home) throw new UserError("La section Home Assistant de ce calendrier n'existe plus : choisissez-en une autre");
+      return send(res, 200, await hassCalendars(home));
+    }
+    bindings.check(source.password, source.url);
+    const calendars = await davCalendars(source);
+    bindings.confirm(source.password, source.url);
+    return send(res, 200, calendars);
   }
   // Icône du site d'un lien : le serveur la prend où le navigateur ne pourrait pas (réseau local, adresse sans HTTPS).
   if (route === 'GET /api/links/icon') {
@@ -1094,9 +1228,7 @@ async function api(req, res, url) {
   if (route === 'GET /api/image') {
     const section = findSection(q.get('section')), item = section.kind === 'image' ? section.image.items.find((x) => x.id === q.get('id')) : null;
     if (!item?.proxy) throw Object.assign(new UserError('Introuvable'), { status: 404 });
-    const url = checkURL(item.url), headers = { Accept: 'image/*' };
-    if (url.username) { headers.Authorization = `Basic ${Buffer.from(`${decoded(url.username)}:${decoded(url.password)}`).toString('base64')}`; url.username = url.password = ''; }
-    const image = await fetchFile(url.href, headers, 12000);
+    const image = await fetchFile(item.url, { Accept: 'image/*' }, 12000);
     if (!/^image\/(jpeg|png|webp|gif|avif)\b/i.test(image.type)) throw new UserError('Cette adresse ne renvoie pas une image');
     return send(res, 200, image.bytes, { 'Content-Type': image.type });
   }
@@ -1112,6 +1244,8 @@ async function api(req, res, url) {
   if (route === 'GET /api/youtube/channel') return send(res, 200, await resolveChannel(q.get('q')));
   if (route === 'GET /api/weather/radar') return send(res, 200, await radarFrames(q.get('cold') === '1'));
   if (route === 'GET /api/weather/search') return send(res, 200, await searchPlaces(q.get('q') ?? ''));
+  // Une adresse complète ne se met pas dans l'adresse de la demande : celle-ci reste dans les journaux d'un serveur intermédiaire.
+  if (route === 'POST /api/places') { const body = await readBody(req, 1e4); return send(res, 200, await searchPlaces(body?.q, { address: true })); }
   if (route === 'GET /api/teams') {
     const section = findSection(q.get('section'));
     const league = [...section.sports.leagues, ...section.standings.leagues].find((l) => l.id === q.get('league'));
@@ -1130,7 +1264,7 @@ async function api(req, res, url) {
 // l'option « Cache Assets » de Nginx Proxy Manager) ne peut donc jamais resservir un ancien fichier : après
 // une mise à jour, la page demande de nouvelles adresses. Seule la page HTML, jamais mise en cache, les connaît.
 // Les modules sont annoncés d'avance : le navigateur les demande tous en même temps, au lieu de les découvrir un à un.
-const MODULES = fs.readdirSync(PUBLIC).filter((name) => name.endsWith('.js') && name !== 'sw.js').map((name) => `  <link rel="modulepreload" href="{{v}}/${name}">`).join('\n');
+const MODULES = fs.readdirSync(PUBLIC).filter((name) => name.endsWith('.js') && !['sw.js', 'start.js'].includes(name)).map((name) => `  <link rel="modulepreload" href="{{v}}/${name}">`).join('\n');
 const INDEX = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8').replace('{{modules}}', `${MODULES}${PASSWORD ? '\n  <meta name="lookout-copie" content="non">' : ''}`).replaceAll('{{v}}', `v/${BUILD}`);
 
 function serveStatic(req, res, url) {
@@ -1195,6 +1329,8 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
 // Surveillance en arrière-plan des alertes météo et des matchs, pour les profils dont un appareil est abonné.
 // Jour du dernier résumé du matin envoyé à chaque profil, gardé sur disque : un redémarrage ne le fait pas renvoyer.
 const briefFile = (userID) => path.join(path.dirname(digestFile(userID)), 'notify.json');
+const noted = (userID) => readJSON(briefFile(userID)) ?? {};
 startWatcher({ subscribers: () => accounts.pushProfiles(), load: (section, config) => loadSection(section, config),
-  deliver: notify, withLang: (lang, run) => requestLang.run(lang, run),
-  briefed: { day: (userID) => readJSON(briefFile(userID))?.morning ?? null, note: (userID, day) => writeJSON(briefFile(userID), { morning: day }) }, usual });
+  deliver: notify, withLang: (lang, run) => requestLang.run(lang, run), nowcast: (section) => nowcast(section.weather.latitude, section.weather.longitude),
+  briefed: { day: (userID) => noted(userID).morning ?? null, note: (userID, day) => writeJSON(briefFile(userID), { ...noted(userID), morning: day }),
+    told: (userID) => new Map(Object.entries(noted(userID).reminded ?? {})), noteTold: (userID, told) => writeJSON(briefFile(userID), { ...noted(userID), reminded: Object.fromEntries(told) }) }, usual });

@@ -9,7 +9,7 @@ D'où viennent les données de chaque section, ce qui demande une clé, et comme
 | Section | Service | Clé | Coût |
 |---|---|---|---|
 | Fils RSS, balados | Le site de chaque fil | Aucune | Gratuit |
-| Sujet suivi | Google Actualités (fils publics) | Aucune | Gratuit |
+| Sujet suivi | Google Actualités et Bing Actualités (fils publics) | Aucune | Gratuit |
 | YouTube | Fils publics de chaque chaîne | Aucune | Gratuit |
 | YouTube, synchronisation | API YouTube (Google) | Identifiant client Google (administrateur) | Gratuit |
 | Météo, qualité de l'air | Open-Meteo ; MET Norway en relève | Aucune | Gratuit |
@@ -22,14 +22,17 @@ D'où viennent les données de chaque section, ce qui demande une clé, et comme
 | Pointages | API-Sports | Clé | Forfait gratuit : 100 requêtes par jour et par sport |
 | Classements et statistiques | ESPN, HockeyTech, cfl.ca | Aucune | Gratuit |
 | Agenda | L'adresse iCal de chaque calendrier | Aucune | Gratuit |
+| Agenda | Votre serveur CalDAV | Mot de passe d'application ou jeton | Le vôtre |
+| Agenda | Votre propre Home Assistant | Celle d'une section Home Assistant | Le vôtre |
 | Home Assistant | Votre propre Home Assistant | Adresse et jeton d'accès longue durée | Le vôtre |
 | Bourse et devises | Yahoo Finance (service sans garantie) | Aucune | Gratuit |
+| Hydro-Québec | Données ouvertes d'Hydro-Québec | Aucune | Gratuit |
 | Sorties, séries | TVmaze | Aucune | Gratuit |
 | Sorties, films | TMDB | Clé | Gratuit |
 | Liens et services | Les adresses que vous donnez | Aucune | Gratuit |
 | Images et caméras | Les adresses que vous donnez | Aucune | Gratuit |
 | Courriels non lus | Votre serveur de courriel (IMAP ou JMAP) | Mot de passe d'application ou jeton | Le vôtre |
-| Résumé par courriel, résumé d'article | API d'Anthropic (Claude) | Clé | **Payant à l'usage** |
+| Résumé par courriel, résumé et traduction d'article | API d'Anthropic (Claude) | Clé | **Payant à l'usage** |
 | API JSON | L'API de votre choix | Selon l'API | Selon l'API |
 
 Une clé se saisit dans les réglages de la section. Un administrateur peut aussi la fournir une fois pour tous
@@ -83,6 +86,21 @@ et jamais plus d'une fois par heure et par section.
 3. Dans la section Trajets, choisissez *Home Assistant*, donnez l'adresse, le jeton, et pour chaque trajet le
    nom de l'entité (par exemple `sensor.waze_travail`).
 
+### Calendriers CalDAV
+
+Utilisez toujours un **mot de passe d'application** (ou un jeton), jamais le mot de passe principal du compte.
+
+| Fournisseur | Serveur | Où créer le mot de passe |
+|---|---|---|
+| iCloud | `caldav.icloud.com` | `account.apple.com` → Connexion et sécurité → Mots de passe pour application |
+| Nextcloud | L'adresse de votre Nextcloud | Paramètres → Sécurité → Appareils et sessions |
+| Stalwart | L'adresse de votre serveur | Un mot de passe d'application, ou un jeton (laissez *Utilisateur* vide) |
+| Fastmail | `caldav.fastmail.com` | Réglages → Confidentialité et sécurité → Mots de passe d'application |
+| Radicale, Baïkal, Synology… | L'adresse du serveur, avec son chemin s'il en a un | Selon le serveur |
+
+L'adresse d'un seul calendrier convient aussi. Le serveur doit accepter la connexion *Basic* ou par jeton. Google Agenda et
+Microsoft 365 n'acceptent pas de mot de passe : ajoutez leurs calendriers par leur adresse iCal.
+
 ### Courriels non lus
 
 Utilisez toujours un **mot de passe d'application** (ou un jeton), jamais le mot de passe principal du compte : il se révoque
@@ -94,7 +112,7 @@ sans toucher au reste.
 | iCloud | IMAP, `imap.mail.me.com` | `account.apple.com` → Connexion et sécurité → Mots de passe pour application |
 | Fastmail | JMAP, `https://api.fastmail.com` | Réglages → Confidentialité et sécurité → Jetons d'API (lecture du courriel) |
 | Stalwart, autre serveur JMAP | JMAP, l'adresse de votre serveur | Un jeton, ou l'utilisateur et un mot de passe d'application |
-| Autre fournisseur | IMAP, le serveur qu'il indique (port 993, TLS) | Selon le fournisseur |
+| Autre fournisseur | IMAP, le serveur qu'il indique (port 993, TLS) ; `imap.exemple.com:143` remplit aussi le port | Selon le fournisseur |
 
 Outlook.com et Microsoft 365 n'acceptent plus de mot de passe en IMAP : ils ne peuvent pas être lus ainsi. Laissez
 *Utilisateur* vide pour un jeton JMAP.
@@ -161,17 +179,22 @@ Lookout ménage les sources.
 - Home Assistant *en direct* est redemandé toutes les 30 secondes, et seulement tant qu'une page l'affiche. Une image l'est au
   rythme choisi, dans les mêmes conditions.
 - L'état des services surveillés est vérifié à l'intervalle de leur section.
-- Un mot de passe de courriel ou un jeton Home Assistant refusé n'est pas présenté de nouveau avant une heure, pour ne pas faire
-  bannir votre serveur ; *Mettre à jour maintenant* l'essaie tout de suite.
-- Au plus huit requêtes sortantes à la fois.
+- Un mot de passe de courriel ou de calendrier, ou un jeton Home Assistant, refusé n'est pas présenté de nouveau avant une heure, pour ne pas faire
+  bannir votre serveur ; *Mettre à jour maintenant* l'essaie tout de suite. Une panne passagère du serveur de courriel n'est pas un
+  refus.
+- Une boîte qui ne finit pas de répondre est abandonnée après 45 secondes, jusqu'à la fois suivante.
+- Au plus huit requêtes sortantes à la fois ; la maison (Home Assistant, caméras) a sa propre file, et n'attend pas derrière vos fils.
+- Un site qui dit limiter ses demandes est laissé en paix le temps qu'il demande, puis interrogé une demande à la fois (Google
+  Actualités, Bing et Reddit le sont d'emblée). Ses derniers articles restent affichés.
 - Avec les notifications, le serveur surveille aussi vos sections quand la page est fermée, par le même cache :
-  la météo à son intervalle, les pointages seulement quand un match suivi approche ou est en cours, les trajets pendant les
-  heures de leur alerte.
+  la météo à son intervalle (aux dix minutes pour la pluie qui approche), les pointages seulement quand un match suivi approche ou
+  est en cours, les trajets pendant les heures de leur alerte.
 - Une fois par jour, GitHub est interrogé sur la dernière version de Lookout (*Réglages → Serveur* pour l'arrêter).
 - Après un redémarrage, les dernières données sont reprises du disque : rien n'est redemandé avant l'heure.
 
 ## Avertissement
 
-ESPN, HockeyTech, cfl.ca et les fils publics de YouTube et de Google Actualités sont des interfaces non documentées, qui peuvent
-changer sans préavis. Les données d'Open-Meteo et de MET Norway sont sous licence CC BY 4.0, celles d'OpenStreetMap sous licence
-ODbL, celles de TVmaze sous licence CC BY-SA. Respectez les conditions d'utilisation de chaque service que vous branchez.
+ESPN, HockeyTech, cfl.ca et les fils publics de YouTube, de Google Actualités et de Bing Actualités sont des interfaces non
+documentées, qui peuvent changer sans préavis ; ceux de Bing sont offerts pour un usage personnel. Les données d'Open-Meteo et de MET
+Norway sont sous licence CC BY 4.0, celles d'OpenStreetMap sous licence ODbL, celles de TVmaze sous licence CC BY-SA. Celles
+d'Hydro-Québec sont données à titre indicatif ; les événements de pointe sont sous licence CC BY-NC 4.0 (usage non commercial). Respectez les conditions d'utilisation de chaque service que vous branchez.

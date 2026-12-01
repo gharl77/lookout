@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { isQuiet, diffEvents, morningBrief, commuteOpen, commuteEvents } from '../lib/notify.js';
+import { isQuiet, diffEvents, morningBrief, commuteOpen, commuteEvents, reminders, rainEvents } from '../lib/notify.js';
 import { Usual } from '../lib/usual.js';
 import { newSection, normalize } from '../public/shared.js';
 
@@ -121,4 +121,79 @@ test('trajet : annoncé une fois par jour s’il dépasse sa durée habituelle, 
   assert.equal(commuteEvents(section, { routes: [{ id: 'r', name: 'Bureau', duration: 2700, error: null }, { id: 'x', error: 'Panne' }] }, mind, learned, at(7 + 6 * 24)).length, 1);
   learned.flush();
   assert.equal(new Usual(path.join(dir, 'b.json')).of(`${section.id}|r`, at(7 + 6 * 24).getTime()), 1803);
+  // Comme le fait la surveillance : un tour par minute pendant une plage de six heures, des données qui changent aux quinze minutes.
+  const real = new Usual(path.join(dir, 'c.json')), kept = {}, told = [];
+  for (let day = 1; day <= 12; day++) for (let minute = 0; minute < 6 * 60; minute++) {
+    const now = at(7 + day * 24, minute), updatedAt = now.getTime() - (minute % 15) * 60e3;
+    told.push(...commuteEvents(section, { updatedAt, routes: [{ id: 'r', name: 'Bureau', duration: day === 12 ? 3000 : 1200 + (minute % 7), error: null }] }, kept, real, now).map(() => day));
+  }
+  assert.deepEqual(told, [12], 'au treizième jour, trente minutes de plus : annoncé, une fois');
+  real.flush();
+  assert.ok(fs.statSync(path.join(dir, 'c.json')).size < 12e3, 'une mesure par lecture');
+  // Les trajets qu'on n'observe plus sont oubliés.
+  real.note('ancien|x', 900, at(0).getTime());
+  real.note('autre|y', 900, at(50 * 24).getTime());
+  real.flush();
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'c.json'), 'utf8'))).filter((k) => !k.startsWith(section.id)), ['autre|y']);
+});
+
+// --- Version 2026.12.2 ---
+test('rappels : une fois chacun, à l’avance choisie, jamais pour une journée entière', () => {
+  const now = Date.UTC(2026, 11, 1, 15), section = newSection('calendar'), told = new Map([['vieux', now - 2 * 3600e3]]);
+  section.calendar.remind = 10;
+  const payload = { events: [{ id: 'a', title: 'Dentiste', start: now + 9 * 60e3, end: now + 3600e3, location: 'Rue des Érables' }, { id: 'b', title: 'Plus tard', start: now + 3600e3, end: now + 2 * 3600e3 }, { id: 'c', title: 'Congé', start: now + 60e3, end: now + 864e5, allDay: true }, { id: 'd', title: 'Commencé', start: now - 60e3, end: now + 3600e3 }, { id: 'e', title: '', start: now + 5 * 60e3, end: now + 3600e3, join: 'https://meet.google.com/abc-defg-hij' }] };
+  const events = reminders(section, payload, told, now);
+  assert.deepEqual(events.map((e) => [e.title, e.url]), [['Dentiste', undefined], ['(sans titre)', 'https://meet.google.com/abc-defg-hij']]);
+  assert.match(events[0].body, /^Dans 9 min · .+ · Rue des Érables$/);
+  assert.deepEqual(reminders(section, payload, told, now + 60e3), []);
+  assert.deepEqual([...told.keys()].sort(), ['a', 'e'], 'les rendez-vous passés sont oubliés');
+  section.calendar.remind = 0;
+  assert.deepEqual(reminders(section, payload, new Map(), now), []);
+});
+
+test('pluie qui approche : annoncée une fois, si le temps est sec', () => {
+  const now = Date.UTC(2026, 11, 1, 15), section = newSection('weather'), steps = (...water) => water.map((w, i) => ({ time: now + i * 15 * 60e3, water: w, snow: 0 })), memory = {};
+  const [event] = rainEvents(section, steps(0, 0, 0.4, 1.2, 0.8, 0, 0, 0), memory, now);
+  assert.equal(event.title, 'Pluie dans 30 min');
+  assert.match(event.body, /^Montréal · 2,4 mm/);
+  assert.deepEqual(rainEvents(section, steps(0, 0.4, 1.2, 0.8, 0, 0, 0, 0), memory, now + 10 * 60e3), [], 'pas deux fois');
+  assert.deepEqual(rainEvents(section, steps(0.5, 1, 1, 1, 0, 0, 0, 0), {}, now), [], 'il pleut déjà');
+  assert.deepEqual(rainEvents(section, steps(0, 0, 0.1, 0, 0, 0, 0, 0), {}, now), [], 'quelques gouttes');
+  assert.deepEqual(rainEvents(section, steps(0, 0, 0, 0, 0, 0, 0, 1), {}, now), [], 'trop loin');
+  assert.deepEqual(rainEvents(section, null, {}, now), []);
+  assert.equal(rainEvents(section, steps(0, 0, 0.4, 1.2, 0.8, 0, 0, 0).map((x) => ({ ...x, snow: x.water })), {}, now)[0].title, 'Neige dans 30 min');
+  const wet = {};
+  rainEvents(section, steps(0.5, 0, 0, 0, 0, 0, 0, 0), wet, now);
+  assert.deepEqual(rainEvents(section, steps(0, 0, 1, 1, 1, 0, 0, 0).map((x) => ({ ...x, time: x.time + 20 * 60e3 })), wet, now + 20 * 60e3), [], 'une éclaircie entre deux averses n’est pas une annonce');
+});
+
+test('une panne qui dure au-delà des heures calmes est annoncée ensuite, pas celle qui est passée', () => {
+  const section = newSection('links'), memory = {}, at = { n: 0 };
+  section.links = { ...section.links, notify: true, check: true, items: [{ id: 'nas', name: 'NAS', url: 'http://nas' }, { id: 'web', name: 'Web', url: 'http://web' }] };
+  const tell = (nas, web, quiet) => diffEvents(section, { updatedAt: ++at.n, links: [{ id: 'nas', state: nas }, { id: 'web', state: web }] }, memory, { general: {}, quiet }).map((e) => e.title);
+  tell('up', 'up', false);
+  assert.deepEqual([tell('down', 'down', true), tell('down', 'down', true), tell('down', 'up', true)], [[], [], []]);
+  assert.deepEqual(tell('down', 'up', false), ['NAS ne répond plus']);
+  assert.deepEqual(tell('up', 'up', true), []);
+  assert.deepEqual(tell('up', 'up', false), ['NAS répond de nouveau']);
+});
+
+test('un article annoncé dit comment l’ouvrir, et une notification reste petite', () => {
+  const section = newSection('feed'), memory = {}, prefs = { general: { openInReader: true, readerOpens: true }, keywords: '' };
+  section.feed.notify = true;
+  diffEvents(section, { articles: [] }, memory, prefs);
+  const [event] = diffEvents(section, { articles: [{ ...article('a', 'Un titre'), summary: 'x'.repeat(5000), image: 'https://exemple.test/i.jpg' }] }, memory, prefs);
+  assert.deepEqual([event.section, event.article.id, event.article.title, event.url, event.article.summary], [section.id, 'a', 'Un titre', 'https://exemple.test/a', undefined]);
+  assert.equal(typeof event.here, 'boolean');
+  assert.ok(event.ttl >= 3600);
+  assert.ok(JSON.stringify(event).length < 1500);
+});
+
+test('résumé du matin : les événements de pointe du jour', async () => {
+  const config = normalize({ sections: [newSection('hydro')] });
+  Object.assign(config.sections[0].hydro, { offer: 'CPC-D', latitude: 46.8, longitude: -71.2 });
+  const now = new Date(2026, 11, 2, 7), peak = { start: new Date(2026, 11, 2, 16).getTime(), end: new Date(2026, 11, 2, 20).getTime() }, tomorrow = { start: peak.start + 864e5, end: peak.end + 864e5 };
+  const brief = await morningBrief(config, async () => ({ updatedAt: 1, hydro: { peaks: [peak, tomorrow] } }), now);
+  assert.match(brief.body, /^Événement de pointe : 16 ?.+ – 20 ?.+$/);
+  assert.equal(await morningBrief(config, async () => ({ updatedAt: 1, hydro: { peaks: [tomorrow] } }), now), null);
 });

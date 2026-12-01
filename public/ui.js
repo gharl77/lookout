@@ -1,6 +1,7 @@
 // Petites briques d'interface : éléments DOM, icônes, formats, menus et dialogues.
 import { ICONS } from './icons.js';
 import { t, tn, tr, getLang } from './i18n.js';
+import { firstOfMonth } from './shared.js';
 export { t, tn };
 
 const TRANSLATED_ATTRIBUTES = new Set(['title', 'aria-label', 'placeholder', 'alt']);
@@ -78,11 +79,28 @@ export const fmt = {
   dayTime(ms, timeZone) {
     return `${new Intl.DateTimeFormat(locale(), { weekday: 'short', timeZone }).format(ms)} ${fmt.time(ms, timeZone)}`;
   },
+  /** Date dans la langue de l'interface ; en français, le premier du mois est « 1er ». */
+  date(ms, options) { return firstOfMonth(new Intl.DateTimeFormat(locale(), options).format(ms)); },
   longDate(ms) {
-    const s = new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long' }).format(ms);
+    const s = fmt.date(ms, { weekday: 'long', day: 'numeric', month: 'long' });
     return s.charAt(0).toUpperCase() + s.slice(1);
   },
 };
+
+const WEB_ADDRESS = /https?:\/\/[^\s<>"«»]+/g;
+/** Sans la ponctuation qui suit l'adresse dans la phrase (une parenthèse fermante compte si l'adresse en ouvre une). */
+const trimAddress = (url) => { let out = url.replace(/[.,;:!?\]…]+$/, ''); while (out.endsWith(')') && out.split(')').length > out.split('(').length) out = out.slice(0, -1).replace(/[.,;:!?]+$/, ''); return out; };
+/** Adresses web d'un texte, une fois chacune. */
+export const webAddresses = (text) => [...new Set((text.match(WEB_ADDRESS) ?? []).map(trimAddress))];
+const shortAddress = (url) => { const text = url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''); return text.length > 60 ? `${text.slice(0, 59)}…` : text; };
+/** Texte où les adresses web sont des liens. */
+export function withLinks(value) {
+  return value.split(/(https?:\/\/[^\s<>"«»]+)/g).filter(Boolean).map((part) => {
+    if (!/^https?:\/\//.test(part)) return raw(part);
+    const url = trimAddress(part), rest = part.slice(url.length);
+    return [h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, raw(shortAddress(url))), rest && raw(rest)].filter(Boolean);
+  });
+}
 
 /** « il y a 5 min », tenu à jour tant que la page reste ouverte (voir refreshTimes). */
 export const ago = (ms, tag = 'span') => h(tag, { 'data-ago': String(ms) }, raw(fmt.ago(ms)));
@@ -194,6 +212,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && stack.length) { e.preventDefault(); stack.at(-1).close(); }
 });
 export const hasOverlay = () => stack.length > 0;
+/** Referme tout ce qui est ouvert par-dessus la page. */
+export const closeOverlays = () => { for (const entry of [...stack].reverse()) entry.close(); };
 
 /** Dit si ce qu'un bouton ouvre est ouvert. (Un menu contextuel s'ouvre sur une rangée, qui n'est pas un bouton.) */
 const expanded = (anchor, open) => { if (anchor?.matches?.('button')) anchor.setAttribute('aria-expanded', String(open)); };
@@ -203,7 +223,9 @@ export function openMenu(anchor, items) {
   const menu = h('div', { class: 'menu', role: 'menu', tabindex: '-1', 'aria-label': raw(anchor?.getAttribute?.('aria-label') ?? '') });
   const close = mount(menu, { anchor, onClose: () => expanded(anchor, false) });
   expanded(anchor, true);
-  for (const item of items.filter(Boolean)) {
+  // Un trait ne sert qu'entre deux choix : pas au début, pas à la fin, pas deux de suite.
+  const list = items.filter(Boolean);
+  for (const item of list.filter((x, i) => x !== '-' || (i > 0 && i < list.length - 1 && list[i - 1] !== '-'))) {
     if (item === '-') menu.append(h('hr'));
     else if (item.heading) menu.append(h('h4', { role: 'presentation' }, item.heading));
     else {
@@ -307,6 +329,18 @@ export const passkeyDismissed = (error) => ['NotAllowedError', 'AbortError'].inc
 /** La page peut-elle se garder une copie pour quand le serveur ne répond pas ? (HTTPS, et pas de mot de passe global.) */
 export const copyOffered = () => Boolean(window.isSecureContext && 'serviceWorker' in navigator && window.caches && !document.querySelector('meta[name="lookout-copie"][content="non"]'));
 let copyWanted = true;
+/**
+ * Copie voulue sur cet appareil : c'est lui qui choisit (`choice`) ; à défaut, ce qu'on avait réglé pour tout le profil
+ * quand ce choix était commun à ses appareils (2026.12.1).
+ */
+export function copyHere(general, choice) {
+  try {
+    if (choice !== undefined) localStorage.setItem('lookout.copie', choice ? 'oui' : 'non');
+    const mine = localStorage.getItem('lookout.copie');
+    if (mine) return mine === 'oui';
+  } catch { /* stockage indisponible */ }
+  return general.offlineCopy !== false;
+}
 /** Inscrit le service worker : avec la copie pour lire hors connexion, ou sans (il ne sert alors qu'aux notifications). */
 export function registerWorker() {
   const url = new URL('sw.js', document.baseURI);
@@ -320,11 +354,51 @@ export async function keepCopy(wanted) {
   try {
     const registration = await navigator.serviceWorker.getRegistration();
     if (wanted || registration) await registerWorker();
-    if (!wanted) { await forgetCopy(); await window.caches.delete('lookout-interface'); }
+    if (!wanted) for (const name of ['lookout-donnees', 'lookout-interface']) await window.caches.delete(name);
   } catch { /* refusé par le navigateur : on s'en passe */ }
 }
-/** Efface les données gardées sur cet appareil (déconnexion, changement de profil). */
-export async function forgetCopy() { try { await window.caches?.delete('lookout-donnees'); } catch { /* rien à effacer */ } }
+/** Ce qui suit un changement reçu par le serveur : la copie hors connexion de `path` devient `data`, sans être redemandée. */
+export async function renewCopy(path, data) {
+  if (!copyOffered() || !copyWanted || viewedProfile || !navigator.serviceWorker.controller) return;
+  try {
+    if (!await window.caches.has('lookout-donnees')) return;   // pas de copie ici
+    await (await window.caches.open('lookout-donnees')).put(location.origin + path, new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json', 'X-Lookout-Saved': String(Date.now()) } }));
+  } catch { /* stockage refusé */ }
+}
+const NO_TEXT = 'lookout.sansTexte', RETRY_TEXT = 3 * 24 * 3600e3;
+/** Garde sur cet appareil le texte des articles « à lire plus tard » (`ids`, les plus récents d'abord), et oublie celui des articles retirés. */
+export async function copyTexts(ids) {
+  if (!copyOffered() || !copyWanted || viewedProfile || !navigator.serviceWorker.controller) return;
+  try {
+    if (!await window.caches.has('lookout-donnees')) return;
+    let failed = {};
+    try { failed = JSON.parse(localStorage.getItem(NO_TEXT)) ?? {}; } catch { /* rien de retenu */ }
+    const shelf = await window.caches.open('lookout-donnees'), path = (id) => `${location.origin}/api/saved-text/${encodeURIComponent(id)}`, wanted = new Set(ids.map(path));
+    for (const request of await shelf.keys()) if (/\/api\/saved-text\//.test(request.url) && !wanted.has(request.url)) await shelf.delete(request);
+    for (const id of ids.slice(0, 100)) {
+      if (Date.now() - (failed[id] ?? 0) < RETRY_TEXT || await shelf.match(path(id))) continue;
+      // Le service worker garde la réponse. Un site qui refuse n'est pas redemandé à chaque ouverture.
+      try { await api(`/api/saved-text/${encodeURIComponent(id)}`); } catch (error) { if (error.offline) return; failed[id] = Date.now(); }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    const left = Object.entries(failed).filter(([id, at]) => ids.includes(id) && Date.now() - at < RETRY_TEXT);
+    if (left.length) localStorage.setItem(NO_TEXT, JSON.stringify(Object.fromEntries(left))); else localStorage.removeItem(NO_TEXT);
+  } catch { /* stockage refusé */ }
+}
+/** Ce que la copie hors connexion garde de ces adresses : de quoi montrer la page avant que le serveur réponde. Nul si l'une manque. */
+export async function fromCopy(paths) {
+  if (!copyOffered() || !navigator.serviceWorker.controller) return null;
+  try {
+    if (!await window.caches.has('lookout-donnees')) return null;
+    const shelf = await window.caches.open('lookout-donnees'), kept = await Promise.all(paths.map(async (path) => (await shelf.match(location.origin + path))?.json() ?? null));
+    return kept.includes(null) ? null : kept;
+  } catch { return null; }
+}
+/** Efface ce qui est gardé d'un profil sur cet appareil (déconnexion, changement de profil) : la copie, et ce qui attendait le serveur. */
+export async function forgetDevice() {
+  try { for (const key of Object.keys(localStorage)) if (key.startsWith('lookout.attente.') || ['lookout.lus', 'lookout.gestes', NO_TEXT].includes(key)) localStorage.removeItem(key); } catch { /* rien à effacer */ }
+  try { await window.caches?.delete('lookout-donnees'); } catch { /* rien à effacer */ }
+}
 let onOffline = null;
 /** Appelé à chaque réponse : avec l'heure de la copie si elle vient de là, ou nul si le serveur a répondu. */
 export function whenOffline(handler) { onOffline = handler; }
@@ -339,13 +413,13 @@ export function whenSignedOut(handler) { onSignedOut = handler; }
 
 /**
  * `keepalive` : la requête se termine même si la page se ferme. Les navigateurs limitent alors sa taille à 64 ko ;
- * au-delà, elle part comme les autres.
+ * au-delà, elle part comme les autres. `early` : la même demande, déjà partie.
  */
-export async function api(path, { method = 'GET', body, asViewed = true, keepalive = false } = {}) {
+export async function api(path, { method = 'GET', body, asViewed = true, keepalive = false, early = null } = {}) {
   let response;
   const text = body ? JSON.stringify(body) : undefined;
   try {
-    response = await fetch(path, { method, keepalive: keepalive && (text?.length ?? 0) < 30000, headers: { 'X-Lang': getLang(), 'X-Requested-With': 'lookout', ...(viewedProfile && asViewed ? { 'X-View-As': viewedProfile } : {}),
+    response = await early ?? await fetch(path, { method, keepalive: keepalive && (text?.length ?? 0) < 30000, headers: { 'X-Lang': getLang(), 'X-Requested-With': 'lookout', ...(viewedProfile && asViewed ? { 'X-View-As': viewedProfile } : {}),
         ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: text });
   } catch { throw Object.assign(new Error(t('Serveur Lookout injoignable')), { offline: true }); }
   if (method === 'GET') { const kept = response.headers.get('X-Lookout-Offline'); onOffline?.(kept === null ? null : Number(kept) || 0); }

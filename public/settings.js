@@ -1,8 +1,8 @@
 // Lookout — réglages : sections (liste + éditeur), général, données.
-import { h, raw, icon, sfIcon, badge, fmt, SF_NAMES, t, tn, api, passkeysOffered, createPasskey, passkeyDismissed, registerWorker, keepCopy, copyOffered, openMenu, openPopover, openDialog, confirmDialog, keepFocus, refill } from './ui.js';
+import { h, raw, icon, sfIcon, badge, fmt, SF_NAMES, t, tn, api, passkeysOffered, createPasskey, passkeyDismissed, registerWorker, keepCopy, copyHere, copyOffered, openMenu, openPopover, openDialog, confirmDialog, keepFocus, refill } from './ui.js';
 import { signOut } from './auth.js';
-import { KINDS, SWATCHES, FEED_CATALOG, LEAGUES, PROVIDER_LABELS, REFRESH_CHOICES, template, feedSource, league as newLeague, commuteRoute, calendarSource, hassEntity, stockSymbol, YOUTUBE_REFRESH, newPage, uuid, SECRET_MASK, MIN_PASSWORD, digestRole,
-  categorySection, youtubeSection, youtubeFeedURL, youtubeChannelID, parseSubscriptions, SUMMARY_MODELS, searcher, completeURL, parseOPML, buildOPML, sectionFromFeeds, linkItem, imageItem, mailAccount, LOCAL_KINDS } from './shared.js';
+import { KINDS, SWATCHES, FEED_CATALOG, LEAGUES, PROVIDER_LABELS, REFRESH_CHOICES, template, feedSource, league as newLeague, commuteRoute, calendarSource, REMIND_CHOICES, HYDRO_OFFERS, HYDRO_RADIUS, seedSection, hassEntity, stockSymbol, YOUTUBE_REFRESH, newPage, uuid, SECRET_MASK, MIN_PASSWORD, digestRole,
+  categorySection, youtubeSection, youtubeFeedURL, youtubeChannelID, parseSubscriptions, SUMMARY_MODELS, searcher, completeURL, parseOPML, buildOPML, sectionFromFeeds, movePageIn, removePageFrom, LIMITS, linkItem, imageItem, mailAccount, LOCAL_KINDS } from './shared.js';
 import { searchFeeds, followDialog } from './finder.js';
 
 let closeCurrent = null, renderCurrent = null;
@@ -46,8 +46,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     const full = completeURL(e.target.value);
     if (full !== e.target.value) { e.target.value = obj[key] = full; commit(); }
   };
-  const text = (obj, key, { placeholder = '', mono = false, bare = true, label, onInput, type = 'text', url = false } = {}) =>
-    h('input', { class: `field${bare ? ' bare' : ''}${mono ? ' mono' : ''}`, type, value: obj[key] ?? '', placeholder, 'aria-label': label ?? placeholder,
+  const text = (obj, key, { placeholder = '', mono = false, bare = true, label, onInput, type = 'text', url = false, max = null } = {}) =>
+    h('input', { class: `field${bare ? ' bare' : ''}${mono ? ' mono' : ''}`, type, value: obj[key] ?? '', placeholder, 'aria-label': label ?? placeholder, maxlength: max,
       autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
       inputmode: url ? 'url' : null, onChange: url ? completeOn(obj, key) : null,
       onInput: (e) => { obj[key] = e.target.value; commit(); onInput?.(); } });
@@ -102,15 +102,29 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       onClick: () => { obj[key] = c; commit(); onChange?.(); render(); } }, obj[key].toUpperCase() === c && icon('check'))),
     h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(obj[key]) ? obj[key] : '#3B82F6', title: 'Couleur personnalisée', 'aria-label': 'Couleur personnalisée',
       onInput: (e) => { obj[key] = e.target.value.toUpperCase(); commit(); onChange?.(); refreshList(); } }));
-  /** Boutons monter / descendre / supprimer pour un élément d'une liste modifiable. */
+  /** De quoi parle-t-on ? Le nom d'un élément d'une liste, pour un message. */
+  const nameOf = (x) => String([x.name, x.symbol, x.entity, x.host, x.user, x.url].find((v) => v && v !== SECRET_MASK) ?? '').slice(0, 40);
+  /** Boutons monter / descendre / supprimer pour un élément d'une liste modifiable. Sa place est cherchée au moment du geste : un autre appareil a pu la changer depuis. */
   const rowControls = (list, item) => {
     const i = list.indexOf(item);
-    const swap = (j) => () => { [list[i], list[j]] = [list[j], list[i]]; commit(); render(); };
+    const move = (offset) => () => {
+      const at = list.indexOf(item), to = at + offset;
+      if (at >= 0 && list[to]) { [list[at], list[to]] = [list[to], list[at]]; commit(); }
+      render();
+    };
+    const remove = () => {
+      app.withUndo(nameOf(item) ? t('Supprimé : {0}', nameOf(item)) : 'Élément supprimé', () => { const at = list.indexOf(item); if (at >= 0) list.splice(at, 1); });
+      render();
+    };
     return h('div', { class: 'ctrls' },
-      h('button', { class: 'icon-btn', title: 'Monter', 'aria-label': 'Monter', disabled: i === 0, onClick: swap(i - 1) }, icon('up')),
-      h('button', { class: 'icon-btn', title: 'Descendre', 'aria-label': 'Descendre', disabled: i >= list.length - 1, onClick: swap(i + 1) }, icon('down')),
-      h('button', { class: 'icon-btn', title: 'Supprimer', 'aria-label': 'Supprimer', onClick: () => { list.splice(i, 1); commit(); render(); } }, icon('trash')));
+      h('button', { class: 'icon-btn', title: 'Monter', 'aria-label': 'Monter', disabled: i === 0, onClick: move(-1) }, icon('up')),
+      h('button', { class: 'icon-btn', title: 'Descendre', 'aria-label': 'Descendre', disabled: i >= list.length - 1, onClick: move(1) }, icon('down')),
+      h('button', { class: 'icon-btn', title: 'Supprimer', 'aria-label': 'Supprimer', onClick: remove }, icon('trash')));
   };
+  /** Liste qui a une limite : une fois pleine, l'ajout s'arrête et on dit pourquoi, au lieu de perdre ce qui dépasse. */
+  const full = (list, max) => list.length >= max;
+  const fullText = (max) => t('C’est le maximum : {0}.', max);
+  const fullNote = (list, max) => full(list, max) && h('small', {}, fullText(max));
   const statusDot = (section, id, enabled) => {
     if (!enabled) return null;
     const payload = app.state.data.get(section.id);
@@ -124,7 +138,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   const SPANS = [[1, '1 colonne'], [2, '2 colonnes'], [3, '3 colonnes'], [99, 'Pleine largeur']];
   const INTERVAL_LABELS = { 5: 'Toutes les 5 minutes', 10: 'Toutes les 10 minutes', 15: 'Toutes les 15 minutes', 30: 'Toutes les 30 minutes', 60: 'Toutes les heures', 120: 'Toutes les 2 heures' };
   const intervalLabel = (minutes) => t(INTERVAL_LABELS[minutes] ?? 'Toutes les 30 minutes');
-  const ITEMS_LABEL = { calendar: "Nombre d'événements", feed: "Nombre d'articles", api: "Nombre d'articles", sports: 'Nombre de matchs', commute: 'Nombre de trajets', releases: 'Nombre de sorties', hass: "Nombre d'entités", stocks: 'Nombre de cours', standings: 'Meneurs par catégorie', links: 'Adresses affichées', image: 'Images affichées', notes: 'Éléments affichés', mail: 'Messages affichés' };
+  const ITEMS_LABEL = { calendar: "Nombre d'événements", feed: "Nombre d'articles", api: "Nombre d'articles", sports: 'Nombre de matchs', commute: 'Nombre de trajets', releases: 'Nombre de sorties', hass: "Nombre d'entités", stocks: 'Nombre de cours', standings: 'Meneurs par catégorie', links: 'Adresses affichées', image: 'Images affichées', notes: 'Éléments affichés', mail: 'Messages affichés', hydro: 'Lignes par rubrique' };
 
   function iconPicker(s) {
     return h('button', { class: 'btn', 'aria-label': 'Choisir une icône', onClick: (e) => openPopover(e.currentTarget, (close) =>
@@ -143,7 +157,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       line('Afficher dans le tableau de bord', toggle(s, 'enabled', { label: 'Afficher dans le tableau de bord' })),
       line('Largeur', select(s, 'span', SPANS, { label: 'Largeur' })),
       line('Page', pageSelect(s)),
-      s.kind !== 'weather' && line(ITEMS_LABEL[s.kind], stepper(s, 'maxItems', 1, s.kind === 'standings' ? 10 : 40)),
+      s.kind !== 'weather' && !(s.kind === 'notes' && s.notes.mode === 'note') && line(ITEMS_LABEL[s.kind], stepper(s, 'maxItems', 1, s.kind === 'standings' ? 10 : 40)),
       // Après le changement, on redemande la section : le serveur applique tout de suite le nouvel intervalle.
       !LOCAL_KINDS.has(s.kind) && line('Interroger les sources', h('span', { onChange: () => app.saveNow().then(() => app.loadSection(s.id)) }, select(s, 'refreshMinutes',
         [[0, t('Par défaut ({0} min)', s.kind === 'feed' && s.feed.youtube ? YOUTUBE_REFRESH : config().general.refreshMinutes)], ...REFRESH_CHOICES.map((m) => [m, intervalLabel(m)])], { label: 'Interroger les sources' }))),
@@ -309,8 +323,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       render();
       try { add(await searchFeeds(typed)); } catch (error) {
         // Un fil momentanément en panne, ou que Lookout ne sait pas reconnaître : on peut l'ajouter tout de même.
-        const url = completeURL(typed);
-        say(error.message, false, /^https?:\/\//i.test(url) && h('button', { class: 'btn small', onClick: () => add([{ name: new URL(url).hostname.replace(/^www\./, ''), url }]) }, 'Ajouter quand même'));
+        const url = completeURL(typed), anyway = error.suggestion ?? (/^https?:\/\//i.test(url) ? { title: new URL(url).hostname.replace(/^www\./, ''), url } : null);
+        say(error.message, false, anyway && h('button', { class: 'btn small', onClick: () => add([anyway]) }, 'Ajouter quand même'));
       } finally { finder.busy = false; render(); }
     };
     const opml = pickFile('.opml,.xml,text/xml,text/x-opml', (text) => {
@@ -365,39 +379,66 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     ];
   }
 
-  function weatherEditor(s) {
-    const o = s.weather;
+  /** Choix d'un lieu : `done(lieu)` reçoit ce qu'on a choisi. `address` : une adresse complète est comprise. */
+  function placeSearch(done, { address = false, placeholder = 'Ville ou code postal' } = {}) {
     const results = h('div', {});
-    const query = h('input', { class: 'field', placeholder: 'Ville ou code postal', 'aria-label': 'Changer de lieu', enterkeyhint: 'search' });
+    const query = h('input', { class: 'field', placeholder, 'aria-label': 'Changer de lieu', enterkeyhint: 'search' });
     const search = async () => {
       const q = query.value.trim();
       if (q.length < 2) return;
       results.replaceChildren(h('div', { class: 'line' }, h('span', { class: 'spinner' })));
       try {
-        const places = await api(`/api/weather/search?q=${encodeURIComponent(q)}`);
+        const places = await (address ? api('/api/places', { method: 'POST', body: { q } }) : api(`/api/weather/search?q=${encodeURIComponent(q)}`));
         results.replaceChildren(...(places.length ? places.map((p) => h('button', { class: 'line', style: { width: '100%', textAlign: 'left' },
-          onClick: () => { Object.assign(o, { locationName: p.shortLabel, latitude: p.latitude, longitude: p.longitude }); commit(); render(); } },
-        h('span', {}, p.label), icon('right'))) : [h('div', { class: 'line' }, t('Aucun lieu trouvé pour « {0} ».', q))]));
+          onClick: () => { done(p); commit(); render(); } },
+        h('span', {}, raw(p.label)), icon('right'))) : [h('div', { class: 'line' }, t('Aucun lieu trouvé pour « {0} ».', q))]));
       } catch (error) { results.replaceChildren(h('div', { class: 'line' }, error.message)); }
     };
     query.addEventListener('keydown', (e) => { if (e.key === 'Enter') search(); });
+    return [h('div', { class: 'line' }, query, h('button', { class: 'btn', onClick: search }, 'Rechercher')), results];
+  }
+  function hydroEditor(s) {
+    const o = s.hydro, km = (n) => t('{0} km', n);
+    return [
+      group('Lieu', [
+        line('Lieu actuel', h('span', {}, icon('pin'), ' ', o.locationName ? raw(o.locationName) : 'Aucun')),
+        placeSearch((p) => Object.assign(o, { locationName: p.shortLabel, latitude: p.latitude, longitude: p.longitude, precise: p.precise === true }), { address: true, placeholder: 'Adresse, ville ou code postal' }),
+        line('Rayon', select(o, 'radius', HYDRO_RADIUS.map((n) => [n, km(n)]), { label: 'Rayon' })),
+      ], 'Avec une adresse complète, Lookout dit aussi si vous êtes dans la zone touchée. Elle est cherchée une fois dans OpenStreetMap, puis reste sur votre serveur : Hydro-Québec n’en reçoit rien.'),
+      group('Affichage', [
+        line('Pannes en cours', toggle(o, 'showOutages', { label: 'Pannes en cours' })),
+        line('Interruptions planifiées', toggle(o, 'showPlanned', { label: 'Interruptions planifiées' })),
+        line('Événements de pointe', select(o, 'offer', [['', 'Ne pas afficher'], ...HYDRO_OFFERS], { label: 'Événements de pointe', rerender: true })),
+      ], 'Choisissez l’offre à laquelle vous êtes inscrit. Les événements de pointe ont lieu de décembre à mars ; l’avis officiel envoyé par Hydro-Québec a toujours priorité.'),
+      group('Notifications', [
+        line('Panne près de chez moi, et retour du courant', toggle(o, 'notifyOutage', { label: 'Panne près de chez moi' })),
+        line('Nouvelle interruption planifiée', toggle(o, 'notifyPlanned', { label: 'Nouvelle interruption planifiée' })),
+        o.offer && line('Événement de pointe annoncé', toggle(o, 'notifyPeak', { label: 'Événement de pointe annoncé' })),
+      ], 'Réglages → Notifications pour abonner un appareil. Ce qui arrive pendant les heures calmes est annoncé ensuite, si c’est encore vrai.'),
+    ];
+  }
+  function weatherEditor(s) {
+    const o = s.weather;
     return [
       group('Lieu', [
         line('Lieu actuel', h('span', {}, icon('pin'), ' ', o.locationName)),
-        h('div', { class: 'line' }, query, h('button', { class: 'btn', onClick: search }, 'Rechercher')),
-        results,
+        placeSearch((p) => Object.assign(o, { locationName: p.shortLabel, latitude: p.latitude, longitude: p.longitude })),
       ]),
       group('Affichage', [
         line('Alertes météo (Environnement Canada)', toggle(o, 'showAlerts', { label: 'Alertes météo' })),
         line('Ressenti, vent, humidité, soleil et UV', toggle(o, 'showDetails', { label: 'Détails', rerender: true })),
         o.showDetails && line('Qualité de l’air', toggle(o, 'showAir', { label: 'Qualité de l’air' })),
         line('Quantités de neige et de pluie', toggle(o, 'showAmounts', { label: 'Quantités de neige et de pluie' })),
+        line('Pluie et neige des deux prochaines heures', toggle(o, 'showSoon', { label: 'Pluie et neige des deux prochaines heures' })),
         line('Bouton du radar (au Canada)', toggle(o, 'showRadar', { label: 'Bouton du radar' })),
         line('Prévisions horaires', toggle(o, 'showHourly', { label: 'Prévisions horaires', rerender: true })),
         o.showHourly && line('Heures affichées', stepper(o, 'hourlyCount', 4, 24)),
         line('Prévisions quotidiennes', toggle(o, 'showDaily', { label: 'Prévisions quotidiennes', rerender: true })),
         o.showDaily && line('Jours affichés', stepper(o, 'dailyCount', 2, 10)),
       ]),
+      group('Notifications', [
+        line('La pluie ou la neige approche', toggle(o, 'notifyRain', { label: 'La pluie ou la neige approche' })),
+      ], 'Annoncée une fois, de dix à cinquante minutes d’avance, si le temps est sec. Rien pendant les heures calmes (Réglages → Notifications pour abonner un appareil). Les alertes d’Environnement Canada se règlent là aussi.'),
     ];
   }
 
@@ -576,36 +617,85 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
 
   // --- Agenda ---
   function calendarHelp() {
-    const WHERE = [
+    const LINKS = [
       ['Google Agenda', "Sur ordinateur : Paramètres → cliquez le calendrier dans la colonne de gauche → « Intégrer l'agenda » → copiez l'« Adresse secrète au format iCal »."],
       ['iCloud', "Dans l'app Calendrier ou sur icloud.com : partagez le calendrier, cochez « Calendrier public », puis copiez le lien (il commence par webcal://)."],
       ['Outlook', "Sur outlook.com : Paramètres → Calendrier → Calendriers partagés → « Publier un calendrier » → copiez le lien ICS."],
     ];
+    const ACCOUNTS = [
+      ['iCloud', 'Serveur caldav.icloud.com, votre adresse Apple, et un mot de passe pour app (account.apple.com → Connexion et sécurité). Le calendrier reste privé.'],
+      ['Nextcloud', 'L’adresse de votre Nextcloud, votre nom, et un mot de passe d’application (Paramètres → Sécurité).'],
+      ['Stalwart, Fastmail, Radicale, Synology…', 'L’adresse du serveur, votre nom, et un mot de passe d’application ou un jeton.'],
+      ['Google, Microsoft 365', 'Ils n’acceptent pas de mot de passe : utilisez l’adresse du calendrier.'],
+    ];
+    const list = (rows) => h('ol', { class: 'steps' }, rows.map(([name, how]) => h('li', {}, h('b', {}, name), ' — ', h('span', {}, how))));
     openDialog((close) => [h('h3', {}, "Trouver l'adresse d'un calendrier"),
-      h('ol', { class: 'steps' }, WHERE.map(([name, how]) => h('li', {}, h('b', {}, name), ' — ', how))),
+      list(LINKS),
       h('p', {}, "Cette adresse donne accès à tout le calendrier en lecture : ne la partagez pas. Lookout la garde sur le serveur et ne l'affiche plus une fois enregistrée."),
+      h('h4', {}, 'Ou un compte CalDAV'), list(ACCOUNTS),
       h('div', { class: 'actions' }, h('button', { class: 'btn primary', onClick: close }, 'Fermer'))], { cls: 'dialog wide' });
   }
+  /** Choix des calendriers d'un compte, ou de Home Assistant. Aucun choisi : tous, même ceux créés plus tard. */
+  function calendarPicker(s, c) {
+    openDialog((close) => {
+      const results = h('div', { class: 'pick-list', style: { minHeight: '140px' } }), note = h('p', { class: 'a-meta' }, 'Recherche…');
+      const pick = (name, on, action, bold) => h('button', { class: 'pick', role: 'checkbox', 'aria-checked': String(on), onClick: action }, icon(on ? 'check-on' : 'check-off'), h('span', { style: { fontWeight: bold ? '500' : '400' } }, name));
+      (async () => {
+        try {
+          await app.saveNow();   // le serveur doit connaître le compte
+          const found = await api(`/api/calendar/list?section=${encodeURIComponent(s.id)}&id=${encodeURIComponent(c.id)}`);
+          const draw = () => refill(results, [pick('Tous les calendriers', !c.only.length, () => { c.only = []; commit(); draw(); }, true),
+            ...found.map((x) => pick(raw(x.name), c.only.includes(x.href), () => {
+              c.only = c.only.includes(x.href) ? c.only.filter((y) => y !== x.href) : [...c.only.filter((y) => found.some((z) => z.href === y)), x.href];
+              if (c.only.length === found.length) c.only = [];
+              commit(); draw();
+            }))]);
+          draw();
+          note.textContent = found.length ? '' : t('Aucun calendrier à cette adresse');
+        } catch (error) { note.textContent = error.message; }
+      })();
+      return [h('h3', {}, 'Choisir les calendriers'), note, results, h('div', { class: 'actions' }, h('button', { class: 'btn primary', onClick: close }, 'Terminé'))];
+    }, { onClose: () => render() });
+  }
   function calendarEditor(s) {
-    const o = s.calendar, list = o.calendars;
+    const o = s.calendar, list = o.calendars, homes = config().sections.filter((x) => x.kind === 'hass');
+    const add = (type) => { const c = calendarSource('', '', type); if (type === 'hass') c.home = homes[0].id; list.push(c); commit(); render(); };
+    const ready = (c) => (c.type === 'hass' ? homes.some((x) => x.id === c.home) : Boolean(c.url.trim() && c.password));
+    // Le compte vient peut-être d'être saisi : on regarde au moment du clic s'il est rempli.
+    const which = (c) => h('button', { class: `pill${c.only.length ? ' on' : ''}`, title: 'Choisir les calendriers', onClick: () => (ready(c) ? calendarPicker(s, c) : document.dispatchEvent(new CustomEvent('lookout:notice', { detail: t('Remplissez d’abord la connexion') }))) },
+      h('span', {}, c.only.length ? tn(c.only.length, '{0} calendrier choisi', '{0} calendriers choisis') : 'Tous les calendriers'), icon('down'));
+    const plain = (c, key, props) => h('input', { class: 'sub', value: c[key], 'aria-label': props.placeholder, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', onInput: (e) => { c[key] = e.target.value.trim(); commit(); }, ...props });
+    const FIELDS = {
+      // L'adresse donne accès à tout l'agenda. On la voit pendant qu'on la colle, plus une fois enregistrée.
+      ics: (c) => secret(c, 'url', { placeholder: 'https://… ou webcal://… (.ics)', label: 'Adresse du calendrier', hidden: false, class: 'sub mono', inputmode: 'url' })[0],
+      caldav: (c) => [plain(c, 'url', { class: 'sub mono', placeholder: 'ex. caldav.icloud.com', 'aria-label': 'Serveur CalDAV', inputmode: 'url', onChange: completeOn(c, 'url') }),
+        plain(c, 'user', { placeholder: 'Utilisateur (vide avec un jeton d’accès)', 'aria-label': 'Utilisateur' }),
+        h('div', { class: 'sub-line' }, secret(c, 'password', { placeholder: 'Mot de passe d’application ou jeton', label: 'Mot de passe' })), h('div', {}, which(c))],
+      hass: (c) => [select(c, 'home', [...homes.map((x) => [x.id, x.title]), ...(homes.some((x) => x.id === c.home) ? [] : [[c.home, '—']])], { label: 'Section Home Assistant', rerender: true }), h('div', {}, which(c))],
+    };
     return [group('Calendriers', [
-      list.map((c) => h('div', { class: 'item' },
+      list.map((c) => h('div', { class: c.type === 'ics' ? 'item' : 'item top tall' },
         toggle(c, 'enabled', { label: t('Activer {0}', c.name), rerender: true }),
-        h('div', { class: 'fields' }, text(c, 'name', { placeholder: 'Nom du calendrier' }),
-          // L'adresse donne accès à tout l'agenda. On la voit pendant qu'on la colle, plus une fois enregistrée.
-          secret(c, 'url', { placeholder: 'https://… ou webcal://… (.ics)', label: 'Adresse du calendrier', hidden: false, class: 'sub mono', inputmode: 'url' })[0]),
+        h('div', { class: 'fields' }, text(c, 'name', { placeholder: c.type === 'caldav' ? 'Nom du compte (facultatif)' : c.type === 'hass' ? 'Home Assistant' : 'Nom du calendrier' }), FIELDS[c.type](c)),
         h('input', { class: 'cal-color', type: 'color', value: /^#[0-9a-f]{6}$/i.test(c.colorHex) ? c.colorHex : s.colorHex, title: 'Couleur', 'aria-label': 'Couleur',
           onInput: (e) => { c.colorHex = e.target.value.toUpperCase(); commit(); } }),
         statusDot(s, c.id, c.enabled), rowControls(list, c))),
       h('div', { class: 'line wrap' },
-        h('button', { class: 'btn', onClick: () => { list.push(calendarSource()); commit(); render(); } }, icon('plus'), 'Ajouter un calendrier'),
+        h('button', { class: 'btn', 'aria-haspopup': 'menu', onClick: (e) => openMenu(e.currentTarget, [
+          { label: 'Par son adresse (.ics)', action: () => add('ics') },
+          { label: 'Compte CalDAV (iCloud, Nextcloud, Stalwart…)', action: () => add('caldav') },
+          { label: 'Calendriers de Home Assistant', disabled: !homes.length, action: () => add('hass') }]) }, icon('plus'), 'Ajouter un calendrier'),
         h('button', { class: 'info-btn', title: "Où trouver l'adresse de mon calendrier", 'aria-label': "Où trouver l'adresse de mon calendrier", onClick: calendarHelp }, 'i')),
-    ], "Collez l'adresse iCal de chaque calendrier (Google, iCloud, Outlook…). Aucune clé ni connexion : Lookout lit le calendrier, sans jamais le modifier. L'adresse n'est plus affichée une fois enregistrée."),
+    ], ["Lookout lit les calendriers, sans jamais les modifier. L'adresse d'un calendrier et le mot de passe d'un compte ne sont plus affichés une fois enregistrés ; ils restent sur le serveur.",
+      !homes.length && 'Pour les calendriers de Home Assistant, ajoutez d’abord une section Home Assistant : sa connexion sert aussi ici.'].filter(Boolean).map((x) => t(x)).join(' ')),
     group('Affichage', [
       line('Période', select(o, 'days', [[1, "Aujourd'hui"], [2, '2 jours'], [3, '3 jours'], [7, '7 jours'], [14, '14 jours'], [30, '30 jours']], { label: 'Période' })),
       line('Lieu', toggle(o, 'showLocation', { label: 'Lieu' })),
       line("Événements d'aujourd'hui déjà terminés", toggle(o, 'showEnded', { label: "Événements d'aujourd'hui déjà terminés" })),
-    ])];
+    ]),
+    group('Rappels', [
+      line('Me rappeler les rendez-vous', select(o, 'remind', REMIND_CHOICES.map((n) => [n, n === 0 ? 'Jamais' : n === 60 ? '1 heure avant' : t('{0} minutes avant', n)]), { label: 'Me rappeler les rendez-vous' })),
+    ], 'Une notification avant chaque rendez-vous, sauf ceux d’une journée entière. Un rappel passe même pendant les heures calmes (Réglages → Notifications pour abonner un appareil).')];
   }
 
   // --- Classements et statistiques ---
@@ -666,6 +756,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
           if (turn !== latest) return;
           const draw = () => refill(results, found.map((e) => h('button', { class: 'pick', role: 'checkbox', 'aria-checked': String(has(e.entity)), onClick: () => {
             const at = list.findIndex((x) => x.entity === e.entity);
+            if (at < 0 && full(list, LIMITS.entities)) { note.textContent = fullText(LIMITS.entities); return; }
             if (at >= 0) list.splice(at, 1); else list.push(hassEntity(e.entity));
             commit(); draw();
           } }, icon(has(e.entity) ? 'check-on' : 'check-off'),
@@ -697,7 +788,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
           statusDot(s, e.id, e.enabled), rowControls(list, e))),
         h('div', { class: 'line wrap' },
           h('button', { class: 'btn', disabled: !ready, title: ready ? null : "Indiquez d'abord l'adresse et le jeton", onClick: () => hassPicker(s) }, icon('search'), 'Choisir des entités…'),
-          h('button', { class: 'btn', onClick: () => { list.push(hassEntity()); commit(); render(); } }, icon('plus'), 'Ajouter par identifiant')),
+          h('button', { class: 'btn', disabled: full(list, LIMITS.entities), onClick: () => { list.push(hassEntity()); commit(); render(); } }, icon('plus'), 'Ajouter par identifiant'), fullNote(list, LIMITS.entities)),
       ], "Lookout ne lit que les entités listées ici, dans cet ordre. Sans nom affiché, celui de Home Assistant est utilisé."),
       group('Affichage', [
         line('En direct (toutes les 30 secondes)', toggle(o, 'live', { label: 'En direct' })),
@@ -726,6 +817,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
           const found = await api(`/api/stocks/search?q=${encodeURIComponent(q)}`);
           if (turn !== latest) return;
           results.replaceChildren(...(found.length ? found.map((x) => h('button', { class: 'pick', disabled: list.some((y) => y.symbol === x.symbol), onClick: (e) => {
+            if (full(list, LIMITS.symbols)) { note.textContent = fullText(LIMITS.symbols); return; }
             list.push(stockSymbol(x.symbol, x.name));
             commit();
             e.currentTarget.disabled = true;
@@ -747,9 +839,9 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
             onInput: (e) => { x.symbol = e.target.value.trim().toUpperCase(); commit(); } })),
         statusDot(s, x.id, x.enabled), rowControls(list, x))),
       h('div', { class: 'line wrap' },
-        h('button', { class: 'btn', onClick: () => stockSearch(s) }, icon('search'), 'Rechercher un titre…'),
-        h('button', { class: 'btn', onClick: (e) => openMenu(e.currentTarget, STOCK_IDEAS.map(([name, symbol]) => (symbol
-          ? { label: name, disabled: list.some((x) => x.symbol === symbol), action: () => { list.push(stockSymbol(symbol, t(name))); commit(); render(); } } : { heading: name }))) }, 'Suggestions', icon('down'))),
+        h('button', { class: 'btn', disabled: full(list, LIMITS.symbols), onClick: () => stockSearch(s) }, icon('search'), 'Rechercher un titre…'),
+        h('button', { class: 'btn', disabled: full(list, LIMITS.symbols), onClick: (e) => openMenu(e.currentTarget, STOCK_IDEAS.map(([name, symbol]) => (symbol
+          ? { label: name, disabled: list.some((x) => x.symbol === symbol), action: () => { list.push(stockSymbol(symbol, t(name))); commit(); render(); } } : { heading: name }))) }, 'Suggestions', icon('down')), fullNote(list, LIMITS.symbols)),
     ], "Les symboles sont ceux de Yahoo Finance : « .TO » pour la Bourse de Toronto (SHOP.TO), « =X » pour une paire de devises (USDCAD=X), « ^ » pour un indice (^GSPTSE)."),
     group('Affichage', [
       line('Variation du jour', toggle(o, 'showChange', { label: 'Variation du jour' })),
@@ -773,7 +865,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
           o.check && h('label', { class: 'sub-line check-line' }, h('input', { type: 'checkbox', checked: x.check !== false, onChange: (e) => { x.check = e.target.checked; commit(); render(); } }), h('span', {}, 'Surveiller'),
             x.check !== false && h('input', { class: 'sub mono', value: x.checkURL, placeholder: 'autre adresse : tcp://nas:22', 'aria-label': 'Adresse à vérifier', autocapitalize: 'off', spellcheck: 'false', onInput: (e) => { x.checkURL = e.target.value.trim(); commit(); } }))),
         iconPick(x), rowControls(list, x))),
-      h('div', { class: 'line' }, h('button', { class: 'btn', onClick: () => { list.push(linkItem()); commit(); render(); } }, icon('plus'), 'Ajouter une adresse')),
+      h('div', { class: 'line wrap' }, h('button', { class: 'btn', disabled: full(list, LIMITS.links), onClick: () => { list.push(linkItem()); commit(); render(); } }, icon('plus'), 'Ajouter une adresse'), fullNote(list, LIMITS.links)),
     ], 'Un site favori, ou un service de votre maison. L’icône est celle du site, sauf si vous en choisissez une. Pour surveiller autre chose que la page elle-même, donnez une autre adresse : une page de contrôle, ou un port (tcp://nas:22).'),
     group('Affichage', [line('Présentation', select(o, 'layout', [['grid', 'Vignettes'], ['list', 'Liste']], { label: 'Présentation' }))]),
     group('Surveillance', [
@@ -796,8 +888,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
           h('input', { class: 'sub mono', value: x.link, placeholder: 'page à ouvrir d’un clic (facultatif)', 'aria-label': 'Page à ouvrir', inputmode: 'url', autocapitalize: 'off', spellcheck: 'false', onChange: completeOn(x, 'link'), onInput: (e) => { x.link = e.target.value; commit(); } }),
           h('label', { class: 'sub-line check-line' }, h('input', { type: 'checkbox', checked: x.proxy, onChange: (e) => { x.proxy = e.target.checked; commit(); render(); } }), h('span', {}, 'Prise par le serveur de Lookout'))),
         rowControls(list, x))),
-      h('div', { class: 'line wrap' }, h('button', { class: 'btn', onClick: () => { list.push(imageItem()); commit(); render(); } }, icon('plus'), 'Ajouter une image'),
-        h('button', { class: 'btn', onClick: (e) => openMenu(e.currentTarget, IMAGE_IDEAS.map(([name, url, link, seconds]) => ({ label: name, disabled: list.some((x) => x.url === url), action: () => { list.push({ ...imageItem(t(name), url), link }); if (list.length === 1) o.seconds = seconds; commit(); render(); } }))) }, 'Suggestions', icon('down'))),
+      h('div', { class: 'line wrap' }, h('button', { class: 'btn', disabled: full(list, LIMITS.images), onClick: () => { list.push(imageItem()); commit(); render(); } }, icon('plus'), 'Ajouter une image'), fullNote(list, LIMITS.images),
+        h('button', { class: 'btn', disabled: full(list, LIMITS.images), onClick: (e) => openMenu(e.currentTarget, IMAGE_IDEAS.map(([name, url, link, seconds]) => ({ label: name, disabled: list.some((x) => x.url === url), action: () => { list.push({ ...imageItem(t(name), url), link }); if (list.length === 1) o.seconds = seconds; commit(); render(); } }))) }, 'Suggestions', icon('down'))),
     ], 'L’adresse d’une image (JPEG, PNG, WebP) : webcam, caméra, carte… « Prise par le serveur » sert à une caméra du réseau local, à une adresse sans HTTPS ou qui contient un mot de passe (http://nom:motdepasse@…) : elle reste alors sur le serveur et n’est plus affichée.'),
     group('Mise à jour', [line('Redemander l’image', select(o, 'seconds', [[10, '10 secondes'], [30, '30 secondes'], [60, '1 minute'], [300, '5 minutes'], [900, '15 minutes'], [3600, '1 heure']], { label: 'Redemander l’image' }))], 'Seulement pendant que la page est à l’écran.')];
   }
@@ -809,6 +901,11 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   }
 
   // --- Courriels non lus ---
+  /** « imap.exemple.com:143 » : le port passe dans son champ. */
+  const splitPort = (a) => () => {
+    const [, host, port] = /^(?:\w+:\/\/)?(\[[^\]]+\]|[^:/]+):(\d{1,5})\/?$/.exec(a.host) ?? [];
+    if (Number(port) >= 1 && Number(port) <= 65535) { a.host = host; a.port = Number(port); commit(); render(); }
+  };
   function mailEditor(s) {
     const o = s.mail, list = o.accounts;
     return [group('Boîtes', [
@@ -816,14 +913,14 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         toggle(a, 'enabled', { label: t('Activer {0}', a.name || a.user), rerender: true }),
         h('div', { class: 'fields' }, text(a, 'name', { placeholder: 'Nom de la boîte' }),
           h('div', {}, seg(a, 'protocol', [['imap', 'IMAP'], ['jmap', 'JMAP']])),
-          h('input', { class: 'sub mono', value: a.host, placeholder: a.protocol === 'jmap' ? 'https://mail.exemple.com' : 'imap.exemple.com', 'aria-label': 'Serveur', autocapitalize: 'off', spellcheck: 'false', onChange: a.protocol === 'jmap' ? completeOn(a, 'host') : null, onInput: (e) => { a.host = e.target.value.trim(); commit(); } }),
+          h('input', { class: 'sub mono', value: a.host, placeholder: a.protocol === 'jmap' ? 'https://mail.exemple.com' : 'imap.exemple.com', 'aria-label': 'Serveur', autocapitalize: 'off', spellcheck: 'false', onChange: a.protocol === 'jmap' ? completeOn(a, 'host') : splitPort(a), onInput: (e) => { a.host = e.target.value.trim(); commit(); } }),
           a.protocol === 'imap' && h('div', { class: 'sub-line pair' }, select(a, 'security', [['tls', 'TLS'], ['starttls', 'STARTTLS'], ['none', 'Sans chiffrement']], { label: 'Sécurité' }),
             h('input', { class: 'field port', type: 'number', min: '1', max: '65535', value: String(a.port), 'aria-label': 'Port', onChange: (e) => { a.port = Math.min(65535, Math.max(1, Math.round(Number(e.target.value)) || 993)); e.target.value = String(a.port); commit(); } })),
           h('input', { class: 'sub', value: a.user, placeholder: a.protocol === 'jmap' ? 'Utilisateur (vide avec un jeton d’accès)' : 'Utilisateur (souvent l’adresse)', 'aria-label': 'Utilisateur', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', onInput: (e) => { a.user = e.target.value.trim(); commit(); } }),
           h('div', { class: 'sub-line' }, secret(a, 'password', { placeholder: 'Mot de passe d’application ou jeton', label: 'Mot de passe' })),
           h('input', { class: 'sub', value: a.folder, placeholder: 'Dossier (boîte de réception si vide)', 'aria-label': 'Dossier', autocapitalize: 'off', spellcheck: 'false', onInput: (e) => { a.folder = e.target.value; commit(); } })),
         statusDot(s, a.id, a.enabled), rowControls(list, a))),
-      h('div', { class: 'line' }, h('button', { class: 'btn', onClick: () => { list.push(mailAccount()); commit(); render(); } }, icon('plus'), 'Ajouter une boîte')),
+      h('div', { class: 'line wrap' }, h('button', { class: 'btn', disabled: full(list, LIMITS.mailboxes), onClick: () => { list.push(mailAccount()); commit(); render(); } }, icon('plus'), 'Ajouter une boîte'), fullNote(list, LIMITS.mailboxes)),
     ], 'Lookout lit seulement l’en-tête des messages non lus, sans rien modifier. Avec Gmail ou iCloud, créez un mot de passe d’application ; avec Fastmail ou Stalwart, un jeton. Outlook.com et Microsoft 365 n’acceptent plus de mot de passe en IMAP. Il reste sur le serveur, n’est plus affiché une fois enregistré, et ne sert qu’au serveur qui l’a accepté.'),
     group('Affichage', [
       line('Adresse de votre webmail', text(o, 'webmail', { placeholder: 'https://… (Harfang, Gmail…)', mono: true, url: true, label: 'Adresse de votre webmail' })),
@@ -836,6 +933,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     return [commonGroup(s),
       s.kind === 'feed' && [s.feed.youtube ? youtubeSources(s) : feedSources(s), articleDisplay(s, true)],
       s.kind === 'weather' && weatherEditor(s),
+      s.kind === 'hydro' && hydroEditor(s),
       s.kind === 'commute' && commuteEditor(s),
       s.kind === 'sports' && sportsEditor(s),
       s.kind === 'links' && linksEditor(s),
@@ -968,18 +1066,17 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   /** Menu d'une page : la renommer, changer son ordre, la supprimer (ses sections passent sur une autre page). */
   function pageMenu(anchor, p) {
     const pages = config().pages, sections = config().sections, i = pages.indexOf(p);
-    const swap = (j) => () => { [pages[i], pages[j]] = [pages[j], pages[i]]; commit(); render(); };
+    const move = (offset) => () => { movePageIn(config().pages, p.id, offset); commit(); render(); };
     openMenu(anchor, [
       { label: 'Renommer', action: () => { renamingPage = p.id; refreshList(); } },
-      { label: 'Monter', icon: icon('up'), disabled: i === 0, action: swap(i - 1) },
-      { label: 'Descendre', icon: icon('down'), disabled: i === pages.length - 1, action: swap(i + 1) },
+      { label: 'Monter', icon: icon('up'), disabled: i === 0, action: move(-1) },
+      { label: 'Descendre', icon: icon('down'), disabled: i === pages.length - 1, action: move(1) },
       '-',
       { label: 'Supprimer la page', icon: icon('trash'), disabled: pages.length < 2, action: async () => {
         const count = sections.filter((x) => x.page === p.id).length;
         if (count && !await confirmDialog('Supprimer cette page ?', tn(count, 'Sa section sera déplacée vers une autre page, pas supprimée.', 'Ses {0} sections seront déplacées vers une autre page, pas supprimées.'), 'Supprimer')) return;
-        pages.splice(pages.indexOf(p), 1);
-        for (const x of sections) if (x.page === p.id) { x.page = pages[0].id; x.column = -1; }
-        commit(); render();
+        app.withUndo('Page supprimée', () => removePageFrom(config(), p.id));
+        render();
       } },
     ]);
   }
@@ -1039,12 +1136,12 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   async function deleteSection(s) {
     const list = config().sections;
     if (!await confirmDialog('Supprimer cette section ?', 'La section et ses sources seront supprimées. Pour la retirer temporairement, désactivez-la plutôt.', 'Supprimer')) return;
-    const i = list.indexOf(s);
+    const i = list.findIndex((x) => x.id === s.id);
     if (i < 0) return;
-    list.splice(i, 1);
+    app.withUndo(t('Section « {0} » supprimée', t(s.title)), () => { list.splice(i, 1); });
     ui.selected = (list.filter((x) => x.page === s.page)[0] ?? list[Math.min(i, list.length - 1)])?.id ?? null;
     ui.detail = false;
-    commit(); render();
+    render();
   }
   function duplicateSection(s) {
     const list = config().sections, copy = JSON.parse(JSON.stringify(s));
@@ -1071,7 +1168,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     const foot = h('div', { class: 's-list-foot' },
       // La nouvelle section rejoint la page de celle qui est sélectionnée, sinon la page affichée.
       h('button', { class: 'btn small', title: 'Ajouter une section', onClick: (e) => addSectionMenu(e.currentTarget, (s) => {
-        s.page = selected?.page ?? app.currentPage(); list.push(s); ui.selected = s.id; ui.detail = true; commit(); render(); }) }, icon('plus'), 'Section'),
+        s.page = selected?.page ?? app.currentPage(); list.push(seedSection(s, config())); ui.selected = s.id; ui.detail = true; commit(); render(); }) }, icon('plus'), 'Section'),
       h('span', { style: { flex: '1' } }),
       h('button', { class: 'icon-btn', title: 'Monter la section', 'aria-label': 'Monter la section', disabled: !selected, onClick: () => moveSelected(-1) }, icon('up')),
       h('button', { class: 'icon-btn', title: 'Descendre la section', 'aria-label': 'Descendre la section', disabled: !selected, onClick: () => moveSelected(1) }, icon('down')));
@@ -1100,8 +1197,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         line("Afficher le coup d'œil (météo et premier trajet)", toggle(g, 'showGlance', { label: "Coup d'œil" })),
       ]),
       copyOffered() && group('Hors connexion', [
-        line('Garder une copie sur cet appareil', h('input', { class: 'switch', type: 'checkbox', role: 'switch', checked: g.offlineCopy !== false, 'aria-label': 'Garder une copie sur cet appareil', onChange: (e) => { g.offlineCopy = e.target.checked; commit(); keepCopy(e.target.checked); } })),
-      ], 'Quand le serveur ne répond pas (panne, avion, métro), Lookout s’ouvre quand même et montre les dernières données reçues, avec leur heure. La copie est effacée quand vous vous déconnectez.'),
+        line('Garder une copie sur cet appareil', h('input', { class: 'switch', type: 'checkbox', role: 'switch', checked: copyHere(g), 'aria-label': 'Garder une copie sur cet appareil', onChange: (e) => keepCopy(copyHere(g, e.target.checked)) })),
+      ], 'Quand le serveur ne répond pas (panne, avion, métro), Lookout s’ouvre quand même et montre les dernières données reçues, avec leur heure. Ce que vous y changez part dès son retour. Ce choix ne vaut que pour cet appareil ; la copie est effacée quand vous vous déconnectez.'),
       group('Clavier', [
         line('Raccourcis à une seule touche', toggle(g, 'singleKeys', { label: 'Raccourcis à une seule touche' })),
       ], "R actualise, E organise, M marque tout comme lu… (touche « ? » pour la liste). Désactivez-les si une touche les déclenche malgré vous, par exemple avec la saisie vocale. ⌘K, ⌘, et Échap restent actifs."),
@@ -1123,7 +1220,11 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         line('Taille du texte', select(g, 'textSize', [['small', 'Petite'], ['normal', 'Normale'], ['large', 'Grande'], ['larger', 'Très grande']], { label: 'Taille du texte' })),
         line('Densité', select(g, 'density', [['compact', 'Compacte'], ['comfortable', 'Confortable'], ['spacious', 'Aérée']], { label: 'Densité' })),
         line('Colonnes', select(g, 'columns', [[0, 'Automatique'], [1, '1'], [2, '2'], [3, '3'], [4, '4']], { label: 'Colonnes' })),
-      ], "Sur un écran étroit comme celui d'un iPhone, les cartes passent automatiquement sur une colonne."));
+      ], "Sur un écran étroit comme celui d'un iPhone, les cartes passent automatiquement sur une colonne."),
+      group('Sur un téléphone', [
+        line('Onglets des pages', seg(g, 'phoneTabs', [['bottom', 'En bas'], ['top', 'En haut']])),
+        line('Glisser pour changer de page', toggle(g, 'swipePages', { label: 'Glisser pour changer de page' })),
+      ], 'En bas, les onglets restent sous le pouce pendant qu’on fait défiler la page. Glissez de côté sur la page pour passer à la suivante ou à la précédente.'));
   }
   function readingPane() {
     const g = config().general;
@@ -1148,7 +1249,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       ], "Mots ou expressions séparés par des virgules, cherchés dans le titre et le résumé. Ils s'ajoutent aux filtres propres à chaque section. Un article qui contient un mot-clé suivi est mis en évidence dans toutes vos sections ; pour en être aussi averti, voyez Notifications."));
   }
   function notificationsPane() {
-    return pane("Être averti d'une alerte météo, d'un match ou d'un nouvel article, même quand Lookout est fermé.", notificationsGroup(config().general));
+    return pane("Être averti d’une alerte météo, d’un match, d’un rendez-vous, d’une panne ou d’un nouvel article, même quand Lookout est fermé.", notificationsGroup(config().general));
   }
   // --- Résumé par courriel ---
   // Un résumé quotidien des pages et sections choisies, envoyé à l'heure dite. Il n'a pas de carte.
@@ -1207,7 +1308,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       group('Rédaction', [
         line('Modèle', select(d, 'model', SUMMARY_MODELS, { label: 'Modèle' })),
         line('Points par page', stepper(d, 'points', 3, 10)),
-        line('Accent particulier', text(d, 'focus', { placeholder: 'ex. le Québec et la techno d’abord', label: 'Accent particulier' })),
+        line('Accent particulier', text(d, 'focus', { placeholder: 'ex. le Québec et la techno d’abord', label: 'Accent particulier', max: '300' })),
         line('Clé Anthropic', secret(d, 'anthropicKey', { placeholder: shared ? "Fournie par l'administrateur" : 'sk-ant-…', label: 'Clé Anthropic' })),
         digestStatus.spent?.calls > 0 && line(digestStatus.spent.own ? 'Ce mois-ci, avec votre clé' : 'Ce mois-ci, avec la clé partagée', h('span', {}, raw(t('{0} · environ {1} $ US', tn(digestStatus.spent.calls, '{0} résumé', '{0} résumés'), new Intl.NumberFormat(document.documentElement.lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(digestStatus.spent.cost))))),
         !shared && h('div', { class: 'line' }, h('a', { href: 'https://platform.claude.com/settings/keys', target: '_blank', rel: 'noopener noreferrer', class: 'link' },
@@ -1364,17 +1465,17 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       line("Résultat final d'un match de mes équipes", toggle(g, 'notifyGameEnd', { label: 'Résultat final' })),
       line('Article qui contient un de mes mots-clés suivis', toggle(g, 'notifyKeywords', { label: 'Mots-clés suivis', rerender: true })),
       g.notifyKeywords && line('Mots-clés suivis', text(g, 'highlightKeywords', { placeholder: 'ex. Montréal, tempête', label: 'Mots-clés suivis' })),
-    ], "Lookout surveille vos sections même quand la page est fermée. Pour les matchs, seules les ligues où vous avez choisi des équipes comptent. Les mots-clés suivis sont cherchés dans tous vos fils (sauf YouTube) ; pour recevoir tous les nouveaux articles d'une section, activez l'option dans les réglages de cette section."),
+    ], "Lookout surveille vos sections même quand la page est fermée. Pour les matchs, seules les ligues où vous avez choisi des équipes comptent. Les mots-clés suivis sont cherchés dans tous vos fils (sauf YouTube). Le reste se choisit dans les réglages de chaque section : tous ses nouveaux articles, les rappels de l’agenda, la pluie qui approche, les trajets, les services, les pannes d’Hydro-Québec."),
     group('Heures calmes', [
       line('Ne rien envoyer pendant certaines heures', toggle(g, 'quietHours', { label: 'Heures calmes', rerender: true })),
       g.quietHours && line('De', text(g, 'quietStart', { type: 'time', bare: false, label: 'Début des heures calmes' })),
       g.quietHours && line('À', text(g, 'quietEnd', { type: 'time', bare: false, label: 'Fin des heures calmes' })),
       g.quietHours && line('Laisser passer les alertes météo', toggle(g, 'quietAllowAlerts', { label: 'Laisser passer les alertes météo' })),
-    ], "Pendant ces heures, aucune notification n'est envoyée, et celles qui auraient dû l'être ne sont pas rattrapées ensuite. L'heure est celle du serveur."),
+    ], "Pendant ces heures, rien n’est envoyé, sauf les rappels de rendez-vous et les alertes de trajet. Ensuite, seul ce qui est encore vrai est annoncé : une alerte, une panne. L’heure est celle du serveur."),
     group('Résumé du matin', [
       line('Recevoir un résumé chaque matin', toggle(g, 'morningBrief', { label: 'Résumé du matin', rerender: true })),
       g.morningBrief && line('Heure', text(g, 'morningTime', { type: 'time', bare: false, label: 'Heure du résumé du matin' })),
-    ], "Une notification avec la météo, vos rendez-vous du jour et les grands titres de vos premières sections. Elle arrive sur les appareils abonnés, même pendant les heures calmes. L'heure est celle du serveur.")];
+    ], "Une notification avec la météo, vos rendez-vous et événements de pointe du jour, et les grands titres de vos premières sections. Elle arrive sur les appareils abonnés, même pendant les heures calmes. L’heure est celle du serveur.")];
   }
 
   // --- Données ---
@@ -1391,7 +1492,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         const parsed = JSON.parse(await file.text());
         if (!Array.isArray(parsed?.sections)) throw new Error(t("Ce fichier n'est pas une configuration Lookout valide."));
         if (!await confirmDialog('Importer cette configuration ?', 'La configuration actuelle sera remplacée.', 'Importer', false)) return;
-        await app.replaceConfig(await api('/api/config?replace=1', { method: 'PUT', body: parsed }));
+        await app.replaceConfig(await api('/api/config?replace=1', { method: 'PUT', body: parsed }), 'Configuration importée.');
         ui.selected = config().sections[0]?.id ?? null;
         say(t('Configuration importée.'), true);
       } catch (error) { say(error instanceof SyntaxError ? t("Ce fichier n'est pas du JSON valide.") : error.message); }
@@ -1433,14 +1534,42 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         line('Exporter mes fils', h('button', { class: 'btn', onClick: () => { download(buildOPML(config()), 'text/x-opml', 'Lookout-fils.opml'); say(t('Fils exportés.'), true); } }, icon('download'), 'Exporter…')),
         line('Importer les fils d’un autre lecteur', h('button', { class: 'btn', onClick: () => opml.click() }, icon('upload'), 'Importer…'), opml),
       ], 'OPML est le format d’échange des lecteurs de fils (Feedly, Inoreader, NetNewsWire, FreshRSS…). L’exportation fait un dossier de chaque section.'),
+      versionsGroup(say),
       group('Repartir de zéro', [
         line('Revenir à la configuration de départ', h('button', { class: 'btn danger', onClick: async () => {
-          if (!await confirmDialog('Réinitialiser toute la configuration ?', "Toutes vos sections et sources seront remplacées par celles de départ. Exportez d'abord votre configuration si vous voulez la conserver.", 'Réinitialiser')) return;
-          await app.replaceConfig(await api('/api/config/reset', { method: 'POST' }));
+          if (!await confirmDialog('Réinitialiser toute la configuration ?', 'Toutes vos sections et sources seront remplacées par celles de départ. Vos réglages actuels sont mis de côté : vous pourrez y revenir (Versions précédentes).', 'Réinitialiser')) return;
+          await app.replaceConfig(await api('/api/config/reset', { method: 'POST' }), 'Configuration réinitialisée.');
           ui.selected = config().sections[0]?.id ?? null;
           say(t('Configuration réinitialisée.'), true);
         } }, icon('reset'), 'Réinitialiser…')),
       ]))));
+  }
+
+  // --- Versions précédentes ---
+  const VERSIONS = { jour: 'Avant vos changements', importation: 'Avant une importation', reinitialisation: 'Avant une réinitialisation', copie: 'Avant d’être remplacés par ceux d’un autre profil', retour: 'Avant un retour en arrière', sauvegarde: 'Sauvegarde automatique' };
+  let versionsShown = 5;
+  /** Les réglages d'un autre jour, et de quoi y revenir. */
+  function versionsGroup(say) {
+    const box = h('div', { class: 'versions' }, h('p', { class: 'line' }, h('small', {}, 'Chargement…')));
+    const day = (ms) => { const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 864e5); return `${days === 0 ? t("Aujourd'hui") : days === 1 ? t('Hier') : fmt.longDate(ms)}, ${fmt.time(ms)}`; };
+    const back = async (v) => {
+      if (!await confirmDialog('Revenir à ces réglages ?', 'Vos réglages actuels sont mis de côté : vous pourrez y revenir de la même façon. Vos articles lus et gardés ne changent pas.', 'Revenir', false)) return;
+      try {
+        await app.saveNow();
+        await app.replaceConfig(await api('/api/config/versions', { method: 'POST', body: { restore: v.id } }), 'Réglages remis comme ils étaient.');
+        ui.selected = config().sections[0]?.id ?? null;
+        say(t('Réglages remis comme ils étaient.'), true);
+      } catch (error) { say(error.message); }
+    };
+    api('/api/config/versions').then((list) => {
+      if (!box.isConnected) return;
+      const draw = () => box.replaceChildren(...[...list.slice(0, versionsShown).map((v) => h('div', { class: 'line' }, h('span', { class: 'lbl' }, raw(day(v.at)), h('small', { class: 'sub-line' }, raw(`${t(VERSIONS[v.why] ?? '')} · ${tn(v.sections, '{0} section', '{0} sections')}, ${tn(v.pages, '{0} page', '{0} pages')}`))),
+        h('div', { class: 'ctl' }, h('button', { class: 'btn', 'aria-label': t('Revenir aux réglages de : {0}', day(v.at)), onClick: () => back(v) }, icon('history'), 'Revenir…')))),
+      list.length > versionsShown && h('div', { class: 'line' }, h('small', { class: 'grow' }, t('{0} versions', list.length)), h('button', { class: 'btn small', onClick: () => { versionsShown += 10; draw(); } }, 'Afficher la suite')),
+      !list.length && h('div', { class: 'line' }, h('small', {}, 'Aucune pour le moment : la première sera gardée avant votre prochain changement.'))].filter(Boolean));
+      draw();
+    }).catch((error) => box.replaceChildren(h('div', { class: 'line' }, h('small', {}, raw(error.message)))));
+    return group('Versions précédentes', [box], 'Vos réglages sont mis de côté avant vos changements (une fois l’heure au plus), et avant tout ce qui les remplace d’un coup. Vos clés et vos notes en font partie.');
   }
 
   // --- Sauvegarde complète (administrateur) ---
@@ -1485,7 +1614,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       "Tous les profils actuels seront remplacés par ceux de cette sauvegarde. Tout le monde devra se reconnecter, avec le mot de passe qu'il avait à ce moment-là. Les données actuelles sont mises de côté sur le serveur.", 'Restaurer',
       async (password) => { await api('/api/restore', { method: 'POST', body: { password, name: file.name } }); location.reload(); });
     const draw = ({ files, keep, error, copy }) => {
-      const dayLabel = ({ day }) => new Intl.DateTimeFormat(lang, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`));
+      const dayLabel = ({ day }) => fmt.date(Date.parse(`${day}T12:00:00Z`), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
       keepFocus(() => box.replaceChildren(group('Sauvegardes automatiques', [
         error && h('div', { class: 'line' }, noteView({ text: t('La sauvegarde automatique a échoué : {0}', error), ok: false })),
         files.map((file) => h('div', { class: 'line' },
@@ -1539,7 +1668,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   }
 
   // --- Appareils connectés ---
-  const longDay = (ms) => new Intl.DateTimeFormat(document.documentElement.lang, { day: 'numeric', month: 'long' }).format(ms);
+  const longDay = (ms) => fmt.date(ms, { day: 'numeric', month: 'long' });
   /** Une rangée par appareil. `end(appareil)` le déconnecte ; l'appareil dont on se sert a son propre bouton ailleurs. */
   const deviceRows = (devices, end) => devices.map((d) => h('div', { class: 'pick' },
     h('span', { class: `status-dot${d.online ? ' online' : ''}` }),
@@ -1901,17 +2030,17 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   const admin = app.user?.role === 'admin';
   const NAV = [
     { title: 'Tableau de bord', items: [
-      ['sections', 'Sections et pages', () => icon('grid'), 'cartes fils rss météo trajets sports youtube sorties résumé agenda calendrier classements statistiques meneurs standings leaders home assistant domotique bourse devises actions stocks currencies onglets ajouter supprimer cards feeds weather calendar tabs pages add'],
-      ['appearance', 'Apparence', () => icon('sliders'), 'thème sombre clair couleur accent densité colonnes arrière-plan theme dark light color density columns'],
+      ['sections', 'Sections et pages', () => icon('grid'), 'cartes fils rss météo trajets sports youtube sorties résumé agenda calendrier classements statistiques meneurs standings leaders home assistant domotique bourse devises actions stocks currencies hydro-québec pannes électricité caldav icloud nextcloud rendez-vous rappels pluie neige radar liens services surveillance images caméras webcam notes listes épicerie courriels imap jmap balados opml api json onglets ajouter supprimer cards feeds weather calendar reminders outages power rain snow links monitoring cameras lists mail podcasts tabs pages add'],
+      ['appearance', 'Apparence', () => icon('sliders'), 'thème sombre clair couleur accent densité colonnes arrière-plan taille du texte téléphone onglets en bas glisser theme dark light color density columns text size phone tabs bottom swipe'],
       ['display', 'Mode affichage', () => sfIcon('desktopcomputer'), 'écran mural télé plein écran wall screen tv kiosk'] ] },
     { title: 'Préférences', items: [
-      ['general', 'Général', () => icon('gear'), 'langue unités prénom accueil intervalle mise à jour clavier raccourcis touches language units greeting refresh keyboard shortcuts keys'],
-      ['reading', 'Lecture et filtres', () => sfIcon('newspaper.fill'), 'articles lus lecteur mots masquer évidence mots-clés suivis doublons read reader words hide highlight keywords duplicates'],
+      ['general', 'Général', () => icon('gear'), 'langue unités prénom accueil intervalle mise à jour clavier raccourcis touches copie hors connexion language units greeting refresh keyboard shortcuts keys offline copy'],
+      ['reading', 'Lecture et filtres', () => sfIcon('newspaper.fill'), 'articles lus lecteur mots masquer évidence mots-clés suivis doublons sujets regroupés historique read reader words hide highlight keywords duplicates topics history'],
       ['digest', 'Résumé par courriel', () => sfIcon('bolt.fill'), 'résumé du jour matin courriel email claude anthropic quotidien digest daily summary morning'],
-      ['notifications', 'Notifications', () => sfIcon('bell.fill'), 'alertes matchs articles iphone appareil heures calmes ne pas déranger résumé du matin mots-clés alerts games device quiet hours do not disturb morning summary keywords'] ] },
+      ['notifications', 'Notifications', () => sfIcon('bell.fill'), 'alertes matchs articles iphone appareil heures calmes ne pas déranger résumé du matin mots-clés rappels pluie pastille icône alerts games device quiet hours do not disturb morning summary keywords reminders rain badge icon'] ] },
     { title: 'Compte', items: [
-      ['account', 'Mon compte', () => icon('user'), 'mot de passe déconnexion session password sign out'],
-      ['data', 'Mes données', () => icon('drive'), 'exporter importer réinitialiser configuration export import reset'] ] },
+      ['account', 'Mon compte', () => icon('user'), 'mot de passe déconnexion session clé d’accès appareils face id touch id password sign out passkey devices'],
+      ['data', 'Mes données', () => icon('drive'), 'exporter importer réinitialiser configuration versions précédentes revenir annuler opml export import reset previous versions undo go back'] ] },
     ...(admin ? [{ title: 'Administration', items: [
       ['users', 'Profils', () => icon('users'), 'utilisateurs comptes en ligne appareils users accounts online devices'],
       ['server', 'Serveur', () => sfIcon('antenna.radiowaves.left.and.right'), 'adresse connexion noms profils version mise à jour server address sign-in update'],

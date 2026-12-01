@@ -1,7 +1,7 @@
 // Trouver un fil : on tape l'adresse d'un site, d'un fil, d'une chaîne ou d'un balado, ou quelques mots ; le serveur
 // cherche (voir lib/discover.js), et l'on choisit parmi ce qu'il a trouvé.
 import { h, raw, icon, fmt, t, tn, api, openDialog, refill } from './ui.js';
-import { sectionFromFeeds } from './shared.js';
+import { sectionFromFeeds, isTopicFeed } from './shared.js';
 
 const feedFacts = (f) => [f.audio ? tn(f.count, '{0} épisode', '{0} épisodes') : tn(f.count, '{0} article', '{0} articles'), f.latest && t('le dernier {0}', fmt.ago(f.latest))].filter(Boolean).join(' · ');
 /** Plusieurs fils trouvés : on choisit lesquels. Renvoie ceux qui sont cochés (aucun si la fenêtre est fermée). */
@@ -19,9 +19,10 @@ const chooseFeeds = (feeds) => new Promise((resolve) => {
     return [h('h3', {}, 'Plusieurs fils trouvés'), h('p', {}, 'Cochez ceux que vous voulez suivre.'), list, h('div', { class: 'actions' }, h('button', { class: 'btn', onClick: close }, 'Annuler'), add)];
   }, { cls: 'dialog wide', onClose: () => resolve(answer) });
 });
-/** Cherche ce qu'on a tapé et renvoie les fils à ajouter : le seul trouvé, ou ceux qu'on choisit. */
+/** Cherche ce qu'on a tapé et renvoie les fils à ajouter : le seul trouvé, ou ceux qu'on choisit. Une erreur peut porter le fil qu'on peut ajouter quand même (`suggestion`). */
 export async function searchFeeds(typed) {
-  const { feeds } = await api(`/api/feeds/discover?q=${encodeURIComponent(typed)}`);
+  const { feeds, failure, suggestion } = await api(`/api/feeds/discover?q=${encodeURIComponent(typed)}`);
+  if (!feeds.length) throw Object.assign(new Error(failure ?? t('Aucun fil trouvé sur cette page. Essayez l’adresse d’une de ses rubriques, ou celle du fil lui-même.')), { suggestion });
   return feeds.length === 1 ? feeds : chooseFeeds(feeds);
 }
 
@@ -30,6 +31,13 @@ export function followDialog(onAdd) {
   openDialog((close) => {
     const status = h('p', { class: 'a-meta', role: 'status' }), input = h('input', { class: 'field', placeholder: t('ex. ledevoir.com, github.com/home-assistant/core, Canadiens de Montréal'), 'aria-label': 'Adresse d’un site ou d’un fil, ou un sujet', autofocus: true, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
     const button = h('button', { class: 'btn primary', type: 'submit' }, 'Chercher');
+    const add = (typed, feeds) => {
+      close();
+      const s = sectionFromFeeds(feeds.length > 1 ? typed.replace(/^https?:\/\/(www\.)?|\/.*$/g, '') : feeds[0].title, feeds.map((f) => ({ name: f.title, url: f.url })), '');
+      if (feeds.every((f) => f.audio)) { s.icon = 'headphones'; Object.assign(s.feed, { ordering: 'newest', maxAgeHours: 0 }); }
+      if (feeds.every((f) => isTopicFeed(f.url))) Object.assign(s.feed, { ordering: 'newest', maxAgeHours: 168 });   // toute la semaine : on écrit peu sur bien des sujets
+      onAdd(s);
+    };
     return h('form', { style: { display: 'contents' }, novalidate: true, onSubmit: async (e) => {
       e.preventDefault();
       const typed = input.value.trim();
@@ -38,12 +46,10 @@ export function followDialog(onAdd) {
       status.textContent = t('Recherche…');
       try {
         const feeds = await searchFeeds(typed);
-        if (!feeds.length) { status.textContent = ''; return; }
-        close();
-        const s = sectionFromFeeds(feeds.length > 1 ? typed.replace(/^https?:\/\/(www\.)?|\/.*$/g, '') : feeds[0].title, feeds.map((f) => ({ name: f.title, url: f.url })), '');
-        if (feeds.every((f) => f.audio)) { s.icon = 'headphones'; Object.assign(s.feed, { ordering: 'newest', maxAgeHours: 0 }); }
-        onAdd(s);
-      } catch (error) { status.textContent = error.message; } finally { button.disabled = false; }
+        if (feeds.length) add(typed, feeds); else status.textContent = '';
+      } catch (error) {
+        status.replaceChildren(document.createTextNode(`${error.message} `), ...(error.suggestion ? [h('button', { class: 'btn small', type: 'button', onClick: () => add(typed, [error.suggestion]) }, 'Ajouter quand même')] : []));
+      } finally { button.disabled = false; }
     } }, h('h3', {}, 'Suivre un site ou un sujet'), h('p', {}, 'L’adresse d’un site, d’un fil, d’une chaîne ou d’un balado, ou quelques mots.'), input, status,
     h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onClick: close }, 'Annuler'), button));
   });

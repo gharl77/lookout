@@ -5,11 +5,13 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { discover, knownFeeds, declaredFeeds, catalogFeeds, topicFeed } from '../lib/discover.js';
+import { discover, knownFeeds, declaredFeeds, catalogFeeds, topicFeed, isComments } from '../lib/discover.js';
+import { forgetLimits, pace } from '../lib/util.js';
 import { Accounts } from '../lib/accounts.js';
 import { parseOPML, buildOPML, sectionFromFeeds, newSection, feedSource, youtubeFeedURL, normalize } from '../public/shared.js';
 import { renderEmail } from '../lib/edition.js';
 
+pace.ms = 0;
 async function serve(t, routes) {
   const server = http.createServer((q, r) => { const route = routes[q.url]; if (!route) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': route[0] }); return r.end(route[1]); });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -30,6 +32,46 @@ test('fil d’un site : annoncé par la page, deviné, ou l’adresse elle-même
   await assert.rejects(discover('  '), /Adresse manquante/);
 });
 
+test('fil d’un site : ni commentaires ni fil vide s’il y a mieux ; un refus se dit, avec le fil à ajouter quand même', async (t) => {
+  const link = (href) => `<link rel="alternate" type="application/rss+xml" href="${href}">`;
+  const blog = await serve(t, { '/': ['text/html', link('/comments/feed/') + link('/vide.xml') + link('/feed/') + link('/billet/feed/')], '/comments/feed/': feed('Commentaires', 'a', 'b'), '/vide.xml': feed('Vide'), '/feed/': feed('Blogue', 'Un'), '/billet/feed/': feed('Comments on: Un', 'c') });
+  assert.deepEqual((await discover(blog)).feeds.map((f) => f.title), ['Blogue']);
+  const young = await serve(t, { '/': ['text/html', link('/vide.xml')], '/vide.xml': feed('Vide') }), other = await serve(t, { '/': ['text/html', link('/vide.xml')], '/vide.xml': feed('Vide'), '/rss.xml': feed('Plein', 'Un') });
+  assert.deepEqual((await discover(young)).feeds.map((f) => [f.url, f.count]), [[`http://${young}/vide.xml`, 0]], 'rien d’autre : c’est le sien');
+  assert.deepEqual((await discover(other)).feeds.map((f) => f.title), ['Plein']);
+  assert.deepEqual(['https://x.test/comments/feed/', 'https://x.test/?feed=comments-rss2', 'https://x.test/comment-faire/feed', 'https://comments.test/feed'].map((url) => isComments({ url })), [true, true, false, false]);
+
+  const real = globalThis.fetch, rss = (...items) => new Response(feed('Google Actualités', ...items)[1], { headers: { 'Content-Type': 'application/rss+xml' } });
+  t.after(() => { globalThis.fetch = real; });
+  let google = () => rss('Un', 'Deux');
+  globalThis.fetch = async (address, options) => {
+    const url = new URL(String(address));
+    if (url.hostname === 'news.google.com') return google();
+    if (url.hostname.endsWith('reddit.com')) return new Response('', { status: url.pathname.includes('inconnu') ? 404 : url.pathname.endsWith('.rss') ? 429 : 403 });
+    if (!/^127/.test(url.hostname)) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } });
+    return real(address, options);
+  };
+  assert.deepEqual((await discover('vélo électrique')).feeds.map((f) => [f.title, f.count]), [['vélo électrique', 2]]);
+  assert.deepEqual((await discover('Vue.js')).feeds.map((f) => [f.title, f.url]), [['Vue.js', topicFeed('Vue.js')]], 'un nom, pas une adresse');
+  for (const typed of ['https://vue.js', 'www.vue.js', 'vue.js/page']) await assert.rejects(discover(typed), /Serveur introuvable/);
+  google = () => rss();
+  await assert.rejects(discover('ledevior.com'), /Serveur introuvable/, 'une adresse mal tapée');
+  await assert.rejects(discover('zzxqyv'), /Aucun article sur ce sujet/);
+  google = () => new Response('', { status: 429 });
+  await assert.rejects(discover('vélo électrique'), /Google Actualités ne répond pas/);
+  const refused = await discover('reddit.com/r/montreal');
+  assert.deepEqual([refused.feeds, refused.suggestion], [[], { url: 'https://www.reddit.com/r/montreal/.rss', title: 'r/montreal' }]);
+  assert.match(refused.failure, /^reddit\.com a répondu par une erreur \(429\)/);
+  // Le site vient de dire qu'il limite les demandes : on n'insiste pas.
+  let asked = 0;
+  const limiting = globalThis.fetch;
+  globalThis.fetch = (address, options) => { asked++; return limiting(address, options); };
+  assert.match((await discover('reddit.com/r/quebec')).failure, /^reddit\.com a répondu par une erreur \(429\)/);
+  assert.equal(asked, 0, 'rien n’est demandé à un site qu’il faut laisser en paix');
+  forgetLimits();
+  await assert.rejects(discover('reddit.com/r/inconnu'), /reddit\.com n’a pas de fil public/);
+});
+
 test('adresses déduites des services connus, du catalogue, et d’un sujet', () => {
   const known = (url) => knownFeeds(new URL(url));
   assert.deepEqual(known('https://www.reddit.com/r/montreal/'), ['https://www.reddit.com/r/montreal/.rss']);
@@ -41,6 +83,7 @@ test('adresses déduites des services connus, du catalogue, et d’un sujet', ()
   assert.ok(catalogFeeds(new URL('https://www.ledevoir.com')).some((f) => f.name === 'Le Devoir'));
   assert.ok(catalogFeeds(new URL('https://radio-canada.ca')).length > 3, 'un sous-domaine compte');
   assert.deepEqual(catalogFeeds(new URL('https://devoir.com')), []);
+  assert.ok(catalogFeeds(new URL('https://www.bbc.com')).every((f) => /bbci/.test(f.url)) && catalogFeeds(new URL('https://www.bbc.com')).length > 0, 'un autre nom de domaine');
   assert.deepEqual(declaredFeeds('<link rel="alternate" type="application/json+oembed" href="/oembed"><a href="/sitemap.xml">x</a><a href="mailto:rss@x.ca">x</a>', 'https://s.test/'), []);
   assert.equal(new URL(topicFeed('Canadiens de Montréal')).searchParams.get('q'), 'Canadiens de Montréal');
 });

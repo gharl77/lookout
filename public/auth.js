@@ -1,5 +1,5 @@
 // Lookout — écrans de connexion et de création du compte administrateur.
-import { h, icon, t, api, forgetCopy, passkeysOffered, passkeySignIn, passkeyDismissed } from './ui.js';
+import { h, icon, t, api, forgetDevice, passkeysOffered, passkeySignIn, passkeyDismissed } from './ui.js';
 import { MIN_PASSWORD } from './shared.js';
 
 const remembered = () => { try { return localStorage.getItem('lookout.user') ?? ''; } catch { return ''; } };
@@ -62,14 +62,35 @@ export function showAuth({ setup, profiles }) {
         for (const b of e.currentTarget.parentElement.children) b.setAttribute('aria-pressed', String(b === e.currentTarget));
         passwordInput.focus();
       } }, h('span', { class: 'avatar-dot' }, p.charAt(0).toUpperCase()), h('span', {}, p))));
-    const waiting = new AbortController(), entered = ({ user }) => { remember(user.name); location.reload(); };
+    let waiting = null, offeredAt = 0;
+    const entered = ({ user }) => { remember(user.name); location.reload(); };
+    // Une clé d'accès peut aussi se choisir directement dans le champ du nom, comme un mot de passe enregistré. Cette
+    // proposition ne vaut qu'un temps : elle est refaite avant de périmer, et au retour dans la page.
+    const offer = async () => {
+      waiting?.abort();
+      const mine = waiting = new AbortController();
+      offeredAt = Date.now();
+      try { entered(await passkeySignIn({ conditional: true, signal: mine.signal })); } catch (err) {
+        if (mine !== waiting || passkeyDismissed(err) || !err.status) return;
+        fail(err.message);
+        if (err.status !== 429) offer();
+      }
+    };
+    const again = () => { if (waiting && !document.hidden && form.isConnected && Date.now() - offeredAt > 10 * 60e3) offer(); };
     const passkey = passkeysOffered() && h('button', { class: 'btn', type: 'button', style: { justifyContent: 'center' }, onClick: async () => {
-      waiting.abort();   // la proposition en attente dans le champ laisse la place à la fenêtre
+      waiting?.abort();   // la proposition en attente dans le champ laisse la place à la fenêtre
+      waiting = null;
       error.hidden = true;
       try { entered(await passkeySignIn()); } catch (err) { if (!passkeyDismissed(err)) fail(err.message); }
     } }, icon('key'), 'Se connecter avec une clé d’accès');
-    // Une clé d'accès peut aussi se choisir directement dans le champ du nom, comme un mot de passe enregistré.
-    if (passkey && window.PublicKeyCredential.isConditionalMediationAvailable) window.PublicKeyCredential.isConditionalMediationAvailable().then((can) => can && passkeySignIn({ conditional: true, signal: waiting.signal }).then(entered)).catch((err) => { if (!passkeyDismissed(err) && err.status) fail(err.message); });
+    if (passkey && window.PublicKeyCredential.isConditionalMediationAvailable) {
+      window.PublicKeyCredential.isConditionalMediationAvailable().then((can) => {
+        if (!can) return;
+        offer();
+        setInterval(again, 60e3);
+        document.addEventListener('visibilitychange', again);
+      }).catch(() => {});
+    }
     form = h('form', { class: 'auth-card', onSubmit: async (e) => {
       e.preventDefault();
       try {
@@ -128,7 +149,7 @@ export async function signOut() {
       await subscription.unsubscribe();
     }
   } catch { /* sans gravité : l'abonnement est de toute façon lié à la session qui se ferme */ }
-  await forgetCopy();   // rien de ce profil ne reste sur l'appareil
+  await forgetDevice();   // rien de ce profil ne reste sur l'appareil
   try { await api('/api/auth/logout', { method: 'POST', body: {} }); } catch { /* le témoin est effacé de toute façon au prochain chargement */ }
   location.reload();
 }

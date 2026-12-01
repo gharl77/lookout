@@ -3,9 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
-import { fetchLinks, siteIcon, declaredIcons } from '../lib/links.js';
+import { fetchLinks, siteIcon, declaredIcons, expiresSoon } from '../lib/links.js';
 import { fetchMail } from '../lib/inbox.js';
-import { decodeHeader, senderName, mailboxName } from '../lib/imap.js';
+import { decodeHeader, senderName, mailboxName, mailServer, unreadIMAP } from '../lib/imap.js';
 import { diffEvents } from '../lib/notify.js';
 import { newSection, linkItem, mailAccount, imageItem, normalize, SECRET_MASK } from '../public/shared.js';
 import { redact, restoreSecrets, addressedSecrets } from '../lib/secrets.js';
@@ -43,6 +43,27 @@ test('icône d’un site : celle qu’il annonce, sinon « favicon.ico » ; jama
   await assert.rejects(siteIcon(`http://127.0.0.1:${none}`));
 });
 
+test('icône d’un site : deux services d’une même machine ont chacun la leur ; un service éteint n’est pas oublié pour une semaine', async (t) => {
+  const svg = (id) => ['image/svg+xml', `<svg id="${id}"/>`], home = (icon) => ['text/html', `<link rel="icon" href="${icon}">`];
+  const serve = (routes) => listen(t, http.createServer((q, r) => { const [type, body] = routes[q.url] ?? [null]; if (!type) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': type }); return r.end(body); }));
+  const port = await serve({ '/': home('/racine.svg'), '/racine.svg': svg('racine'), '/un/': home('un.svg'), '/un/un.svg': svg('un'), '/deux/': home('deux.svg'), '/deux/deux.svg': svg('deux'), '/trois/': ['text/html', '<p>'] });
+  const icon = async (path) => /id="(\w+)"/.exec((await siteIcon(`http://127.0.0.1:${port}${path}`)).bytes.toString())[1];
+  assert.deepEqual([await icon('/un/'), await icon('/deux/'), await icon('/trois/'), await icon('/')], ['un', 'deux', 'racine', 'racine']);
+  // Éteint quand on l'ajoute, rallumé un peu plus tard.
+  const gone = http.createServer(() => {}).listen(0, '127.0.0.1');
+  await new Promise((resolve) => gone.once('listening', resolve));
+  const free = gone.address().port, real = Date.now;
+  t.after(() => { Date.now = real; });
+  await new Promise((resolve) => gone.close(resolve));
+  await assert.rejects(siteIcon(`http://127.0.0.1:${free}`), /Introuvable/);
+  const back = http.createServer((q, r) => { const [type, body] = q.url === '/' ? home('/i.svg') : svg('revenu'); r.writeHead(200, { 'Content-Type': type }); r.end(body); }).listen(free, '127.0.0.1');
+  await new Promise((resolve) => back.once('listening', resolve));
+  t.after(() => { back.closeAllConnections(); back.close(); });
+  await assert.rejects(siteIcon(`http://127.0.0.1:${free}`), /Introuvable/, 'pas redemandée à chaque affichage');
+  Date.now = () => real() + 6 * 60e3;
+  assert.match((await siteIcon(`http://127.0.0.1:${free}`)).bytes.toString(), /revenu/);
+});
+
 test('services : une panne est annoncée au deuxième contrôle manqué, son retour aussi', () => {
   const section = newSection('links'), memory = {}, prefs = { general: {} };
   Object.assign(section.links, { notify: true, items: [{ ...linkItem('NAS', 'nas:5000'), id: 'n' }, { ...linkItem('', 'https://a.test'), id: 'a' }] });
@@ -54,16 +75,39 @@ test('services : une panne est annoncée au deuxième contrôle manqué, son ret
   assert.deepEqual(see('up', 'up').map(([title]) => title), ['NAS répond de nouveau', 'https://a.test répond de nouveau']);
   assert.deepEqual(see('down'), []);
   assert.deepEqual(see('up'), [], 'un seul faux pas');
-  assert.deepEqual(see('warn', 'up', { note: 'Certificat : expire dans 5 j' }), [['NAS', 'Certificat : expire dans 5 j']]);
-  assert.deepEqual(see('warn', 'up', { note: 'Certificat : expire dans 5 j' }), []);
+  // Un certificat : annoncé quand il va expirer, à trois jours de la fin, puis une fois expiré. Pas chaque jour.
+  const told = [];
+  for (let days = 10; days >= 1; days--) told.push(...see('warn', 'up', { days, note: `Certificat : expire dans ${days} j` }).map(([, body]) => body));
+  assert.deepEqual(told, ['Certificat : expire dans 10 j', 'Certificat : expire dans 3 j']);
+  assert.deepEqual(see('down'), []);
+  assert.deepEqual(see('warn', 'up', { days: 1, note: 'Certificat : expire dans 1 j' }), [], 'un faux pas ne le fait pas redire');
+  assert.deepEqual(see('warn', 'up', { expired: true, note: 'Certificat expiré' }), [['NAS', 'Certificat expiré']]);
+  assert.deepEqual(see('up'), [], 'renouvelé');
+  assert.equal(see('warn', 'up', { days: 9, note: 'Certificat : expire dans 9 j' }).length, 1, 'la fois suivante');
+  // Les mêmes données, relues chaque minute par la surveillance, ne font pas un second contrôle manqué.
+  const once = { links: [{ id: 'n', state: 'down', error: 'Connexion refusée' }], updatedAt: 1000 }, mind = {};
+  diffEvents(section, { links: [{ id: 'n', state: 'up' }], updatedAt: 500 }, mind, prefs);
+  for (let minute = 0; minute < 10; minute++) assert.deepEqual(diffEvents(section, once, mind, prefs), []);
+  assert.deepEqual(diffEvents(section, { ...once, error: 'Panne de Lookout' }, mind, prefs), [], 'les données d’avant, reprises');
+  assert.equal(diffEvents(section, { ...once, updatedAt: 2000 }, mind, prefs)[0].title, 'NAS ne répond plus');
+  assert.deepEqual(diffEvents(section, { error: 'Panne', updatedAt: null }, mind, prefs), []);
+  assert.equal(diffEvents(section, { links: [{ id: 'n', state: 'up' }], updatedAt: 3000 }, mind, prefs)[0].title, 'NAS répond de nouveau');
   section.links.notify = false;
   assert.deepEqual(see('down'), []);
+});
+
+test('services : un certificat de courte durée n’est signalé que s’il tarde à être renouvelé', () => {
+  assert.deepEqual([[30, 90], [10.9, 90], [11, 90], [5, 6.7], [2.2, 6.7], [1.5, 6.7], [0, 6.7], [9, Infinity]].map(([days, span]) => expiresSoon({ days, span })), [false, true, false, false, false, true, true, true]);
 });
 
 test('en-têtes de courriel : mots encodés, suites, noms, dossiers accentués', () => {
   assert.equal(decodeHeader('=?UTF-8?B?w4l0w6k=?= =?UTF-8?Q?_=C3=A0_la_mer?='), 'Été à la mer');
   assert.equal(decodeHeader('=?iso-8859-1?Q?Caf=E9?= du\r\n coin'), 'Café du coin');
   assert.equal(decodeHeader('=?inconnu?Q?abc?='), 'abc');
+  // Un caractère coupé entre deux mots encodés, et deux encodages qui se suivent.
+  const bytes = Buffer.from('Réunion annulée');
+  for (let cut = 1; cut < bytes.length; cut++) assert.equal(decodeHeader([bytes.subarray(0, cut), bytes.subarray(cut)].map((b) => `=?utf-8?B?${b.toString('base64')}?=`).join('\r\n ')), 'Réunion annulée');
+  assert.equal(decodeHeader('Re: =?UTF-8?Q?caf=C3?= =?utf-8?Q?=A9?= =?iso-8859-1?Q?_=E9t=E9?= =?UTF-8?B?IMOg?= la mer'), 'Re: café été à la mer');
   assert.equal(senderName('"Tremblay, Alex" <a@b.ca>'), 'Tremblay, Alex');
   assert.equal(senderName('=?UTF-8?Q?Andr=C3=A9?= <a@b.ca>'), 'André');
   assert.equal(senderName('<a@b.ca>'), 'a@b.ca');
@@ -108,6 +152,7 @@ test('courriels non lus par IMAP : comptés et lus sans rien modifier ; refus et
   assert.deepEqual(mail.messages.map((m) => [m.from, m.subject, m.account]), [['Caisse (x) {3}', 'Un objet replié', 'Maison'], ['Alex', 'Été', 'Maison'], ['c@d.ca', '', 'Maison']]);
   assert.equal(mail.messages[0].date, Date.parse('2026-12-01T07:30:00-05:00'));
   assert.ok(heard.every((x) => !/\bSTORE\b|\bSELECT\b|BODY\[/.test(x)), 'lecture seule');
+  assert.ok(heard.includes('UID SEARCH UNSEEN UNDELETED'), 'un message effacé n’est pas à lire');
   const tries = () => heard.filter((x) => /^LOGIN .*mauvais/.test(x)).length;
   for (let i = 0; i < 3; i++) await assert.rejects(fetchMail({ accounts: [{ ...account, password: 'mauvais' }] }), /Connexion refusée/);
   assert.equal(tries(), 1, 'un mot de passe refusé n’est pas présenté de nouveau toutes les cinq minutes');
@@ -120,6 +165,23 @@ test('courriels non lus par IMAP : comptés et lus sans rien modifier ; refus et
   await assert.rejects(fetchMail({ accounts: [] }), /Ajoutez une boîte/);
   const two = await fetchMail({ accounts: [account, { ...account, id: 'z', port: 1 }] });
   assert.deepEqual([two.mail.accounts.length, Object.keys(two.sourceErrors)], [1, ['z']], 'une boîte en panne ne cache pas l’autre');
+});
+
+test('courriels non lus par IMAP : serveur tel qu’on le tape, refus passager, serveur qui se tait ou traîne', async (t) => {
+  assert.deepEqual([['imap.test', 993], ['imap.test:143', 993], [' imaps://imap.test:994/ ', 993], ['192.168.1.5:143', 993], ['[::1]:143', 993], ['::1', 993]].map((x) => Object.values(mailServer(...x)).join(' ')),
+    ['imap.test 993', 'imap.test 143', 'imap.test 994', '192.168.1.5 143', '::1 143', '::1 993']);
+  // Un refus qui ne dit rien du mot de passe n'empêche pas d'essayer de nouveau.
+  let logins = 0;
+  const answering = (reply) => listen(t, net.createServer((c) => { c.on('error', () => {}); c.write('* OK\r\n'); c.on('data', (d) => { const [tag, word] = String(d).split(' '); const said = reply(tag, word.trim(), c); if (said) c.write(said); }); }));
+  const busy = await answering((tag, word) => { if (word === 'LOGIN') logins++; return word === 'LOGIN' ? `${tag} NO [UNAVAILABLE] Panne passagère\r\n` : `${tag} OK\r\n`; });
+  const account = { ...mailAccount(), id: 'm', host: `127.0.0.1:${busy}`, port: 1, security: 'none', user: 'a', password: 'b' };
+  for (let i = 0; i < 2; i++) await assert.rejects(fetchMail({ accounts: [account] }), /Le serveur a refusé : Panne passagère/);
+  assert.equal(logins, 2);
+  // Au compte-gouttes, ou muet après STARTTLS : la section n'attend pas sans fin. Par adresse IP, TLS n'a pas de nom de serveur.
+  const drip = await answering((tag, word, c) => { if (word === 'LOGIN') setInterval(() => c.writable && c.write('*'), 40).unref(); return ''; });
+  await assert.rejects(unreadIMAP({ host: '127.0.0.1', port: drip, security: 'none', user: 'a', password: 'b' }, 5, 300), { code: 'ETIMEDOUT' });
+  const mute = await answering((tag, word) => (word === 'STARTTLS' ? `${tag} OK\r\n` : ''));
+  for (const host of ['127.0.0.1', 'localhost']) await assert.rejects(unreadIMAP({ host, port: mute, security: 'starttls', user: 'a', password: 'b' }, 5, 300), { code: 'ETIMEDOUT' });
 });
 
 test('courriels non lus par JMAP : boîte de réception, aperçu, jeton ou mot de passe', async (t) => {

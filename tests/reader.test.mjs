@@ -104,3 +104,39 @@ test('cache borné : les plus anciennes entrées sortent', () => {
   assert.equal(cache.get('a', 1e9), 3);
   assert.equal(cache.get('c', 1e9), 4);
 });
+
+// --- Version 2026.12.2 ---
+const sheet = (body, head = '') => `<html lang="fr"><head><title>Le pont rouvre lundi | Le Journal</title><meta property="og:title" content="Le pont rouvre lundi">${head}</head><body><article>${body}</article></body></html>`;
+const texts = (out) => out.blocks.map((b) => b.text ?? b.src);
+
+test('le titre de l’article n’est pas répété dans son texte, quelle que soit sa forme', () => {
+  for (const title of ['<h1>Le pont rouvre lundi</h1>', '<h2>Le pont rouvre lundi </h2>', '<p><strong>Le pont rouvre lundi</strong></p>']) assert.deepEqual(texts(extract(sheet(`${title}<p>${para(1)}</p><p>${para(2)}</p>`), 'https://journal.test/a')), [para(1), para(2)], title);
+  // Le titre que donne le fil, quand la page en a un autre.
+  assert.deepEqual(texts(extract(sheet(`<h2>Pont : la réouverture est pour lundi</h2><p>${para(1)}</p>`), 'https://journal.test/a', { title: 'Pont : la réouverture est pour lundi' })), [para(1)]);
+});
+
+test('restes de la page écartés ; un intertitre qui commence par « Comment » reste', () => {
+  const out = texts(extract(sheet(`<p>${para(1)}</p><p>Partager l’article</p><p>À lire aussi : un autre article</p><div class="newsletter-signup"><p>Inscrivez-vous à notre infolettre du matin pour tout savoir.</p></div><h2>Comment le chantier a pris du retard</h2><p>${para(2)}</p><p>Publicité</p><section id="comments"><h2>Commentaires</h2><p>${para(3)}</p></section>`), 'https://journal.test/a'));
+  assert.deepEqual(out, [para(1), 'Comment le chantier a pris du retard', para(2)]);
+});
+
+test('gras, italique et liens sont gardés, sans espaces en trop', () => {
+  const [p] = extract(sheet(`<p>Le <b>gr</b>as, l’<i>italique</i>, <a href="/lien?a=1&amp;b=2">un lien</a>, et <a href="javascript:alert(1)">rien</a>. ${para(1)}</p>`), 'https://journal.test/a').blocks;
+  assert.ok(p.text.startsWith('Le gras, l’italique, un lien, et rien. '), p.text.slice(0, 60));
+  assert.equal(p.runs.map((r) => r.t).join(''), p.text);
+  assert.deepEqual(p.runs.filter((r) => r.b || r.i || r.h).map((r) => [r.t, r.b ? 'b' : r.i ? 'i' : r.h]), [['gr', 'b'], ['italique', 'i'], ['un lien', 'https://journal.test/lien?a=1&b=2']]);
+});
+
+test('images : la légende, l’adresse différée et la plus grande', () => {
+  const out = extract(sheet(`<p>${para(1)}</p><figure><img src="data:image/gif;base64,R0" data-src="/grande.jpg" alt="Le pont" width="900"><figcaption>Le pont, hier. <span>PHOTO LE JOURNAL</span></figcaption></figure><p>${para(2)}</p>`), 'https://journal.test/a').blocks.find((b) => b.type === 'img');
+  assert.deepEqual([out.src, out.alt], ['https://journal.test/grande.jpg', 'Le pont']);
+  assert.match(out.caption, /^Le pont, hier\./);
+});
+
+test('langue de la page, article réservé aux abonnés, texte donné par un fil', () => {
+  assert.equal(extract(sheet(`<p>${para(1)}</p>`), 'https://journal.test/a').lang, 'fr');
+  assert.equal(extract(sheet(`<p>${para(1)}</p>`, '<script type="application/ld+json">{"@type":"NewsArticle","isAccessibleForFree":false}</script>'), 'https://journal.test/a').locked, true);
+  assert.equal(extract(sheet(`<p>${para(1)}</p>`), 'https://journal.test/a').locked ?? false, false);
+  const whole = extract('<p>Court message, <b>tout</b> compte.</p><p>Deuxième.</p>', 'https://social.test/@x/1', { whole: true });
+  assert.deepEqual(texts(whole), ['Court message, tout compte.', 'Deuxième.']);
+});

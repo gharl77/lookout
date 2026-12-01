@@ -9,7 +9,7 @@ Where each section's data comes from, what needs a key, and how to get it.
 | Section | Service | Key | Cost |
 |---|---|---|---|
 | RSS feeds, podcasts | Each feed's own site | None | Free |
-| Followed topic | Google News (public feeds) | None | Free |
+| Followed topic | Google News and Bing News (public feeds) | None | Free |
 | YouTube | Each channel's public feed | None | Free |
 | YouTube, sync | YouTube API (Google) | Google client ID (administrator) | Free |
 | Weather, air quality | Open-Meteo; MET Norway as a stand-in | None | Free |
@@ -22,14 +22,17 @@ Where each section's data comes from, what needs a key, and how to get it.
 | Scores | API-Sports | Key | Free tier: 100 requests per day and per sport |
 | Standings and statistics | ESPN, HockeyTech, cfl.ca | None | Free |
 | Calendar | Each calendar's iCal address | None | Free |
+| Calendar | Your CalDAV server | App password or token | Yours |
+| Calendar | Your own Home Assistant | That of a Home Assistant section | Yours |
 | Home Assistant | Your own Home Assistant | Address and long-lived access token | Yours |
 | Stocks and currencies | Yahoo Finance (no guarantee of service) | None | Free |
+| Hydro-Québec | Hydro-Québec open data | None | Free |
 | Releases, series | TVmaze | None | Free |
 | Releases, movies | TMDB | Key | Free |
 | Links and services | The addresses you give | None | Free |
 | Images and cameras | The addresses you give | None | Free |
 | Unread mail | Your mail server (IMAP or JMAP) | App password or token | Yours |
-| Email summary, article summary | Anthropic API (Claude) | Key | **Billed per use** |
+| Email summary, article summary and translation | Anthropic API (Claude) | Key | **Billed per use** |
 | JSON API | The API of your choice | Depends on the API | Depends on the API |
 
 A key is entered in the section's settings. An administrator can also provide it once for every profile (see
@@ -82,6 +85,21 @@ and never more than once an hour per section.
 3. In the Commute section, choose *Home Assistant*, give the address, the token, and for each route the
    entity name (for example `sensor.waze_work`).
 
+### CalDAV calendars
+
+Always use an **app password** (or a token), never the account's main password.
+
+| Provider | Server | Where to create the password |
+|---|---|---|
+| iCloud | `caldav.icloud.com` | `account.apple.com` → Sign-In and Security → App-Specific Passwords |
+| Nextcloud | The address of your Nextcloud | Settings → Security → Devices & sessions |
+| Stalwart | The address of your server | An app password, or a token (leave *User* empty) |
+| Fastmail | `caldav.fastmail.com` | Settings → Privacy & Security → App passwords |
+| Radicale, Baïkal, Synology… | The server's address, with its path if it has one | Depends on the server |
+
+The address of a single calendar works too. The server must accept *Basic* sign-in or a token. Google Calendar and Microsoft 365 do
+not accept passwords: add their calendars by their iCal address.
+
 ### Unread mail
 
 Always use an **app password** (or a token), never the account's main password: it can be revoked without touching anything
@@ -93,7 +111,7 @@ else.
 | iCloud | IMAP, `imap.mail.me.com` | `account.apple.com` → Sign-In and Security → App-Specific Passwords |
 | Fastmail | JMAP, `https://api.fastmail.com` | Settings → Privacy & Security → API tokens (reading mail) |
 | Stalwart, another JMAP server | JMAP, the address of your server | A token, or the user and an app password |
-| Another provider | IMAP, the server it gives (port 993, TLS) | Depends on the provider |
+| Another provider | IMAP, the server it gives (port 993, TLS); `imap.example.com:143` also fills in the port | Depends on the provider |
 
 Outlook.com and Microsoft 365 no longer accept a password over IMAP: they cannot be read this way. Leave *User* empty for a JMAP
 token.
@@ -159,17 +177,22 @@ Lookout goes easy on sources.
 - *Live* Home Assistant is requested every 30 seconds, and only while a page shows it. An image is requested at the chosen pace,
   under the same conditions.
 - The status of monitored services is checked at their section's interval.
-- A refused mail password or Home Assistant token is not presented again for an hour, so as not to get your server banned; *Update
-  now* tries it right away.
-- At most eight outbound requests at a time.
+- A refused mail or calendar password, or Home Assistant token, is not presented again for an hour, so as not to get your server banned; *Update
+  now* tries it right away. A passing failure of the mail server is not a refusal.
+- A mailbox that never finishes answering is given up after 45 seconds, until the next time.
+- At most eight outbound requests at a time; the home (Home Assistant, cameras) has its own queue, and does not wait behind your feeds.
+- A site that says it limits requests is left alone for as long as it asks, then queried one request at a time (Google News, Bing and
+  Reddit are from the start). Its last articles stay on screen.
 - With notifications, the server also watches your sections while the page is closed, through the same cache:
-  weather at its interval, scores only when a followed game is near or under way, commutes during the hours of their alert.
+  weather at its interval (every ten minutes for rain on its way), scores only when a followed game is near or under way, commutes
+  during the hours of their alert.
 - Once a day, GitHub is asked for the latest version of Lookout (*Settings → Server* to stop it).
 - After a restart, the last data is taken from disk: nothing is requested before it is due.
 
 ## Disclaimer
 
-ESPN, HockeyTech, cfl.ca and the public feeds of YouTube and Google News are undocumented interfaces that can change without
-notice. Open-Meteo and MET Norway data is licensed under CC BY 4.0, OpenStreetMap data under the ODbL, TVmaze data under CC
-BY-SA.
+ESPN, HockeyTech, cfl.ca and the public feeds of YouTube, Google News and Bing News are undocumented interfaces that can change
+without notice; those of Bing are offered for personal use. Open-Meteo and MET Norway data is licensed under CC BY 4.0, OpenStreetMap
+data under the ODbL, TVmaze data under CC BY-SA. Hydro-Québec's data is given for information only; peak demand events are licensed
+under CC BY-NC 4.0 (non-commercial use).
 Respect the terms of use of every service you connect.

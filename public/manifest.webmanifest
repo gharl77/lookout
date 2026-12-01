@@ -1,12 +1,14 @@
 {
+  "id": "/",
   "name": "Lookout",
   "short_name": "Lookout",
-    "start_url": ".",
+  "start_url": ".",
   "display": "standalone",
   "background_color": "#1c1c1e",
   "theme_color": "#1c1c1e",
   "icons": [
     { "src": "lookout-180.png", "sizes": "180x180", "type": "image/png" },
-    { "src": "lookout-512.png", "sizes": "512x512", "type": "image/png" }
+    { "src": "lookout-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "lookout-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

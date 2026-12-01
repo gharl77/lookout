@@ -59,7 +59,7 @@ saw for itself, is what counts.
 
 - **Create a profile**: name, temporary password, role, and starting settings (the defaults, or a copy of
   another profile, keys included). The first name, the email summary (address, activation, key), the content of notes and
-  mailbox passwords are never copied. The person chooses their own password at first sign-in.
+  the passwords of mailboxes and CalDAV accounts are never copied. The person chooses their own password at first sign-in.
 - **Roles**: *User* or *Administrator*. At least one administrator must always remain.
 - **A profile's `⋯` menu**:
 
@@ -73,9 +73,9 @@ saw for itself, is what counts.
 
 - **Presence**: a green dot marks a profile that is online, with the number of devices and the last visit.
 - **Read-only**: a banner says so at all times. The server refuses any write on behalf of the other profile,
-  and its keys stay masked. Its mail, notes, history and cameras are not shown.
+  and its keys stay masked. Its mail, notes, history, cameras, event details and Home Assistant lists are not shown.
 - **Send a section**: from the `⋯` menu of one of your cards, *Send to a profile…* drops an independent copy
-  into one or more profiles, tokens included (except a mailbox password). It appears on their page within a minute.
+  into one or more profiles, tokens included (except a mailbox or CalDAV password). It appears on their page within a minute.
 
 ### Forgotten password
 
@@ -97,7 +97,7 @@ that profile's devices are signed out and its passkeys removed. Without a name, 
 
 | Setting | Effect |
 |---|---|
-| Lookout address | Used by the *Open Lookout* button in emails. Empty: the one people come in through over HTTPS |
+| Lookout address | Used by the *Open Lookout* button in emails. Empty: the one an administrator comes in through over HTTPS |
 | Show profile names | When off, the sign-in screen shows no names: everyone types their own |
 | Tell me about a new version | Once a day, the server asks GitHub for the latest published version; nothing else is sent and nothing is installed. Only administrators are told, by a dot on the account badge and in its menu |
 
@@ -113,7 +113,7 @@ in a section keeps its own.
 | TomTom | Commutes with traffic | Every profile |
 | API-Sports | API-Sports leagues | Every profile |
 | TMDB | Movies in the Releases section | Every profile |
-| Anthropic | Email summary, article summary | Administrators, and the profiles you tick |
+| Anthropic | Email summary, article summary and translation | Administrators, and the profiles you tick |
 
 Saved keys are no longer shown to anyone, not even an administrator. Clear a field to remove a key.
 
@@ -235,7 +235,7 @@ something.
 | Image tag | Content |
 |---|---|
 | `latest` | Latest official release |
-| `2026.12.1` | A specific release |
+| `2026.12.2` | A specific release |
 | `test` | Development branch, to try things before a release |
 
 ## What the data folder holds
@@ -256,8 +256,9 @@ something.
 | `seen.json` | When each article was received (*New* label) |
 | `bindings.json` | Servers each token was used with (hashes only) |
 | `profiles/<id>/read-state.json` | Read articles (`read.json`: previous format, left as is) |
-| `profiles/<id>/digest.json`, `notify.json` | Last deliveries of the email summary and the morning summary |
-| `profiles/<id>/saved.json` | Articles saved for later |
+| `profiles/<id>/digest.json`, `notify.json` | Last deliveries of the email summary and the morning summary, reminders already sent |
+| `profiles/<id>/saved.json`, `texts/` | Articles saved for later, and their text |
+| `profiles/<id>/versions/` | The profile's previous settings, keys included (forty at most; sixty days, except the last ten) |
 | `profiles/<id>/history.json` | Opened articles (a thousand at most, four months) |
 | `profiles/<id>/push.json` | Devices subscribed to notifications |
 | `profiles/<id>/google.json` | Token of the linked Google account |
@@ -283,14 +284,15 @@ The last three are never cleaned up automatically: delete them when you no longe
   work at the address where they were created.
 - **Sign-in screen**: profile names can be hidden (*Settings → Server*).
 - **Offline copy**: it stays in the device's browser and is erased at sign-out. It is not offered when `LOOKOUT_PASSWORD` is set,
-  nor without HTTPS.
+  nor without HTTPS. Changes waiting for the server stay there too, without keys or passwords.
 - **Requests from another site**: any request that changes something must carry a header only Lookout adds.
 - **Keys and tokens**: write-only. The server never sends them back to the browser; they are absent from
   profile exports. They are hidden while being typed, and the page keeps nothing of them once saved. They are stored in
-  clear text on disk: protect `/data`. A token (Home Assistant, a JSON API header, a mailbox)
-  is only ever sent to the server that already accepted it; for another address, it must be entered again.
+  clear text on disk: protect `/data`. A token (Home Assistant, a JSON API header, a mailbox, a CalDAV account)
+  is only ever sent to the server that already accepted it; for another address, it must be entered again. A password inside the
+  address of a feed or an API (`https://name:password@…`) is masked too.
 - **What the server visits**: the addresses each profile puts in its sections, including on your local network (monitored services,
-  cameras, Home Assistant, APIs). Only create profiles for people you would trust on that network.
+  cameras, Home Assistant, calendars, APIs). Only create profiles for people you would trust on that network.
 - **Article reader**: it never opens an address on the local network, even when reached through a redirect.
 - **Notifications**: delivery addresses are limited to the services of Apple, Google, Mozilla and Microsoft.
   A subscription is tied to the device's session and disappears with it.
@@ -307,7 +309,8 @@ Do not publish Lookout directly on the Internet without HTTPS.
 | The container stops: “The accounts cannot be read” | `users.json` damaged or missing, with no backup | Put a copy of the file back; to start over, empty `profiles/` as well |
 | The only administrator's password is forgotten | — | `docker exec lookout node server.js reset-password "Name"` (see [Forgotten password](#forgotten-password)) |
 | “Copying the backups to the second folder failed” | Folder missing, full or not writable | Check the mount and `sudo chown 1000:1000 /path/to/folder` |
-| “The server address has changed: enter the token again” | Address changed in a Home Assistant or JSON API section | Enter the token again, or put the previous address back |
+| “The server address has changed: enter the token again” | Address changed in a Home Assistant or JSON API section, a mailbox or a CalDAV account | Enter the token or password again, or put the previous address back |
+| “This site limits requests: next try in …” | The site (often Reddit or Google News) only accepts a few at a time | Wait: Lookout resumes by itself, and keeps the last articles |
 | No *Add a passkey* button | Address without HTTPS, or a numeric address | Open Lookout through a name, over HTTPS |
 | A passkey is not offered | Created at another address | Sign in with the password, then add one at this address |
 | “Sign-in refused: check the user and the app password” | The account's main password, refused by Gmail and iCloud | Create an app password; Outlook.com accepts none |

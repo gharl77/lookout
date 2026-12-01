@@ -1,8 +1,9 @@
 // Contenu des cartes : articles, météo, pointages, trajets.
-import { h, raw, icon, sfIcon, fmt, t, tn, ago, openMenu, copyText, share } from './ui.js';
+import { h, raw, icon, sfIcon, fmt, t, tn, ago, openMenu, copyText, share, withLinks, webAddresses } from './ui.js';
+import { joinable, joinLink, placeName } from './event.js';
 import { clock, progressOf, isPlaying } from './player.js';
 import { caretAfter } from './merge.js';
-import { keywordFinder, youtubeVideoID, WMO_LABELS, present, alertColor, daysAhead, todayOf, completeURL, noteItem } from './shared.js';
+import { keywordFinder, youtubeVideoID, WMO_LABELS, present, alertColor, daysAhead, todayOf, completeURL, noteItem, trimNotes, LIMITS, HYDRO_OFFERS } from './shared.js';
 
 /** Mention de la source des données, au bas de la carte : la licence de plusieurs services la demande là où on les montre. */
 const credit = (...links) => h('p', { class: 'credit' }, links.filter(Boolean).flatMap(([label, href], i) => [i > 0 && ' · ', h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, raw(label))]));
@@ -48,7 +49,8 @@ function articleRow(article, style, section, ctx) {
   // Même sujet couvert par d'autres sources : leurs noms, chacun ouvrant son article.
   const related = ctx.related?.(article, section) ?? [];
   const relatedNote = related.length > 0 && h('span', { class: 'a-also' }, `${meta ? ' · ' : ''}${t('aussi :')} `, related.map((r, i) => [i > 0 && ', ',
-    h('a', { class: 'a-related', href: r.link, target: '_blank', rel: 'noopener noreferrer', title: raw(r.title) }, raw(r.source))]));
+    h('a', { class: 'a-related', href: r.link, target: '_blank', rel: 'noopener noreferrer', title: raw(r.title), onClick: (e) => ctx.openRelated?.(r, article, e),
+      onAuxclick: (e) => { if (e.button === 1) setTimeout(() => ctx.openRelated?.(r, article, e)); } }, raw(r.source))]));
   // Boutons de la ligne. À la souris, ils apparaissent au survol ; au doigt, ils sont toujours là, à côté de la source, et
   // jamais par-dessus le titre. Avec « Titres seulement », la place manque : un seul bouton ouvre le menu des actions.
   const menu = (anchor) => openMenu(anchor, [
@@ -134,7 +136,8 @@ export function setRankProvider(fn) { rankProvider = fn; }
 
 function articleList(section, articles, ctx) {
   const shown = shownArticles(section, articles, ctx.general, ctx.skipFor?.(section));
-  if (!shown.length) return h('div', { class: 'hint' }, 'Aucun article ne correspond aux filtres.');
+  if (!shown.length) return h('div', { class: 'hint' }, !articles.length ? 'Aucun article pour le moment.'
+    : shownArticles(section, articles, ctx.general).length ? 'Ses articles figurent tous plus haut sur cette page.' : 'Aucun article ne correspond aux filtres.');
   const layout = section.feed.layout;
   return h('div', { class: `rows${layout === 'grid' ? ' grid' : ''}` }, shown.map((a, i) => articleRow(a, layout === 'headline' ? (i === 0 ? 'headline' : 'list') : layout, section, ctx)));
 }
@@ -179,6 +182,17 @@ function alertView(a, tz) {
     facts && h('p', { class: 'facts' }, raw(facts)), h('p', {}, raw(a.text || a.summary)));
 }
 
+/** Pluie ou neige des deux prochaines heures, par quart d'heure. Rien à montrer par temps sec. */
+function soonView(w, metric, now) {
+  const steps = (w.soon ?? []).filter((x) => x.time + 15 * 60e3 > now).slice(0, 8).map((x) => ({ time: x.time, mm: x.water * (metric ? 1 : 25.4), cm: x.snow * (metric ? 1 : 2.54) })), wet = (x) => x.mm >= 0.1;
+  if (steps.length < 4 || !steps.some(wet)) return null;
+  const snowy = steps.reduce((n, x) => n + x.cm, 0) >= 0.2, first = steps.findIndex(wet), dry = steps.findIndex((x, i) => i > first && !wet(x));
+  const until = (i) => fmt.duration(Math.max(5, Math.round((steps[i].time - now) / 3e5) * 5) * 60);
+  const text = first > 0 ? t(snowy ? 'Neige dans {0}' : 'Pluie dans {0}', until(first)) : dry > 0 ? t(snowy ? 'Neige pendant encore {0}' : 'Pluie pendant encore {0}', until(dry)) : t(snowy ? 'Neige pour les deux prochaines heures' : 'Pluie pour les deux prochaines heures');
+  return h('div', { class: `w-soon${snowy ? ' snow' : ''}` }, h('div', { class: 'w-amount' }, icon(snowy ? 'w-snow' : 'w-rain', snowy ? 'wi-snow' : 'wi-rain'), h('span', {}, raw(text))),
+    h('div', { class: 'w-bars', 'aria-hidden': 'true' }, steps.map((x) => h('i', { title: raw(`${fmt.time(x.time, w.timeZone)} · ${fmt.number(x.mm)} mm`), style: { '--h': wet(x) ? String(Math.max(0.14, Math.min(1, Math.sqrt(x.mm / 2.5))).toFixed(2)) : '0' } }))),
+    h('div', { class: 'w-scale', 'aria-hidden': 'true' }, h('span', {}, 'Maint.'), h('span', {}, raw(`+1 ${t('h')}`)), h('span', {}, raw(`+2 ${t('h')}`))));
+}
 function weatherView(section, w, ctx) {
   const o = section.weather, tz = w.timeZone, now = Date.now();
   const parts = [];
@@ -189,7 +203,9 @@ function weatherView(section, w, ctx) {
     h('div', {}, h('div', { class: 'w-temp' }, deg(w.temperature)), h('div', { class: 'w-label' }, WMO.label(w.code))),
     today && h('div', { class: 'w-hilo' }, h('span', {}, icon('arrow-up'), ' ', deg(today.high)), h('span', {}, icon('arrow-down'), ' ', deg(today.low)))));
 
-  const hours = w.hours.filter((x) => x.time > now - 3600e3);
+  const hours = w.hours.filter((x) => x.time > now - 3600e3), metric = w.waterUnit !== 'po';
+  const soon = o.showSoon !== false && soonView(w, metric, now);
+  if (soon) parts.push(soon);
   if (o.showDetails) {
     const sunrise = today?.sunrise ?? w.sunrise, sunset = today?.sunset ?? w.sunset, sunsetNext = sunset && sunrise && now < sunset && now > sunrise;
     // Le soleil couché, c'est le lever de demain qui compte.
@@ -205,7 +221,6 @@ function weatherView(section, w, ctx) {
       air != null && cell(sfIcon('leaf.fill'), String(air), airLabel(air))].filter(Boolean);
     parts.push(h('div', { class: `w-details n${cells.length}` }, cells));
   }
-  const metric = w.waterUnit !== 'po';
   if (o.showAmounts !== false && hours.some((x) => x.water != null)) {
     const ahead = hours.filter((x) => x.time < now + 24 * 3600e3), total = amounts({ snow: ahead.reduce((n, x) => n + (x.snow ?? 0), 0), rain: ahead.reduce((n, x) => n + rainOf(x, metric), 0) }, w);
     const said = [total.snow && t('{0} de neige', total.snow), total.rain && t('{0} de pluie', total.rain)].filter(Boolean);
@@ -337,7 +352,7 @@ function releasesView(section, payload) {
   const day = (ms) => {
     const days = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400e3);
     return days === 0 ? t("aujourd'hui") : days === 1 ? t('demain') : days === -1 ? t('hier')
-      : new Intl.DateTimeFormat(document.documentElement.lang, { day: 'numeric', month: 'short' }).format(ms);
+      : fmt.date(ms, { day: 'numeric', month: 'short' });
   };
   return [
     !list.length && h('div', { class: 'hint' }, 'Aucune sortie dans la période choisie.'),
@@ -352,15 +367,15 @@ function releasesView(section, payload) {
 }
 
 // --- Agenda ---
-function calendarView(section, payload) {
-  const o = section.calendar, lang = document.documentElement.lang;
+function calendarView(section, payload, ctx) {
+  const o = section.calendar;
   const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const now = new Date(), today = ymd(now), tomorrow = ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
   // Journée entière : une date sans fuseau (minuit UTC côté serveur). Sinon, le jour local du début.
   // Un événement commencé avant aujourd'hui (voyage, congé) se range sous aujourd'hui.
   const dayOf = (e) => { const key = e.allDay ? new Date(e.start).toISOString().slice(0, 10) : ymd(new Date(e.start)); return key < today ? today : key; };
   const dayLabel = (key) => (key === today ? t("Aujourd'hui") : key === tomorrow ? t('Demain')
-    : new Intl.DateTimeFormat(lang, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${key}T12:00:00Z`)));
+    : fmt.date(Date.parse(`${key}T12:00:00Z`), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }));
   const list = payload.events.slice(0, Math.max(1, section.maxItems)), days = new Map();
   for (const e of list) { const key = dayOf(e); if (!days.has(key)) days.set(key, []); days.get(key).push(e); }
   const several = new Set(payload.events.map((e) => e.calendar)).size > 1;
@@ -369,11 +384,13 @@ function calendarView(section, payload) {
     [...days].map(([key, events]) => h('div', { class: 'agenda-day' },
       h('h3', { class: key === today ? 'today' : null }, dayLabel(key)),
       events.map((e) => {
-        const sub = [several && e.calendar, o.showLocation && e.location].filter(Boolean).join(' · ');
-        return h(e.link ? 'a' : 'div', { class: `agenda-row${!e.allDay && e.end < Date.now() ? ' past' : ''}`, href: e.link, target: '_blank', rel: 'noopener noreferrer',
-          style: { '--c': e.colorHex || section.colorHex }, title: e.allDay ? null : `${fmt.time(e.start)} – ${fmt.time(e.end)}` },
-        h('time', {}, e.allDay ? t('Journée') : (dayOf(e) === ymd(new Date(e.start)) ? fmt.time(e.start) : t('En cours'))),
-        h('span', { class: 'agenda-text' }, h('span', { class: 'a-title' }, e.title ? raw(e.title) : '(sans titre)'), sub && h('span', { class: 'a-meta' }, raw(sub))));
+        const sub = [several && e.calendar, o.showLocation && placeName(e.location)].filter(Boolean).join(' · '), open = ctx.openEvent;
+        const content = [h('time', {}, e.allDay ? t('Journée') : (dayOf(e) === ymd(new Date(e.start)) ? fmt.time(e.start) : t('En cours'))),
+          h('span', { class: 'agenda-text' }, h('span', { class: 'a-title' }, e.title ? raw(e.title) : '(sans titre)'), sub && h('span', { class: 'a-meta' }, raw(sub)))];
+        const title = e.allDay ? null : `${fmt.time(e.start)} – ${fmt.time(e.end)}`;
+        return h('div', { class: `agenda-row${!e.allDay && e.end < Date.now() ? ' past' : ''}`, style: { '--c': e.colorHex || section.colorHex } },
+          open ? h('button', { class: 'agenda-open', title, 'aria-haspopup': 'dialog', onClick: () => open(e) }, content) : h('div', { class: 'agenda-open', title }, content),
+          open && joinable(e) && joinLink(e));
       }))),
     payload.events.length > list.length && h('div', { class: 'a-meta more' }, tn(payload.events.length - list.length, 'et {0} autre', 'et {0} autres')),
   ];
@@ -404,14 +421,14 @@ function hassNumber(value, unit) {
 }
 const hassState = (state) => (HASS_STATES[state] ? t(HASS_STATES[state]) : state);
 function hassValue(e) {
-  const lang = document.documentElement.lang;
   if (e.domain === 'binary_sensor' && BINARY[e.deviceClass] && (e.state === 'on' || e.state === 'off')) return t(BINARY[e.deviceClass][e.state === 'on' ? 0 : 1]);
   if (e.domain === 'update' && (e.state === 'on' || e.state === 'off')) return t(BINARY.update[e.state === 'on' ? 0 : 1]);
   if (e.domain === 'climate') return [e.current != null && `${fmt.number(e.current, 1)}°`, hassState(e.state)].filter(Boolean).join(' · ');
 
+  if (e.domain === 'todo') return tn(Number(e.state) || 0, '{0} à faire', '{0} à faire');
   if (e.domain === 'media_player') return e.media || hassState(e.state);
   if (e.domain === 'camera') return '';
-  if (e.deviceClass === 'timestamp' && Date.parse(e.state)) return `${new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short' }).format(Date.parse(e.state))}, ${fmt.time(Date.parse(e.state))}`;
+  if (e.deviceClass === 'timestamp' && Date.parse(e.state)) return `${fmt.date(Date.parse(e.state), { day: 'numeric', month: 'short' })}, ${fmt.time(Date.parse(e.state))}`;
   // Valeur numérique : arrondie, avec son unité. Sinon l'état, traduit quand il est connu.
   if (e.state !== '' && Number.isFinite(Number(e.state)) && !['scene', 'button', 'input_button'].includes(e.domain)) {
     const value = hassNumber(Number(e.state), e.unit);
@@ -449,7 +466,7 @@ function hassControls(e, name, send) {
   if (e.domain === 'fan') return { control: flip(), extra: e.dims && e.state === 'on' && slider(e.level ?? 0, 'Vitesse', 'level') };
   if (e.domain === 'cover') return { control: group(button('up', 'Ouvrir', 'open'), e.stops && button('stop', 'Arrêter', 'stop'), button('down', 'Fermer', 'close')) };
   if (e.domain === 'climate') {
-    const step = e.step || 0.5, set = (delta) => send('target', Math.min(e.max ?? 100, Math.max(e.min ?? -50, Math.round((e.target + delta) / step) * step)));
+    const step = e.step || 0.5, set = (delta) => send('target', Math.min(e.max ?? 100, Math.max(e.min ?? -50, Number((Math.round((e.target + delta) / step) * step).toFixed(3)))));
     const bump = (ic, label, delta) => h('button', { class: 'icon-btn ha-btn', title: label, 'aria-label': raw(t('{0} : {1}', name, t(label))), onClick: (ev) => { ev.currentTarget.disabled = true; set(delta); } }, icon(ic));
     return { control: e.target != null && group(bump('minus', 'Baisser la consigne', -step), h('b', { class: 'ha-target', title: 'Consigne' }, raw(`${fmt.number(e.target, 1)}°`)), bump('plus', 'Monter la consigne', step)),
       extra: e.modes?.length > 1 && choose(e.modes, e.state, 'Mode', 'mode', hassState) };
@@ -476,6 +493,7 @@ function hassView(section, payload, ctx) {
     const name = names.get(e.id)?.trim() || e.name, off = e.state === 'unavailable' || (e.state === 'unknown' && !passive);
     const { control, extra } = canAct && !off ? hassControls(e, name, (command, value) => ctx.callEntity(section, e.entity, command, value)) : {};
     const on = e.domain === 'binary_sensor' && e.state === 'on', danger = on && DANGEROUS.has(e.deviceClass), warn = on && !danger && ALERTING.has(e.deviceClass);
+    if (e.domain === 'todo' && e.items && !off) return todoView(section, e, name, ctx);
     // Une valeur déjà montrée par son réglage, sur la ligne du dessous, n'est pas répétée.
     const value = (passive && control) || (extra && ['number', 'input_number', 'select', 'input_select'].includes(e.domain)) ? ''
       : extra && e.domain === 'climate' && e.current != null ? `${fmt.number(e.current, 1)}°` : hassValue(e);
@@ -484,10 +502,47 @@ function hassView(section, payload, ctx) {
       e.domain === 'camera' && !off && ctx.cameraURL && cameraView(section, e, name, payload.updatedAt, ctx));
   }));
 }
+/** À l'écran, ou presque. Une image que personne ne regarde n'est pas redemandée : quatre caméras au bas de la page coûteraient cher en données. */
+const near = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.bottom > -300 && r.top < innerHeight + 300; };
+/** Liste de tâches de Home Assistant : ses éléments, à cocher, à ajouter et à retirer si elle le permet. */
+function todoView(section, e, name, ctx) {
+  const send = ctx.callEntity && section.hass.allowControl !== false ? (command, value) => ctx.callEntity(section, e.entity, command, value) : null;
+  const todo = e.items.filter((x) => !x.done), done = e.items.filter((x) => x.done), today = new Date().setHours(0, 0, 0, 0);
+  const due = (x) => {
+    const at = x.due ? Date.parse(x.due.length === 10 ? `${x.due}T23:59:59` : x.due) : NaN;
+    return Number.isFinite(at) && h('small', { class: !x.done && at < (x.due.length === 10 ? today : Date.now()) ? 'bad' : null }, raw(fmt.date(at, { day: 'numeric', month: 'short' })));
+  };
+  const row = (x) => h('div', { class: `note-row${x.done ? ' done' : ''}` },
+    h('label', {}, h('input', { type: 'checkbox', checked: x.done, disabled: !send || !e.edits, 'aria-label': raw(x.text), onChange: (ev) => { ev.currentTarget.disabled = true; send('check', { uid: x.uid, done: ev.currentTarget.checked }); } }), h('span', {}, withLinks(x.text)), due(x)),
+    send && e.removes && h('button', { class: 'icon-btn note-remove', title: 'Retirer', 'aria-label': t('Retirer {0}', x.text), onClick: (ev) => { ev.currentTarget.disabled = true; send('remove', { uid: x.uid }); } }, icon('close')));
+  return h('div', { class: 'ha-todo notes' }, h('div', { class: 'ha-todo-head' }, h('span', { class: 'ha-name' }, raw(name)), h('small', {}, raw(String(todo.length)))), todo.slice(0, 60).map(row),
+    send && e.adds && addForm((text, input) => { input.value = ''; send('add', text); }, 255, t('Ajouter à {0}', name), { 'data-act': `ajouter-${e.entity}` }),
+    done.length > 0 && h('div', { class: 'note-done' }, done.slice(0, 10).map(row), send && e.removes && h('button', { class: 'btn small', onClick: (ev) => { ev.currentTarget.disabled = true; send('clear', null); } }, tn(done.length, 'Retirer l’élément coché', 'Retirer les {0} éléments cochés'))));
+}
+const cameras = new Map();   // « section|entité » -> { img, url } : l'image affichée ; { wanted, make } : la suivante, prise quand on la verra
+/** Image d'une caméra. L'ancienne reste en place jusqu'à ce que la nouvelle soit arrivée : la carte ne se replie pas. */
 function cameraView(section, e, name, at, ctx) {
-  const img = h('img', { class: 'ha-camera', src: ctx.cameraURL(section, e.entity, at), alt: raw(name), loading: 'lazy', onError: (ev) => (ev.target.closest('.picture') ?? ev.target).remove() });
+  const key = `${section.id}|${e.entity}`, url = ctx.cameraURL(section, e.entity, at), view = cameras.get(key) ?? { img: null, url: '', wanted: '', make: null };
+  const make = (lazy) => {
+    const next = h('img', { class: 'ha-camera', src: url, alt: raw(name), loading: lazy ? 'lazy' : null,
+      onLoad: () => { if (view.url === url && view.img !== next) { view.img.replaceWith(next); view.img = next; } },
+      onError: () => { if (view.url === url) { cameras.delete(key); (view.img.closest('.picture') ?? view.img).remove(); } } });
+    return next;
+  };
+  if (view.url !== url && view.wanted !== url) {
+    if (view.img?.complete && view.img.naturalWidth > 0) { Object.assign(view, { wanted: url, make }); requestAnimationFrame(refreshCameras); }
+    else Object.assign(view, { url, wanted: '', img: make(true) });
+    cameras.set(key, view);
+  }
   // En grand, l'image est redemandée toutes les dix secondes.
-  return ctx.openPicture ? h('button', { class: 'picture', 'aria-label': raw(t('Voir en grand : {0}', name)), onClick: () => ctx.openPicture(name, img.src, (now) => ctx.cameraURL(section, e.entity, Math.floor(now / 10e3)), 10) }, img) : img;
+  return ctx.openPicture ? h('button', { class: 'picture', 'aria-label': raw(t('Voir en grand : {0}', name)), onClick: () => ctx.openPicture(name, view.img.src, (now) => ctx.cameraURL(section, e.entity, Math.floor(now / 10e3)), 10) }, view.img) : view.img;
+}
+function refreshCameras() {
+  for (const view of cameras.values()) {
+    if (!view.wanted || !view.img.isConnected || !near(view.img)) continue;
+    Object.assign(view, { url: view.wanted, wanted: '' });
+    view.make(false);
+  }
 }
 
 // --- Bourse et devises ---
@@ -518,11 +573,36 @@ function linksView(section, payload, ctx) {
     const url = completeURL(item.url), name = item.name.trim() || url.replace(/^https?:\/\/(www\.)?|\/.*$/g, ''), at = states.get(item.id), detail = said(at);
     const letter = () => h('span', { class: 'link-letter', style: { '--c': section.colorHex } }, raw([...name][0]?.toUpperCase() ?? '?'));
     const picture = item.icon ? h('span', { class: 'link-letter', style: { '--c': section.colorHex } }, sfIcon(item.icon))
-      : h('img', { class: 'link-icon', src: ctx.iconURL(section, item.id), alt: '', loading: 'lazy', onError: (e) => e.target.replaceWith(letter()) });
+      : h('img', { class: 'link-icon', src: ctx.iconURL(section, item), alt: '', loading: 'lazy', onError: (e) => e.target.replaceWith(letter()) });
     return h('a', { class: `link-tile${at?.state === 'down' ? ' down' : ''}`, href: /^https?:\/\//i.test(url) ? url : null, target: '_blank', rel: 'noopener noreferrer', title: raw([name, at && t(label[at.state]), detail].filter(Boolean).join(' · ')) },
       picture, h('span', { class: 'link-name' }, raw(name)), o.layout === 'list' && detail && h('small', {}, raw(detail)),
       at && h('i', { class: `status-dot ${at.state}`, role: 'img', 'aria-label': raw([t(label[at.state]), detail].filter(Boolean).join(' : ')) }));
   }));
+}
+
+// --- Hydro-Québec ---
+const HYDRO_CAUSES = { equipment: 'Bris d’équipement', weather: 'Conditions météorologiques', accident: 'Accident ou incident', trees: 'Dommages dus à la végétation', animal: 'Dommages dus à un animal' };
+const HYDRO_STATES = { A: 'Travaux assignés', R: 'Équipe en route', L: 'Équipe au travail' };
+function hydroView(section, payload, ctx) {
+  const o = section.hydro, { outages, planned, peaks } = payload.hydro, limit = Math.max(1, section.maxItems), now = Date.now();
+  const midnight = new Date().setHours(0, 0, 0, 0), far = (ms) => Math.round((new Date(ms).setHours(0, 0, 0, 0) - midnight) / 864e5);
+  const day = (ms) => (far(ms) === 0 ? t("Aujourd'hui") : far(ms) === 1 ? t('Demain') : fmt.date(ms, { weekday: 'short', day: 'numeric', month: 'short' }));
+  const moment = (ms) => (far(ms) === 0 ? fmt.time(ms) : `${fmt.date(ms, { weekday: 'short', day: 'numeric', month: 'short' })}, ${fmt.time(ms)}`);
+  const span = (a, b) => (far(a) === far(b) ? `${day(a)}, ${fmt.time(a)} – ${fmt.time(b)}` : `${day(a)}, ${fmt.time(a)} – ${moment(b)}`);
+  const here = (x) => x.inside && o.precise, where = (x) => (here(x) ? t('à votre adresse') : t('à {0} km', fmt.number(x.km))), clients = (n) => n > 0 && t(n > 1 ? '{0} clients' : '{0} client', fmt.number(n, 0));
+  const row = (color, title, details) => h('div', { class: 'agenda-row', style: { '--c': color } }, h('div', { class: 'agenda-open' }, h('span', { class: 'agenda-text' }, h('span', { class: 'a-title' }, raw(title)), h('span', { class: 'a-meta wrap' }, raw(details.filter(Boolean).join(' · ').replace(/(\d+) h (\d\d)/g, '$1\u00a0h\u00a0$2').replace(/(\d) (km|clients?|customers?)\b/g, '$1\u00a0$2'))))));
+  const part = (title, list, make, none) => [h('div', { class: 'agenda-day' }, h('h3', {}, title), list.length ? list.slice(0, limit).map(make) : h('div', { class: 'hydro-none' }, icon('check-on'), h('span', {}, raw(none))),
+    list.length > limit && h('div', { class: 'a-meta more' }, tn(list.length - limit, 'et {0} autre', 'et {0} autres')))];
+  const unplaced = o.latitude === null;
+  return [
+    unplaced && h('div', { class: 'hint' }, h('p', {}, 'Indiquez votre adresse pour voir les pannes autour de chez vous.'), ctx.configure && h('button', { class: 'btn small', onClick: () => ctx.configure(section) }, icon('pin'), 'Indiquer une adresse')),
+    outages && part('Pannes', outages, (x) => row(here(x) ? 'var(--danger)' : x.planned ? 'var(--text3)' : '#F59E0B',
+      x.planned ? (here(x) ? t('Interruption planifiée à votre adresse') : t('Interruption planifiée à {0} km', fmt.number(x.km))) : here(x) ? t('Panne à votre adresse') : t('Panne à {0} km', fmt.number(x.km)),
+      [clients(x.clients), x.cause && t(HYDRO_CAUSES[x.cause]), x.start && t('depuis\u00a0{0}', moment(x.start)), x.end && x.end > now && t('rétablissement prévu : {0}', moment(x.end)), x.state && t(HYDRO_STATES[x.state])]), t('Aucune panne à moins de {0} km', o.radius)),
+    peaks && part('Événements de pointe', peaks, (x) => row(x.start <= now && x.end > now ? 'var(--danger)' : 'var(--accent)', span(x.start, x.end), [x.end <= now ? t('Terminé') : x.start <= now ? t('En cours') : '', t(HYDRO_OFFERS.find(([id]) => id === o.offer)?.[1] ?? '')]), t('Aucun événement annoncé')),
+    planned && part('Interruptions planifiées', planned, (x) => row(here(x) ? 'var(--danger)' : 'var(--text3)', span(x.start, x.end), [clients(x.clients), where(x), x.postponed && t('reportée'), x.later && t('remise possible : {0}', moment(x.later))]), t('Aucune à moins de {0} km', o.radius)),
+    credit(['Hydro-Québec', 'https://infopannes.hydroquebec.com/']),
+  ];
 }
 
 // --- Images et caméras ---
@@ -546,7 +626,9 @@ function imageView(section, ctx) {
 }
 /** Remplace chaque image dont le moment est passé. La nouvelle n'apparaît qu'une fois reçue : rien ne clignote. */
 export function refreshImages(sectionOf) {
+  refreshCameras();
   for (const img of document.querySelectorAll('img[data-image]')) {
+    if (!near(img.closest('figure') ?? img)) continue;
     const [id, itemID] = img.dataset.image.split('|'), section = sectionOf(id), item = section?.image?.items.find((x) => x.id === itemID);
     const src = item && imageSource(section, item, Math.floor(Date.now() / (section.image.seconds * 1000)));
     if (!src || img.dataset.asked === src || img.getAttribute('src') === src) continue;
@@ -574,29 +656,112 @@ function notesView(section, ctx) {
   const options = () => (ctx.sectionOf?.(section.id) ?? section).notes, canEdit = Boolean(ctx.edit);
   if (section.notes.mode === 'note') {
     const grow = (area) => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight + 2}px`; };
-    const area = h('textarea', { class: 'note-text', 'data-note': section.id, 'aria-label': raw(t(section.title)), placeholder: t('Écrivez ici…'), readonly: !canEdit, spellcheck: 'true', rows: '4',
-      onInput: (e) => { options().text = e.target.value.slice(0, 20000); grow(e.target); ctx.edit(); } }, document.createTextNode(section.notes.text));
+    const full = h('div', { class: 'hint', role: 'status', hidden: true });
+    const tell = (length) => { full.hidden = length < LIMITS.note - 500; full.textContent = full.hidden ? '' : length >= LIMITS.note ? t('Cette note est pleine ({0} caractères).', fmt.number(LIMITS.note, 0)) : tn(LIMITS.note - length, 'Il reste {0} caractère.', 'Il reste {0} caractères.'); };
+    const area = h('textarea', { class: 'note-text', 'data-note': section.id, 'aria-label': raw(t(section.title)), placeholder: t('Écrivez ici…'), readonly: !canEdit, spellcheck: 'true', rows: '4', maxlength: String(LIMITS.note),
+      onInput: (e) => { options().text = e.target.value.slice(0, LIMITS.note); grow(e.target); tell(e.target.value.length); ctx.edit(); } }, document.createTextNode(section.notes.text));
     requestAnimationFrame(() => { if (area.isConnected) grow(area); });
-    return area;
+    tell(section.notes.text.length);
+    const found = webAddresses(section.notes.text).slice(0, 6);
+    return [area, full, found.length > 0 && h('div', { class: 'note-links' }, found.map((url) => withLinks(url)))];
   }
   const host = h('div', { class: 'notes' });
   const change = (edit, focus = null) => { edit(options()); ctx.edit(); draw(); if (focus) host.querySelector(focus)?.focus(); };
+  let editing = null;   // id de l'élément dont on corrige le texte
+  /** Monte ou descend un élément parmi ceux à faire. */
+  const shift = (item, offset) => change((o) => {
+    const todo = o.items.filter((x) => !x.done), other = todo[todo.findIndex((x) => x.id === item.id) + offset];
+    if (!other) return;
+    const a = o.items.findIndex((x) => x.id === item.id), b = o.items.findIndex((x) => x.id === other.id);
+    [o.items[a], o.items[b]] = [o.items[b], o.items[a]];
+  });
+  /** Ce qui retire s'annule, quelques secondes. */
+  const takeAway = (message, edit) => { if (ctx.withUndo) { ctx.withUndo(message, () => edit(options())); draw(); } else change(edit); };
+  const remove = (item) => takeAway(t('Retiré : {0}', item.text.slice(0, 40)), (o) => { o.items = o.items.filter((y) => y.id !== item.id); });
+  const correct = (item) => { editing = item.id; draw(); const field = host.querySelector('.note-edit'); field?.focus(); field?.select(); };
+  const menu = (anchor, item) => {
+    const todo = options().items.filter((x) => !x.done), at = todo.findIndex((x) => x.id === item.id);
+    openMenu(anchor, [{ label: 'Modifier', icon: icon('edit'), action: () => correct(item) },
+      at >= 0 && { label: 'Monter', icon: icon('up'), disabled: at === 0, action: () => shift(item, -1) }, at >= 0 && { label: 'Descendre', icon: icon('down'), disabled: at === todo.length - 1, action: () => shift(item, 1) },
+      '-', { label: 'Retirer', icon: icon('close'), action: () => remove(item) }]);
+  };
+  /** Champ qui remplace le texte d'un élément pendant qu'on le corrige. Entrée ou un clic ailleurs valide, Échap annule ; vide, rien ne change. */
+  const field = (item) => {
+    const input = h('input', { class: 'note-edit', type: 'text', maxlength: String(LIMITS.noteItem), value: item.text, 'aria-label': t('Modifier {0}', item.text), autocomplete: 'off', enterkeyhint: 'done' });
+    const done = (keep) => {
+      if (editing !== item.id) return;
+      editing = null;
+      const text = input.value.trim().slice(0, LIMITS.noteItem);
+      if (keep && text && text !== item.text) change((o) => { const x = o.items.find((y) => y.id === item.id); if (x) x.text = text; }); else draw();
+    };
+    input.addEventListener('blur', () => done(true));
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); done(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } });
+    return input;
+  };
   const draw = () => {
     const items = options().items, todo = items.filter((x) => !x.done), done = items.filter((x) => x.done);
-    const row = (item) => h('div', { class: `note-row${item.done ? ' done' : ''}` },
-      h('label', {}, h('input', { type: 'checkbox', checked: item.done, disabled: !canEdit, onChange: (e) => change((o) => { const x = o.items.find((y) => y.id === item.id); if (x) x.done = e.target.checked; }) }), h('span', {}, raw(item.text))),
-      canEdit && h('button', { class: 'icon-btn note-remove', title: 'Retirer', 'aria-label': t('Retirer {0}', item.text), onClick: () => change((o) => { o.items = o.items.filter((y) => y.id !== item.id); }) }, icon('close')));
+    const keys = (item) => (e) => {
+      if (e.key === 'F2') { e.preventDefault(); correct(item); }
+      if (e.altKey && !item.done && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); shift(item, e.key === 'ArrowUp' ? -1 : 1); host.querySelector(`[data-item="${item.id}"] input`)?.focus(); }
+    };
+    const row = (item) => h('div', { class: `note-row${item.done ? ' done' : ''}`, 'data-item': item.id, onKeydown: canEdit && editing !== item.id ? keys(item) : null },
+      canEdit && !item.done && todo.length > 1 && h('span', { class: 'note-grip', title: 'Glisser pour déplacer', 'aria-hidden': 'true', onPointerdown: (e) => dragItem(e, host, (order) => change((o) => {
+        const moved = order.map((id) => o.items.find((x) => x.id === id)).filter(Boolean), ids = new Set(order);
+        o.items = o.items.map((x) => (ids.has(x.id) ? moved.shift() ?? x : x));
+      })) }, icon('grip')),
+      editing === item.id ? field(item) : h('label', {}, h('input', { type: 'checkbox', checked: item.done, disabled: !canEdit, 'aria-label': raw(item.text), onChange: (e) => change((o) => { const x = o.items.find((y) => y.id === item.id); if (x) x.done = e.target.checked; }) }), h('span', {}, withLinks(item.text))),
+      canEdit && h('button', { class: 'icon-btn note-more', title: 'Options', 'aria-label': t('Options de {0}', item.text), 'aria-haspopup': 'menu', onClick: (e) => menu(e.currentTarget, item) }, icon('more')),
+      canEdit && h('button', { class: 'icon-btn note-remove', title: 'Retirer', 'aria-label': t('Retirer {0}', item.text), onClick: () => remove(item) }, icon('close')));
     const limit = Math.max(1, section.maxItems);
     host.replaceChildren(...[...todo.slice(0, limit).map(row), todo.length > limit && h('div', { class: 'a-meta more' }, tn(todo.length - limit, 'et {0} autre', 'et {0} autres')), !items.length && !canEdit && h('div', { class: 'hint' }, 'Cette liste est vide.'),
-      canEdit && h('form', { class: 'note-form', novalidate: true, onSubmit: (e) => {
-        e.preventDefault();
-        const text = e.target.querySelector('input').value.trim().slice(0, 300);
-        if (text) change((o) => { o.items.push(noteItem(text)); }, '.note-add');
-      } }, icon('plus'), h('input', { class: 'note-add', type: 'text', placeholder: t('Ajouter…'), 'aria-label': 'Ajouter à la liste', autocomplete: 'off', enterkeyhint: 'done' })),
-      done.length > 0 && h('div', { class: 'note-done' }, done.slice(0, 30).map(row), canEdit && h('button', { class: 'btn small', onClick: () => change((o) => { o.items = o.items.filter((x) => !x.done); }) }, tn(done.length, 'Retirer l’élément coché', 'Retirer les {0} éléments cochés')))].filter(Boolean));
+      canEdit && addForm((text) => {
+        // Liste pleine : les éléments cochés cèdent la place. S'il n'y en a pas, on le dit, sans perdre ce qui est tapé.
+        if (options().items.length >= LIMITS.notes && !options().items.some((x) => x.done)) return document.dispatchEvent(new CustomEvent('lookout:notice', { detail: t('Cette liste est pleine : {0} éléments.', LIMITS.notes) }));
+        change((o) => { o.items = trimNotes([...o.items, noteItem(text)]); }, '.note-add');
+      }, LIMITS.noteItem),
+      done.length > 0 && h('div', { class: 'note-done' }, done.slice(0, 30).map(row), canEdit && h('button', { class: 'btn small', onClick: () => takeAway(tn(done.length, '{0} élément retiré', '{0} éléments retirés'), (o) => { o.items = o.items.filter((x) => !x.done); }) }, tn(done.length, 'Retirer l’élément coché', 'Retirer les {0} éléments cochés')))].filter(Boolean));
   };
   draw();
   return host;
+}
+/** Ligne d'ajout au bas d'une liste. */
+const addForm = (add, max = 255, label = 'Ajouter à la liste', extra = {}) => h('form', { class: 'note-form', novalidate: true, onSubmit: (e) => {
+  e.preventDefault();
+  const text = e.target.querySelector('input').value.trim().slice(0, max);
+  if (text) add(text, e.target.querySelector('input'));
+} }, icon('plus'), h('input', { class: 'note-add', type: 'text', maxlength: String(max), placeholder: t('Ajouter…'), 'aria-label': label, autocomplete: 'off', enterkeyhint: 'done', ...extra }));
+/** Glisse un élément d'une liste par sa poignée, à la souris comme au doigt. `done(ordre)` : les identifiants, dans leur nouvel ordre. */
+function dragItem(e, host, done) {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  e.preventDefault();
+  const row = e.currentTarget.closest('.note-row'), rows = () => [...host.querySelectorAll('.note-row:not(.done)')], order = () => rows().map((x) => x.dataset.item), before = order().join();
+  row.setAttribute('data-held', '');   // la carte n'est pas redessinée pendant le geste
+  row.classList.add('moving');
+  let y = e.clientY, over = false;
+  const place = () => {
+    const target = rows().find((x) => { const r = x.getBoundingClientRect(); return y < r.top + r.height / 2; }), last = rows().at(-1);
+    if (target === row || (target && target.previousElementSibling === row)) return;
+    if (target) host.insertBefore(row, target); else if (last !== row) last.after(row);
+  };
+  // Près du haut ou du bas de l'écran, la page défile toute seule.
+  const loop = () => {
+    if (over) return;
+    const speed = y < 80 ? -9 : y > innerHeight - 90 ? 9 : 0;
+    if (speed) { window.scrollBy(0, speed); place(); }
+    requestAnimationFrame(loop);
+  };
+  const move = (ev) => { if (ev.pointerId !== e.pointerId) return; y = ev.clientY; place(); };
+  const end = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    over = true;
+    for (const [type, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) window.removeEventListener(type, f);
+    row.removeAttribute('data-held');
+    row.classList.remove('moving');
+    if (order().join() === before) return;
+    if (ev.type === 'pointerup') done(order()); else done(before.split(','));
+  };
+  for (const [type, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) window.addEventListener(type, f);
+  loop();
 }
 
 // --- Courriels non lus ---
@@ -631,12 +796,13 @@ function leagueView(section, payload, ctx) {
     const race = (g) => {
       if (!cut || g.rows.length <= cut) return null;
       const last = g.rows[cut - 1], first = g.rows[cut];
+      const points = (n) => tn(n, '{0} pt', '{0} pts');
       const notes = g.rows.filter((r) => mine.has(r.teamID) && r.points != null && last.points != null).map((r) => (r.rank <= cut
-        ? t('{0} : {1} pts d’avance sur la {2}e place', r.name, r.points - first.points, cut + 1) : t('{0} : à {1} pts de la {2}e place', r.name, last.points - r.points, cut)));
+        ? t('{0} : {1} d’avance sur la {2}e place', r.name, points(r.points - first.points), cut + 1) : t('{0} : à {1} de la {2}e place', r.name, points(last.points - r.points), cut)));
       return notes.length ? h('p', { class: 'st-race' }, notes.map((n) => h('span', {}, raw(n)))) : null;
     };
     const english = document.documentElement.lang === 'en';
-    const day = (ms) => new Intl.DateTimeFormat(document.documentElement.lang, { weekday: 'short', day: 'numeric', month: 'short' }).format(ms);
+    const day = (ms) => fmt.date(ms, { weekday: 'short', day: 'numeric', month: 'short' });
     const game = (g, played) => h(g.link ? 'a' : 'div', { class: 'st-game', href: g.link, target: '_blank', rel: 'noopener noreferrer' },
       h('time', {}, day(g.date)), h('span', { class: 'st-opp' }, raw(`${g.home ? (english ? 'vs' : 'c.') : '@'} ${g.opponent}`)),
       played ? h('b', { class: g.won === true ? 'won' : g.won === false ? 'lost' : '' }, raw(`${g.won === true ? (english ? 'W' : 'V') : g.won === false ? (english ? 'L' : 'D') : (english ? 'T' : 'N')} ${g.mine}-${g.theirs}${g.extra ? ` ${g.extra}` : ''}`))
@@ -688,8 +854,9 @@ export function cardBody(section, payload, ctx) {
   if (section.kind === 'image') return imageView(section, ctx);
   if (payload.links) return linksView(section, payload, ctx);
   if (payload.mail) return mailView(section, payload);
+  if (payload.hydro) return hydroView(section, payload, ctx);
   if (payload.releases) return releasesView(section, payload);
-  if (payload.events) return calendarView(section, payload);
+  if (payload.events) return calendarView(section, payload, ctx);
   if (payload.entities) return hassView(section, payload, ctx);
   if (payload.quotes) return stocksView(section, payload);
   if (payload.tables) return leagueView(section, payload, ctx);
