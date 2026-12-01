@@ -1,11 +1,15 @@
 // Lookout — tableau de bord.
-import { h, raw, icon, sfIcon, badge, fmt, t, tn, api, openMenu, openDialog, confirmDialog, hasOverlay, keepFocus, whenSignedOut, viewProfile } from './ui.js';
+import { h, raw, icon, sfIcon, badge, fmt, t, tn, refreshTimes, keepCopy, forgetCopy, whenOffline, api, openMenu, openDialog, confirmDialog, hasOverlay, keepFocus, whenSignedOut, viewProfile } from './ui.js';
 import { showAuth, showPasswordChange, signOut } from './auth.js';
 import { runOnboarding } from './onboarding.js';
 import { setLangProvider, resolveLang, getLang } from './i18n.js';
-import { cardBody, shownArticles, setRankProvider, setTopicProvider, WMO } from './cards.js';
-import { KINDS, FEED_CATALOG, template, youtubeSection, categorySection, newPage, fetchSignature, youtubeVideoID, articleFilter, articleKeys, topicClusters, modelName } from './shared.js';
+import { cardBody, refreshImages, refreshNotes, shownArticles, setRankProvider, setTopicProvider, WMO } from './cards.js';
+import { KINDS, LOCAL_KINDS, TEXT_SIZES, FEED_CATALOG, template, youtubeSection, categorySection, newPage, fetchSignature, youtubeVideoID, articleFilter, articleKeys, topicClusters, searcher, fold } from './shared.js';
 import { openSettings, refreshSettings } from './settings.js';
+import { openRadar } from './radar.js';
+import { followDialog } from './finder.js';
+import { openReader } from './reader.js';
+import { playAudio } from './player.js';
 import { accentColors } from './colors.js';
 import { merge, adopt } from './merge.js';
 
@@ -73,6 +77,7 @@ function applyTheme() {
   const dark = g.appearance === 'dark' || (g.appearance === 'system' && darkQuery.matches);
   root.dataset.theme = dark ? 'dark' : 'light';
   root.dataset.density = g.density;
+  root.style.setProperty('--ts', String(TEXT_SIZES[g.textSize] ?? 1));
   root.dataset.tinted = String(g.tintedBackdrop);
   const accent = accentColors(g.accentHex, dark);
   for (const [name, color] of [['--accent', g.accentHex], ['--accent-fill', accent.fill], ['--on-accent', accent.on], ['--accent-text', accent.text]]) root.style.setProperty(name, color);
@@ -112,7 +117,9 @@ function settleSecrets(config, sent) {
     const was = before.get(s.id), now = after.get(s.id);
     delete s.copyOf;
     for (const [group, key] of SECRETS) settle(s[group], was?.[group], now?.[group], key);
-    for (const c of s.calendar.calendars) { delete c.copyOf; settle(c, was?.calendar.calendars.find((x) => x.id === c.id), now?.calendar.calendars.find((x) => x.id === c.id), 'url'); }
+    for (const [list, key] of [[(x) => x?.calendar.calendars, 'url'], [(x) => x?.mail?.accounts, 'password'], [(x) => x?.image?.items, 'url']]) {
+      for (const item of list(s) ?? []) { delete item.copyOf; settle(item, list(was)?.find((x) => x.id === item.id), list(now)?.find((x) => x.id === item.id), key); }
+    }
   }
   settle(state.config.digest, sent.digest, config.digest, 'anthropicKey');
 }
@@ -156,6 +163,7 @@ function reconcile(answer) {
   dataChanged();
   hideToast();   // « Annuler » remettrait aussi en arrière ce qui vient d'ailleurs
   renderAll();
+  refreshNotes(section);
   refreshSettings();
   for (const s of visible()) if (before.get(s.id) !== fetchSignature(s, general().units) || !state.data.has(s.id)) loadSection(s.id);
   loadOtherPages();
@@ -232,21 +240,28 @@ function commit() {
 const readAtLoad = new Map();     // id de section -> articles déjà lus quand ses données sont arrivées
 const refreshTries = new Map();   // id de section -> nombre de retours pendant une mise à jour en arrière-plan
 const askedAt = new Map();        // id de section -> moment de sa dernière demande
+const quiet = new Set();   // sections en cours de chargement discret
 /** Une demande est en route, et pas depuis trop longtemps : une connexion coupée (appareil endormi) peut la laisser sans réponse. */
 const isLoading = (id) => state.loading.has(id) && Date.now() - (askedAt.get(id) ?? 0) < 45e3;
-async function loadSection(id, force = false) {
+async function loadSection(id, force = false, { silent = false } = {}) {
   const s = section(id);
   if (!s) return;
   const signature = fetchSignature(s, general().units);
   state.signatures.set(id, signature);
-  state.loading.add(id);
+  // Notes, images : rien à demander au serveur.
+  if (LOCAL_KINDS.has(s.kind)) {
+    if (!state.data.has(id)) state.data.set(id, { kind: s.kind, local: true, error: null, sourceErrors: {}, updatedAt: null, nextUpdateAt: Infinity });
+    renderCard(id);
+    return;
+  }
   askedAt.set(id, Date.now());
-  renderCard(id);
-  updateToolbar();
+  // Sans bruit (une carte « en direct » redemandée toutes les trente secondes) : rien ne tourne à l'écran.
+  if (silent) quiet.add(id); else { state.loading.add(id); renderCard(id); updateToolbar(); }
   let payload;
   // « force » : mise à jour immédiate demandée pour cette section seulement (le serveur la limite à une par minute).
   try { payload = await api(`/api/section/${encodeURIComponent(id)}${force ? '?force=1' : ''}`); }
   catch (error) { payload = { ...(state.data.get(id) ?? {}), error: error.message, sourceErrors: {} }; }
+  if (silent) quiet.delete(id);
   if (state.signatures.get(id) !== signature) return;   // une demande plus récente est en cours
   noteRead(payload.articles);
   state.data.set(id, payload);
@@ -275,7 +290,6 @@ async function loadSection(id, force = false) {
 // --- Compteurs des autres pages ---
 // Pour afficher le nombre de nouveaux articles sur chaque onglet, les sections d'articles des pages non affichées
 // sont demandées en arrière-plan, sans indicateur d'activité. Le serveur les sert depuis son cache.
-const quiet = new Set();   // sections en cours de chargement discret
 const hasArticles = (s) => s.kind === 'feed' || s.kind === 'api';
 async function loadQuietly(s) {
   if (quiet.has(s.id) || state.loading.has(s.id)) return;
@@ -327,8 +341,8 @@ function restartTimer() {
   // Vérifie toutes les 30 secondes : le serveur ne réinterroge une source que lorsque son intervalle est écoulé.
   refreshTimer = setInterval(() => {
     if (document.hidden) return;
-    const due = visible().filter((s) => (state.data.get(s.id)?.nextUpdateAt ?? 0) <= Date.now() && !isLoading(s.id));
-    for (const s of due) loadSection(s.id);
+    const due = visible().filter((s) => (state.data.get(s.id)?.nextUpdateAt ?? 0) <= Date.now() && !isLoading(s.id) && !quiet.has(s.id));
+    for (const s of due) loadSection(s.id, false, { silent: s.kind === 'hass' && s.hass.live !== false && Boolean(state.data.get(s.id)?.entities) });
     updateToolbar();
     loadOtherPages();
     if (Date.now() - syncedAt > 55e3) sync();
@@ -367,8 +381,9 @@ function savedDialog() {
       if (state.saved.length) draw(); else close();
     };
     const draw = () => body.replaceChildren(...state.saved.map((a) => h('div', { class: 'saved-item' },
-      h('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer' }, h('span', { class: 'a-title' }, raw(a.title || a.link)),
+      h('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer', onClick: (e) => { if (openHere(a, null, e)) e.preventDefault(); } }, h('span', { class: 'a-title' }, raw(a.title || a.link)),
         h('span', { class: 'a-meta' }, raw([a.source, a.date && fmt.ago(a.date)].filter(Boolean).join(' · ')))),
+      readable(a) && h('button', { class: 'icon-btn', title: 'Lire ici', 'aria-label': t('{0} : {1}', t('Lire ici'), a.title), onClick: () => readArticle(a) }, icon('reader')),
       h('button', { class: 'icon-btn', title: 'Retirer de la liste', 'aria-label': t('Retirer {0}', a.title), onClick: () => change({ remove: [a.id] }) }, icon('close')))));
     draw();
     return [h('h3', {}, 'À lire plus tard'), body,
@@ -394,69 +409,123 @@ function playVideo(article) {
       h('button', { class: 'btn primary', onClick: close }, 'Fermer'))], { cls: 'dialog video' });
 }
 
-// --- Lecteur d'article ---
-// Le serveur extrait le texte principal de la page et le renvoie en blocs ; rien de la page d'origine n'est exécuté ici.
-function readArticle(article, section = null) {
-  const body = h('div', { class: 'reader-body' }, h('div', { class: 'skeleton', role: 'status', 'aria-label': 'Chargement' }, Array.from({ length: 12 }, () => h('i'))));
-  const meta = h('div', { class: 'a-meta' }, raw([article.source, article.date && fmt.ago(article.date)].filter(Boolean).join(' · ')));
-  const title = h('h2', {}, raw(article.title));
-  const summaryBox = h('aside', { class: 'reader-summary', hidden: true, 'aria-live': 'polite' });
-  const images = section ? section.feed.showImages !== false : true;
-  const picture = (src, alt = '') => h('img', { src, alt: raw(alt), loading: 'lazy', referrerpolicy: 'no-referrer', onError: (e) => e.target.remove() });
-  let closed = false;
+// --- Image en grand ---
+/** Montre une image en grand, et la remplace quand `source(maintenant)` change d'adresse : la nouvelle n'apparaît qu'une fois reçue. */
+function openPicture(title, first, source, seconds) {
+  const img = h('img', { src: first, alt: raw(title), referrerpolicy: 'no-referrer' });
+  let asked = first;
+  const timer = setInterval(() => {
+    const src = document.hidden ? null : source(Date.now());
+    if (!src || src === asked) return;
+    asked = src;
+    const next = new Image();
+    next.referrerPolicy = 'no-referrer';
+    next.onload = () => { if (asked === src) img.src = src; };
+    next.src = src;
+  }, Math.max(2, seconds / 2) * 1000);
+  openDialog((close) => [h('div', { class: 'picture-frame' }, img), h('div', { class: 'actions' }, h('h3', { class: 'grow' }, raw(title)), h('button', { class: 'btn primary', autofocus: true, onClick: close }, 'Fermer'))],
+    { cls: 'dialog picture-dialog', label: title, onClose: () => clearInterval(timer) });
+}
+
+// --- Ouvrir un article ---
+/** Article qui a un texte à lire dans Lookout (pas une vidéo, ni un épisode audio sans page). */
+const readable = (article) => Boolean(article.link) && !youtubeVideoID(article.link) && article.link !== article.audio;
+/** Un article est ouvert, d'une façon ou d'une autre : il est lu, et entre dans l'historique. */
+function opened(article, section = null) {
+  if (app.viewing) return;
+  setRead([article.id], true);
+  if (general().keepHistory === false || !article.link) return;
+  api('/api/history', { method: 'POST', keepalive: true, body: { add: { id: article.id, title: article.title, link: article.link, source: article.source || (section && t(section.title)) || '', date: article.date } } }).catch(() => { /* l'historique n'est pas essentiel */ });
+}
+/** Écoute un épisode dans la barre du bas. */
+function playEpisode(article, section = null) {
+  opened(article, section);
+  playAudio(article);
+}
+/**
+ * Ouvre un article comme le ferait sa carte : une vidéo ou un épisode sur place, le lecteur intégré s'il est choisi par
+ * défaut. Sinon, et avec Cmd/Ctrl/Maj, renvoie faux : le lien ouvre un nouvel onglet.
+ */
+function openHere(article, section, event, list = null) {
+  if (event?.metaKey || event?.ctrlKey || event?.shiftKey) return false;
+  const inline = section?.feed.playInline !== false;
+  if (inline && youtubeVideoID(article.link)) { playVideo(article); return true; }
+  if (inline && article.audio) { playEpisode(article, section); return true; }
+  if (!general().readerDefault || !readable(article)) return false;
+  readArticle(article, section, list);
+  return true;
+}
+/** Lit un article ici. `list` : les articles entre lesquels on se déplace ; par défaut, ceux de sa carte. */
+function readArticle(article, section = null, list = null) {
+  const own = section && state.data.get(section.id)?.articles;
+  openReader(article, { list: (list ?? (own ? shownArticles(section, own, general(), skipFor(section)) : [article])).filter(readable), images: section ? section.feed.showImages !== false : true, singleKeys: general().singleKeys !== false,
+    on: { opened: (a) => opened(a, section), isSaved: (a) => Boolean(savedAs(a)), toggleSaved: app.viewing ? null : (a) => toggleSaved(a, section),
+      summarize: !app.viewing && Boolean(app.sharedKeys?.anthropicKey || state.config.digest?.anthropicKey) } });
+}
+
+// --- Historique de lecture ---
+/** Les articles ouverts, les plus récents d'abord, avec une recherche. */
+async function historyDialog() {
+  if (hasOverlay()) return;
+  let list;
+  try { list = await api('/api/history'); } catch (error) { return showNotice(error.message); }
   openDialog((close) => {
-    const saved = () => Boolean(savedAs(article));
-    const keep = !app.viewing && h('button', { class: 'btn', 'aria-pressed': String(saved()), onClick: (e) => {
-      toggleSaved(article, section);
-      e.currentTarget.setAttribute('aria-pressed', String(!saved()));
-    } }, sfIcon('bookmark.fill'), 'À lire plus tard');
-    // Résumé par Claude : offert quand le profil a une clé (la sienne, dans Réglages → Résumé par courriel, ou la clé partagée).
-    const canSummarize = !app.viewing && (app.sharedKeys?.anthropicKey || state.config.digest?.anthropicKey);
-    const summarize = canSummarize && h('button', { class: 'btn', onClick: async (e) => {
-      const button = e.currentTarget;
-      button.disabled = true;
-      summaryBox.hidden = false;
-      summaryBox.replaceChildren(h('div', { class: 'skeleton', role: 'status', 'aria-label': 'Chargement' }, Array.from({ length: 4 }, () => h('i'))));
-      try {
-        const done = await api('/api/reader/summary', { method: 'POST', body: { url: article.link }, asViewed: false });
-        if (closed) return;
-        summaryBox.replaceChildren(h('h3', {}, 'En bref'), h('ul', {}, done.points.map((p) => h('li', {}, document.createTextNode(p)))),
-          h('small', {}, t('Résumé par {0}. À vérifier dans le texte.', modelName(done.model))));
-      } catch (error) {
-        if (closed) return;
-        summaryBox.replaceChildren(h('span', { class: 'note' }, icon('warning'), document.createTextNode(error.message)));
-        button.disabled = false;
+    const body = h('div', { class: 'saved-list' }), input = h('input', { class: 'field search-input', type: 'search', placeholder: t('Rechercher dans l’historique'), 'aria-label': 'Rechercher dans l’historique', autocomplete: 'off', spellcheck: 'false', onInput: () => draw() });
+    const day = (ms) => { const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 864e5); return days === 0 ? t("Aujourd'hui") : days === 1 ? t('Hier') : fmt.longDate(ms); };
+    const change = async (payload) => { try { list = await api('/api/history', { method: 'POST', body: payload }); draw(); } catch (error) { showNotice(error.message); } };
+    const draw = () => {
+      const has = searcher(input.value), found = list.filter((a) => !has || has(`${a.title} ${a.source}`)).slice(0, 200), out = [];
+      let current = null;
+      for (const a of found) {
+        if (day(a.at) !== current) out.push(h('h4', { class: 'day-label' }, raw(current = day(a.at))));
+        out.push(h('div', { class: 'saved-item' }, h('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer', onClick: (e) => { if (openHere(a, null, e)) e.preventDefault(); } }, h('span', { class: 'a-title' }, raw(a.title || a.link)),
+          h('span', { class: 'a-meta' }, raw([a.source, fmt.time(a.at)].filter(Boolean).join(' · ')))),
+        readable(a) && h('button', { class: 'icon-btn', title: 'Lire ici', 'aria-label': t('{0} : {1}', t('Lire ici'), a.title), onClick: () => readArticle(a) }, icon('reader')),
+        h('button', { class: 'icon-btn', title: 'Retirer de l’historique', 'aria-label': t('Retirer {0}', a.title), onClick: () => change({ remove: [a.id] }) }, icon('close'))));
       }
-    } }, sfIcon('bolt.fill'), 'Résumer');
-    return [
-      // Le texte a le focus : les flèches, la barre d'espace et Page suivante le font défiler.
-      h('div', { class: 'reader-scroll', tabindex: '0', 'data-focus': '' }, h('article', { class: 'reader-text' }, meta, title, summaryBox, body)),
-      h('div', { class: 'actions' }, keep, summarize, h('span', { class: 'grow' }),
-        h('a', { class: 'btn', href: article.link, target: '_blank', rel: 'noopener noreferrer' }, icon('open'), 'Ouvrir sur le site'),
-        h('button', { class: 'btn primary', onClick: close }, 'Fermer'))].filter(Boolean);
-  }, { cls: 'dialog reader', onClose: () => { closed = true; } });
-  api('/api/reader', { method: 'POST', body: { url: article.link }, asViewed: false }).then((page) => {
-    if (closed) return;
-    meta.textContent = [page.site || article.source, page.byline, article.date && fmt.ago(article.date), t('{0} min de lecture', page.minutes)].filter(Boolean).join(' · ');
-    const lead = images && page.image && page.blocks[0]?.type !== 'img' && picture(page.image);
-    const blocks = page.blocks.filter((b) => b.type !== 'img' || (images && b.src !== page.image));
-    const out = [];
-    for (let i = 0; i < blocks.length; i++) {
-      const b = blocks[i];
-      if (b.type === 'li') {   // les éléments de liste qui se suivent forment une seule liste
-        const items = [];
-        while (blocks[i]?.type === 'li') items.push(h('li', {}, document.createTextNode(blocks[i++].text)));
-        i--;
-        out.push(h('ul', {}, items));
-      } else if (b.type === 'img') out.push(h('figure', {}, picture(b.src, b.alt)));
-      else out.push(h(b.type === 'h' ? 'h3' : b.type === 'quote' ? 'blockquote' : b.type === 'pre' ? 'pre' : 'p', {}, document.createTextNode(b.text)));
-    }
-    body.replaceChildren(...[lead && h('figure', {}, lead), ...out].filter(Boolean));
-  }).catch((error) => {
-    if (closed) return;
-    body.replaceChildren(h('div', { class: 'error-state' }, icon('warning'), h('span', {}, document.createTextNode(error.message)),
-      h('a', { class: 'btn primary', href: article.link, target: '_blank', rel: 'noopener noreferrer' }, icon('open'), 'Ouvrir sur le site')));
+      body.replaceChildren(...(out.length ? out : [h('p', {}, list.length ? 'Rien ne contient ces mots.' : general().keepHistory === false ? 'L’historique est désactivé (Réglages → Lecture et filtres).' : 'Les articles que vous ouvrez apparaîtront ici.')]));
+    };
+    draw();
+    return [h('h3', {}, 'Historique de lecture'), input, body, h('div', { class: 'actions' },
+      list.length > 0 && h('button', { class: 'btn', onClick: async () => { if (await confirmDialog('Effacer l’historique ?', 'La liste des articles ouverts sera vidée. Les articles restent marqués comme lus.', 'Effacer')) change({ clear: true }); } }, 'Tout effacer'),
+      h('button', { class: 'btn primary', onClick: close }, 'Fermer'))];
+  }, { cls: 'dialog wide' });
+}
+
+// --- Masquer une source ou un mot, depuis un article ---
+function muteSource(article, section) {
+  const source = section.feed.sources.find((x) => x.enabled && x.name === article.source);
+  if (source) withUndo(t('Source masquée : {0}', source.name), () => { section.feed.sources.find((x) => x.id === source.id).enabled = false; });
+}
+function muteWord() {
+  openDialog((close) => {
+    const input = h('input', { class: 'field', placeholder: t('ex. horoscope'), 'aria-label': 'Mot à masquer', maxlength: '60', autofocus: true });
+    return h('form', { style: { display: 'contents' }, novalidate: true, onSubmit: (e) => {
+      e.preventDefault();
+      const word = input.value.replaceAll(',', ' ').trim();
+      if (!word) return input.focus();
+      close();
+      withUndo(t('Articles masqués : « {0} »', word), () => { general().muteKeywords = [general().muteKeywords, word].filter((x) => x.trim()).join(', '); });
+    } }, h('h3', {}, 'Masquer les articles qui contiennent…'), h('p', {}, 'Dans toutes vos sections. La liste des mots masqués est dans Réglages → Lecture et filtres.'), input,
+    h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onClick: close }, 'Annuler'), h('button', { class: 'btn primary', type: 'submit' }, 'Masquer')));
   });
+}
+
+// --- Au clavier : d'un article à l'autre ---
+/** Va à l'article suivant (ou précédent) de la page. Sans article courant : au premier visible à l'écran. */
+function stepArticle(delta) {
+  const links = [...document.querySelectorAll('#grid .article-row .row-link')], at = links.indexOf(document.activeElement);
+  const top = $('topbar').offsetHeight, next = at >= 0 ? links[at + delta] : links.find((a) => a.getBoundingClientRect().top >= top) ?? links[0];
+  if (!next) return;
+  tabbing = true;   // on se déplace au clavier : les flèches ne changent plus de page sous nous
+  next.focus({ preventScroll: true });
+  next.closest('.article-row').scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+/** L'article qui a le focus, et sa section. */
+function focusedArticle() {
+  const row = document.activeElement?.closest?.('.article-row'), s = row && section(row.closest('.card')?.dataset.id);
+  const article = s && state.data.get(s.id)?.articles?.find((a) => a.id === row.dataset.article);
+  return article ? { article, section: s } : null;
 }
 
 // --- Abonnements YouTube tenus à jour d'après le compte Google relié ---
@@ -487,41 +556,42 @@ function searchDialog() {
   const calendars = state.config.sections.filter((s) => s.enabled && s.kind === 'calendar');
   const feeds = state.config.sections.filter((s) => s.enabled && (s.kind === 'feed' || s.kind === 'api'));
   for (const s of [...feeds, ...calendars]) if (!state.data.has(s.id) && !state.loading.has(s.id)) loadSection(s.id);
-  let timer = null;
+  let timer = null, past = [];   // `past` : l'historique de lecture, cherché lui aussi
+  const ready = app.viewing || general().keepHistory === false ? Promise.resolve([]) : api('/api/history').catch(() => []);
   openDialog((close) => {
     const input = h('input', { class: 'field search-input', type: 'search', placeholder: t('Rechercher dans les articles'), 'aria-label': 'Rechercher dans les articles', autofocus: true,
       autocomplete: 'off', spellcheck: 'false', onInput: () => draw() });
-    const results = h('div', { class: 'saved-list search-results' }), status = h('p', { class: 'a-meta' });
+    const results = h('div', { class: 'saved-list search-results' }), status = h('p', { class: 'a-meta' }), hays = new WeakMap();   // texte de chaque article, préparé une seule fois
     const draw = () => {
-      const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const has = searcher(input.value);
       const found = new Map();
-      if (words.length) {
-        const match = (a) => { const text = `${a.title} ${a.summary ?? ''} ${a.source ?? ''}`.toLowerCase(); return words.every((w) => text.includes(w)); };
+      if (has) {
+        const match = (a) => { let hay = hays.get(a); if (hay === undefined) hays.set(a, hay = fold(`${a.title} ${a.summary ?? ''} ${a.source ?? ''}`)); return has.folded(hay); };
         for (const s of feeds) {
           const keep = articleFilter({ ...s.feed, maxAgeHours: 0 }, general());   // les mots masqués le restent ; l'âge ne compte pas
           for (const a of state.data.get(s.id)?.articles ?? []) if (keep(a) && match(a) && !found.has(a.link ?? a.id)) found.set(a.link ?? a.id, { ...a, where: t(s.title), section: s });
         }
         for (const a of state.saved) if (match(a) && !found.has(a.link)) found.set(a.link, { ...a, where: t('À lire plus tard') });
+        for (const a of past) if (match(a) && !found.has(a.link)) found.set(a.link, { ...a, where: t('Historique') });
         // Événements des agendas : cherchés dans le titre et le lieu.
         for (const s of calendars) {
           for (const e of state.data.get(s.id)?.events ?? []) {
-            const text = `${e.title} ${e.location ?? ''} ${e.calendar ?? ''}`.toLowerCase();
-            if (words.every((w) => text.includes(w))) found.set(`e:${s.id}:${e.start}:${e.title}`, { title: e.title || t('(sans titre)'), link: e.link || null, date: e.start, event: e, where: t(s.title) });
+            if (has(`${e.title} ${e.location ?? ''} ${e.calendar ?? ''}`)) found.set(`e:${s.id}:${e.start}:${e.title}`, { title: e.title || t('(sans titre)'), link: e.link || null, date: e.start, event: e, where: t(s.title) });
           }
         }
       }
       const list = [...found.values()].sort((a, b) => (b.date ?? 0) - (a.date ?? 0)).slice(0, 60);
       results.replaceChildren(...list.map((a) => h(a.link ? 'a' : 'div', { class: 'saved-item search-item', href: a.link, target: '_blank', rel: 'noopener noreferrer',
         onClick: (e) => {
-          if (a.section) setRead([a.id], true);
-          if (!a.link) return;
-          if (a.section?.feed.playInline !== false && youtubeVideoID(a.link) && !e.metaKey && !e.ctrlKey) { e.preventDefault(); close(); playVideo(a); }
+          if (a.event || !a.link) return;
+          if (a.section) opened(a, a.section);
+          if (openHere(a, a.section, e)) e.preventDefault();
         } },
       h('span', { class: 'a-title' }, raw(a.title)), h('span', { class: 'a-meta' }, raw((a.event
         ? [a.where, a.event.allDay ? new Intl.DateTimeFormat(document.documentElement.lang, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(a.date) : fmt.dayTime(a.date), a.event.location]
         : [a.where, a.source !== a.where && a.source, a.date && fmt.ago(a.date)]).filter(Boolean).join(' · '))))));
       const pendingCount = [...feeds, ...calendars].filter((s) => state.loading.has(s.id)).length;
-      status.textContent = !words.length ? t('Tapez un ou plusieurs mots. La recherche couvre les articles de toutes vos pages, vos agendas et « À lire plus tard ».')
+      status.textContent = !has ? t('Tapez un ou plusieurs mots. La recherche couvre les articles de toutes vos pages, vos agendas et « À lire plus tard ».')
         : pendingCount ? tn(list.length, '{0} résultat — chargement des autres sections…', '{0} résultats — chargement des autres sections…')
         : list.length ? tn(list.length, '{0} résultat', '{0} résultats') : t('Rien ne contient ces mots.');
       // Tant que des sections arrivent, les résultats se complètent d'eux-mêmes.
@@ -529,6 +599,7 @@ function searchDialog() {
       if (pendingCount) timer = setTimeout(draw, 600);
     };
     draw();
+    ready.then((list) => { past = list; if (input.isConnected && input.value) draw(); });
     return [input, status, results, h('div', { class: 'actions' }, h('button', { class: 'btn primary', onClick: close }, 'Fermer'))];
   }, { cls: 'dialog wide', label: 'Rechercher dans les articles', onClose: () => clearTimeout(timer) });
 }
@@ -717,7 +788,8 @@ function topics(page = currentPage()) {
   // Le calcul n'est repris que si un article est arrivé, parti, ou si un filtre a changé.
   const stamp = `${loaded.map(([s, articles]) => `${s.id}:${articles.map((a) => a.id)}:${s.feed.includeKeywords}|${s.feed.excludeKeywords}|${s.feed.maxAgeHours}`).join('~')}${g.muteKeywords}`;
   if (known?.stamp === stamp) { known.version = dataVersion; return known; }
-  const all = loaded.flatMap(([s, articles]) => articles.filter(articleFilter(s.feed, g)).map((a) => ({ ...a, section: s })));
+  // Les épisodes d'une émission ont des titres qui se ressemblent sans parler de la même chose.
+  const all = loaded.flatMap(([s, articles]) => articles.filter(articleFilter(s.feed, g)).filter((a) => !a.audio).map((a) => ({ ...a, section: s })));
   const map = topicClusters(all), members = new Map();
   for (const a of all) { const topic = map.get(a.id); if (topic != null) { if (!members.has(topic)) members.set(topic, []); members.get(topic).push(a); } }
   const memo = { version: dataVersion, stamp, topics: map, members };
@@ -773,8 +845,8 @@ function alsoIn(article, section) {
 }
 
 // --- Home Assistant : actionner une entité depuis sa carte ---
-async function callEntity(s, entity) {
-  try { state.data.set(s.id, await api('/api/hass/call', { method: 'POST', body: { section: s.id, entity } })); dataChanged(); }
+async function callEntity(s, entity, command = null, value = null) {
+  try { state.data.set(s.id, await api('/api/hass/call', { method: 'POST', body: { section: s.id, entity, command, value } })); dataChanged(); }
   catch (error) { showNotice(error.message); }
   renderCard(s.id);
 }
@@ -786,8 +858,11 @@ setRankProvider((s) => {
   return (a) => (isReadIn(read, a) ? 2 : arrivedSince(a) ? 0 : 1);
 });
 
-const ctx = { get general() { return general(); }, skipFor, alsoIn, related, get configure() { return app.viewing || app.display ? null : (s) => openSettings(app, { sectionID: s.id }); }, get callEntity() { return app.viewing ? null : callEntity; }, isRead: (article) => isReadIn(state.readIDs, article), setRead,
-  get canSave() { return !app.viewing && !app.display; }, get playVideo() { return app.display ? null : playVideo; }, get readArticle() { return app.display ? null : readArticle; }, isSaved: (article) => Boolean(savedAs(article)), toggleSaved,
+const ctx = { get general() { return general(); }, skipFor, alsoIn, related, get viewing() { return Boolean(app.viewing); }, get openRadar() { return app.display ? null : openRadar; }, get openPicture() { return app.display ? null : openPicture; },
+  sectionOf: section, get edit() { return app.viewing || app.display ? null : commit; }, iconURL: (s, id) => `/api/links/icon?${new URLSearchParams({ section: s.id, id })}`,
+  cameraURL: (s, entity, at) => (app.viewing ? null : `/api/hass/camera?${new URLSearchParams({ section: s.id, entity, at: String(at ?? 0) })}`), get configure() { return app.viewing || app.display ? null : (s) => openSettings(app, { sectionID: s.id }); }, get callEntity() { return app.viewing ? null : callEntity; }, isRead: (article) => isReadIn(state.readIDs, article), setRead,
+  get canSave() { return !app.viewing && !app.display; }, get playVideo() { return app.display ? null : playVideo; }, get readArticle() { return app.display ? null : readArticle; },
+  opened, get playEpisode() { return app.display ? null : playEpisode; }, get muteSource() { return app.viewing || app.display ? null : muteSource; }, muteWord, isSaved: (article) => Boolean(savedAs(article)), toggleSaved,
   isNew: (article) => arrivedSince(article) && !isReadIn(state.readIDs, article) };
 
 // --- Barre supérieure et en-tête ---
@@ -801,13 +876,22 @@ function freshness() {
   return Number.isFinite(next) && next > Date.now() ? t('Mis à jour à {0} · prochaine à {1}', fmt.time(updated), fmt.time(next)) : t('Mis à jour à {0}', fmt.time(updated));
 }
 
+// Le serveur ne répond pas : la page montre la copie gardée sur l'appareil, et le dit.
+let offlineSince = null;   // heure de la plus ancienne donnée montrée, ou nul
+whenOffline((kept) => {
+  const next = kept === null ? null : kept && offlineSince ? Math.min(kept, offlineSince) : kept || offlineSince || Date.now();
+  if (next === offlineSince) return;
+  offlineSince = next;
+  if (state.config) updateToolbar();
+});
 function updateToolbar() {
   const busy = state.loading.size > 0;
   $('btn-refresh').classList.toggle('spinning', busy);
   // Un lecteur d'écran annonce ce qui ne va pas, pas chaque mise à jour.
-  $('subtitle').setAttribute('aria-live', unsaved ? 'polite' : 'off');
-  $('subtitle').classList.toggle('problem', unsaved);
-  $('subtitle').textContent = unsaved ? t('Changements non enregistrés : nouvel essai…') : busy ? t('Actualisation…') : freshness();
+  const trouble = unsaved || offlineSince !== null;
+  $('subtitle').setAttribute('aria-live', trouble ? 'polite' : 'off');
+  $('subtitle').classList.toggle('problem', trouble);
+  $('subtitle').textContent = unsaved ? t('Changements non enregistrés : nouvel essai…') : offlineSince !== null ? t('Hors connexion · données de {0}', new Date(offlineSince).toDateString() === new Date().toDateString() ? fmt.time(offlineSince) : fmt.dayTime(offlineSince)) : busy ? t('Actualisation…') : freshness();
   $('btn-edit').setAttribute('aria-pressed', String(state.editing));
   updateReadAll();
 }
@@ -835,7 +919,28 @@ function renderHero() {
     h('span', {}, raw(`${route.name} · ${fmt.duration(route.duration)}`))));
   if (chips.length) hero.append(h('div', { class: 'glance' }, chips));
 }
-setInterval(() => state.config && renderHero(), 60e3);
+
+// --- Le temps qui passe ---
+// Une page reste ouverte des heures (écran mural, onglet épinglé) : les heures relatives avancent, et ce qui dépend du
+// jour, de l'heure ou d'un rendez-vous qui finit est redessiné au bon moment, sans attendre la prochaine mise à jour.
+let tickedAt = Date.now();
+function tick() {
+  if (!state.config || document.hidden) return;
+  const now = new Date(), before = new Date(tickedAt);
+  tickedAt = now.getTime();
+  if (now.toDateString() !== before.toDateString()) return renderAll();
+  refreshTimes();
+  renderHero();
+  const passed = (ms) => ms > before.getTime() && ms <= now.getTime();
+  for (const s of visible()) {
+    const payload = state.data.get(s.id);
+    if (s.kind === 'weather' ? payload?.weather && now.getHours() !== before.getHours()
+      : s.kind === 'calendar' && payload?.events?.some((e) => passed(e.start) || passed(e.end))) renderCard(s.id);
+  }
+}
+setInterval(tick, 30e3);
+setInterval(() => { if (state.config && !document.hidden) refreshImages(section); }, 5e3);
+document.addEventListener('visibilitychange', tick);
 
 // --- Ajouter une section ---
 // En mode « Organiser », une palette propose les types de section et les catégories de fils. Un clic ajoute la
@@ -898,6 +1003,7 @@ function renderPages() {
     return p.id === current ? [tab, h('button', { class: 'page-more', title: 'Options de la page', 'aria-label': t('Options de la page {0}', pageName(p)), 'aria-haspopup': 'menu',
       onClick: (e) => pageMenu(e.currentTarget, p) }, icon('more'))] : [tab];
   }), editing && h('button', { class: 'page-tab add', title: 'Ajouter une page', 'aria-label': 'Ajouter une page', 'aria-haspopup': 'menu', onClick: (e) => addPageMenu(e.currentTarget) }, icon('plus'), h('span', {}, 'Page'))].filter(Boolean));
+  paintCounts();
   updatePageCounts();
 }
 
@@ -1081,7 +1187,7 @@ function renderBanner() {
       h('button', { class: 'btn', title: 'Replace toutes les cartes de cette page dans les colonnes les moins remplies',
         onClick: () => withUndo('Disposition réorganisée', () => { for (const s of visible()) s.column = -1; }) }, icon('grid'), 'Réorganiser automatiquement'),
       h('button', { class: 'btn primary', onClick: () => setEditing(false) }, 'Terminé')),
-    h('div', { class: 'palette' }, kinds.map(tile),
+    h('div', { class: 'palette' }, h('button', { class: 'pal', title: 'L’adresse d’un site suffit : Lookout trouve son fil', onClick: () => followDialog((s) => addSection({ make: () => s })) }, icon('search'), h('span', {}, 'Site ou sujet…')), kinds.map(tile),
       h('button', { class: 'pal toggle', 'aria-expanded': String(showCategories), onClick: () => { showCategories = !showCategories; renderBanner(); } },
         h('span', {}, 'Fils par catégorie'), icon(showCategories ? 'up' : 'down'))),
     showCategories && h('div', { class: 'palette categories' }, categories.map(tile)),
@@ -1148,6 +1254,7 @@ async function checkVersion(now = false) {
   versionChecked = Date.now();
   let about;
   try { about = await api('/api/about'); } catch { return; }
+  if (offlineSince !== null) return;   // une copie : elle ne dit rien de la version installée
   if (!about.build || about.build === app.build) return;
   // Recharge en changeant l'adresse de la page, pour contourner un éventuel cache de la page elle-même.
   const reload = () => {
@@ -1219,9 +1326,9 @@ function markPageRead() {
 function cardMenu(anchor, s) {
   const payload = state.data.get(s.id);
   // Profil d'un autre : on peut seulement redemander les données.
-  if (app.viewing) return openMenu(anchor, [{ label: 'Mettre à jour maintenant', icon: icon('refresh'), action: () => loadSection(s.id, true) }]);
+  if (app.viewing) return LOCAL_KINDS.has(s.kind) ? null : openMenu(anchor, [{ label: 'Mettre à jour maintenant', icon: icon('refresh'), action: () => loadSection(s.id, true) }]);
   openMenu(anchor, [
-    { label: 'Mettre à jour maintenant', icon: icon('refresh'), action: () => loadSection(s.id, true) },
+    !LOCAL_KINDS.has(s.kind) && { label: 'Mettre à jour maintenant', icon: icon('refresh'), action: () => loadSection(s.id, true) },
     payload?.articles && { label: 'Tout marquer comme lu', icon: icon('check-on'), action: () => markAllRead(s) },
     '-',
     { heading: 'Largeur' },
@@ -1254,16 +1361,17 @@ async function sendSection(anchor, s) {
   };
   openMenu(anchor, [
     { heading: t('Envoyer « {0} » à', t(s.title)) },
-    ...others.map((u) => ({ label: u.name, action: () => send([u], t('Section envoyée à {0}. Elle apparaîtra à son prochain chargement de la page.', u.name)) })),
+    ...others.map((u) => ({ label: u.name, action: () => send([u], t('Section envoyée à {0}. Elle apparaîtra dans sa page d’ici une minute.', u.name)) })),
     ...(others.length > 1 ? ['-', { label: 'Tous les profils', icon: icon('users'), action: () => send(others, t('Section envoyée à {0} profils.', others.length)) }] : []),
   ]);
 }
 /** Message bref, sans action à annuler. */
 function showNotice(message) { showToast(message, 'OK', () => {}); }
+document.addEventListener('lookout:notice', (e) => showNotice(e.detail));
 
 function sourceErrorText(s, payload) {
   const names = new Map([...s.feed.sources, ...s.sports.leagues, ...s.standings.leagues, ...s.calendar.calendars, ...s.hass.entities.map((e) => ({ id: e.id, name: e.name || e.entity })),
-    ...s.stocks.symbols.map((x) => ({ id: x.id, name: x.name || x.symbol }))].map((x) => [x.id, x.name]));
+    ...s.stocks.symbols.map((x) => ({ id: x.id, name: x.name || x.symbol })), ...(s.mail?.accounts ?? []).map((x) => ({ id: x.id, name: x.name || x.user }))].map((x) => [x.id, x.name]));
   return Object.entries(payload.sourceErrors ?? {}).map(([id, message]) => `${names.get(id) ?? t('Source')} : ${message}`).sort().join('\n');
 }
 
@@ -1276,10 +1384,33 @@ function countPill(count) {
 }
 /** Articles « Nouveau » d'une page, toutes sections confondues (un article repris par deux sections compte une fois). */
 const newOnPage = (page) => new Set(onPage(page).flatMap(newIDs)).size;
-/** Met à jour la pastille de chaque onglet, sans redessiner les onglets (une saisie ou un glisser peut être en cours). */
-function updatePageCounts() {
+/**
+ * Met à jour la pastille de chaque onglet, sans redessiner les onglets (une saisie ou un glisser peut être en cours).
+ * Le calcul passe en revue tous les articles de toutes les pages : à l'ouverture, quand les sections arrivent l'une après
+ * l'autre, il n'est fait qu'une fois pour plusieurs.
+ */
+let countsTimer = null;
+function updatePageCounts() { countsTimer ??= setTimeout(() => { countsTimer = null; countPages(); }, 150); }
+const pageCounts = new Map();   // id de page -> dernier nombre connu
+function countPages() {
+  if (!state.config) return;
+  for (const p of pages()) pageCounts.set(p.id, newOnPage(p.id));
+  paintCounts();
+  // Dans le titre de l'onglet : « (12) Lookout ».
+  const total = general().showBadge !== false && !app.viewing && !app.display ? [...pageCounts.entries()].filter(([id]) => pages().some((p) => p.id === id)).reduce((n, [, count]) => n + count, 0) : 0;
+  document.title = total ? `(${total > 99 ? '99+' : total}) Lookout` : 'Lookout';
+}
+/** Pastille de l'icône de l'app : les notifications reçues depuis la dernière visite. On vient de les voir. */
+function clearBadge() {
+  if (document.hidden) return;
+  navigator.clearAppBadge?.().catch(() => {});
+  globalThis.caches?.delete('lookout-pastille').catch(() => {});
+}
+clearBadge();
+document.addEventListener('visibilitychange', clearBadge);
+function paintCounts() {
   for (const tab of $('pages').querySelectorAll('.page-tab[data-page]')) {
-    const pill = !state.editing && countPill(newOnPage(tab.dataset.page));
+    const pill = !state.editing && countPill(pageCounts.get(tab.dataset.page));
     const old = tab.querySelector('.new-count');
     if (old && pill) old.replaceWith(pill); else if (old) old.remove(); else if (pill) tab.append(pill);
   }
@@ -1287,8 +1418,8 @@ function updatePageCounts() {
 
 function buildCard(s) {
   const payload = state.data.get(s.id), loading = state.loading.has(s.id);
-  const hasContent = payload && (payload.articles || payload.weather || payload.games || payload.routes || payload.releases || payload.events || payload.entities || payload.quotes || payload.tables);
-  const errors = payload ? sourceErrorText(s, payload) : '';
+  const hasContent = payload && (payload.articles || payload.weather || payload.games || payload.routes || payload.releases || payload.events || payload.entities || payload.quotes || payload.tables || payload.local || payload.links || payload.mail || payload.private);
+  const errors = payload && !payload.links ? sourceErrorText(s, payload) : '';   // l'état d'un service se voit sur sa tuile
 
   const controls = state.editing
     ? h('div', { class: 'edit-controls' },
@@ -1303,12 +1434,12 @@ function buildCard(s) {
       // Tout marquer comme lu : offert seulement quand il reste des articles non lus à l'écran.
       !app.viewing && !app.display && unreadIDs(s).length > 0 && h('button', { class: 'icon-btn', title: 'Tout marquer comme lu',
         'data-act': 'read-all', 'aria-label': t('Tout marquer comme lu dans la section {0}', t(s.title)), onClick: () => markAllRead(s) }, icon('check-on')),
-      h('button', { class: `icon-btn reload${loading ? ' spinning' : ''}`, 'data-act': 'reload', 'aria-disabled': loading ? 'true' : null, 'aria-busy': String(loading),
+      !LOCAL_KINDS.has(s.kind) && h('button', { class: `icon-btn reload${loading ? ' spinning' : ''}`, 'data-act': 'reload', 'aria-disabled': loading ? 'true' : null, 'aria-busy': String(loading),
         'aria-label': t('Mettre à jour la section {0} maintenant', t(s.title)),
         title: payload?.updatedAt ? t('Mettre à jour maintenant (données de {0})', fmt.time(payload.updatedAt)) : 'Mettre à jour maintenant',
         onClick: () => { if (!isLoading(s.id)) loadSection(s.id, true); } }, icon('refresh')),
       h('button', { class: 'icon-btn', 'data-act': 'options', 'aria-haspopup': 'menu', 'aria-label': t('Options de la section {0}', t(s.title)),
-        title: payload?.updatedAt ? t('Mis à jour {0}', fmt.ago(payload.updatedAt)) : 'Options', onClick: (e) => cardMenu(e.currentTarget, s) }, icon('more')),
+        title: payload?.updatedAt ? t('Mis à jour {0}', fmt.ago(payload.updatedAt)) : 'Options', 'data-updated': payload?.updatedAt ? String(payload.updatedAt) : null, onClick: (e) => cardMenu(e.currentTarget, s) }, icon('more')),
     ];
 
   let body;
@@ -1339,7 +1470,10 @@ const madeFrom = new WeakMap();   // carte -> la section et les données dont el
  * Carte à jour d'une section. Si rien n'a changé à l'écran, celle en place est rendue telle quelle : elle garde son focus,
  * son défilement et ce qu'on y a déplié.
  */
+/** Une carte qu'on est en train d'utiliser (curseur tenu, liste ouverte, texte en cours de saisie) n'est pas redessinée sous la main. */
+const inUse = (card) => Boolean(card.querySelector('[data-held], .ha-extra select:focus, textarea:focus, input[type=text]:focus'));
 function freshCard(s, old) {
+  if (old && inUse(old)) { clearTimeout(heldTimers.get(s.id)); heldTimers.set(s.id, setTimeout(() => renderCard(s.id), 1500)); return old; }
   const card = buildCard(s);
   if (!old) return card;
   card.style.cssText = old.style.cssText;   // garde la position, pour animer le déplacement
@@ -1349,6 +1483,7 @@ function freshCard(s, old) {
   return section === s && payload === state.data.get(s.id) && old.outerHTML === card.outerHTML ? old : card;
 }
 
+const heldTimers = new Map();
 function renderCard(id) {
   const s = section(id), old = cards.get(id);
   if (!s || !s.enabled || !old) return;
@@ -1711,7 +1846,9 @@ function renderUserButton() {
   button.hidden = false;
   button.textContent = app.user.name.charAt(0).toUpperCase();
   button.setAttribute('aria-haspopup', 'menu');
-  button.title = app.user.name;
+  const update = app.sharedKeys?.update;
+  button.title = update ? t('{0} — Lookout {1} est disponible', app.user.name, update.version) : app.user.name;
+  button.classList.toggle('has-update', Boolean(update));
   // Sur un téléphone, la barre ne garde que l'essentiel : le reste se trouve dans ce menu (voir app.css, « Téléphone »).
   const phone = () => matchMedia('(max-width: 560px)').matches;
   button.onclick = () => openMenu(button, app.viewing ? [
@@ -1721,7 +1858,10 @@ function renderUserButton() {
     { label: 'Se déconnecter', icon: icon('signout'), action: signOut },
   ] : [
     { heading: app.user.name },
+    app.sharedKeys?.update && { label: t('Lookout {0} est disponible', app.sharedKeys.update.version), detail: 'Voir ce qui change', icon: icon('download'), action: () => window.open(app.sharedKeys.update.url, '_blank', 'noopener') },
+    app.sharedKeys?.update && '-',
     phone() && state.saved.length > 0 && { label: t('À lire plus tard ({0})', state.saved.length), icon: sfIcon('bookmark.fill'), action: savedDialog },
+    { label: 'Historique de lecture', icon: icon('history'), action: historyDialog },
     phone() && { label: 'Organiser', icon: icon('grid'), action: () => setEditing(!state.editing) },
     phone() && { label: 'Réglages', icon: icon('gear'), action: () => openSettings(app) },
     phone() && '-',
@@ -1737,7 +1877,7 @@ function renderUserButton() {
 // --- Raccourcis clavier ---
 // Le troisième élément marque les raccourcis à une seule touche, qu'on peut désactiver.
 const SHORTCUTS = [[['/'], 'Rechercher dans les articles et les agendas', true], [['⌘', 'K'], 'Rechercher (Ctrl+K sous Windows et Linux)'], [['R'], 'Actualiser les sections', true],
-  [['E'], 'Organiser le tableau de bord', true], [['M'], 'Tout marquer comme lu sur la page', true], [['L'], 'Ouvrir « À lire plus tard »', true], [['1', '…', '9'], 'Aller à la page de ce rang', true], [['←', '→'], 'Page précédente ou suivante'],
+  [['E'], 'Organiser le tableau de bord', true], [['M'], 'Tout marquer comme lu sur la page', true], [['L'], 'Ouvrir « À lire plus tard »', true], [['H'], 'Ouvrir l’historique de lecture', true], [['J', 'K'], 'Article suivant ou précédent', true], [['O'], 'Ouvrir l’article', true], [['V'], 'Lire l’article ici', true], [['S'], 'Garder l’article, ou le retirer', true], [['U'], 'Marquer l’article comme lu ou non lu', true], [['1', '…', '9'], 'Aller à la page de ce rang', true], [['←', '→'], 'Page précédente ou suivante'],
   [['⌘', ','], 'Ouvrir les réglages'], [['?'], 'Afficher cette aide', true], [['Échap'], 'Fermer une fenêtre, quitter le mode affichage']];
 function shortcutsDialog() {
   if (hasOverlay()) return;
@@ -1787,6 +1927,13 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'e' && !app.viewing) setEditing(!state.editing);
   if (e.key === 'm' && !app.viewing) markPageRead();
   if (e.key === 'l' && state.saved.length && !app.viewing) savedDialog();
+  if (e.key === 'h' && !app.viewing) historyDialog();
+  if (e.key === 'j' || e.key === 'k') { e.preventDefault(); stepArticle(e.key === 'j' ? 1 : -1); }
+  const here = ['o', 's', 'u', 'v'].includes(e.key) && !app.viewing && focusedArticle();
+  if (here && e.key === 'o') document.activeElement.click();
+  if (here && e.key === 'v' && readable(here.article)) readArticle(here.article, here.section);
+  if (here && e.key === 's' && here.article.link) toggleSaved(here.article, here.section);
+  if (here && e.key === 'u') setRead([here.article.id], !isReadIn(state.readIDs, here.article));
   if (/^[1-9]$/.test(e.key) && list[Number(e.key) - 1] && list.length > 1) showPage(list[Number(e.key) - 1].id);
 });
 
@@ -1797,6 +1944,7 @@ document.addEventListener('keydown', (e) => {
     document.documentElement.lang = language;
     const auth = await api('/api/auth/state');
     if (!auth.user) {
+      await forgetCopy();
       // Pas encore de réglages à appliquer : l'écran de connexion suit le thème de l'appareil.
       Object.assign(document.documentElement.dataset, { theme: darkQuery.matches ? 'dark' : 'light', tinted: 'true' });
       return showAuth(auth);
@@ -1807,25 +1955,31 @@ document.addEventListener('keydown', (e) => {
       return showPasswordChange(auth.user);
     }
     app.user = auth.user;
+    // Un autre profil sur cet appareil : la copie du précédent n'est pas la sienne.
+    if (remembered('lookout.copieDe') && remembered('lookout.copieDe') !== app.user.id) await forgetCopy();
+    remember('lookout.copieDe', app.user.id);
     whenSignedOut(() => location.reload());
     renderUserButton();
     await enterViewMode();
     const [config, about, sharedKeys] = await Promise.all([api('/api/config'), api('/api/about'), api('/api/shared-keys', { asViewed: false }).catch(() => ({}))]);
     app.sharedKeys = sharedKeys;   // clés d'API fournies par l'administrateur : { tomtomKey: true, … }
+    renderUserButton();   // une nouvelle version à signaler ?
     app.version = about.version;
     // Version de l'interface réellement chargée : elle est dans l'adresse de ce script (« /v/<empreinte>/app.js »).
     app.build = /\/v\/([0-9a-f]{12})\//.exec(import.meta.url)?.[1] ?? about.build;
-    if (app.build !== about.build) checkVersion(true);   // page plus ancienne que le serveur : on se met à jour
+    if (app.build !== about.build && offlineSince === null) checkVersion(true);   // page plus ancienne que le serveur : on se met à jour
     takeConfig(config);
     // Articles gardés, et repère à partir duquel suivre ce qui change sur les autres appareils.
     sync();
+    // La liste « à lire plus tard » et l'état de lecture viennent de là quand le serveur ne répond pas ; en temps normal, la copie est ainsi tenue à jour.
+    if (!app.viewing) api('/api/saved').then((list) => { if (offlineSince !== null) applySaved(list); }).catch(() => {});
     const { notices } = split(config);
     if (notices.length) showToast(notices.join(' '), 'OK', () => {}, { persistent: true });
     if (!app.viewing) googleFollowUp();
     // Profil tout neuf : quelques questions pour remplacer le tableau de bord d'exemple par le sien.
     if (!app.viewing && !app.display && state.config.general.onboarded === false) runOnboarding(app);
-    // Appareil abonné aux notifications : son service worker se met à jour avec l'application.
-    navigator.serviceWorker?.getRegistration().then((registration) => registration?.update()).catch(() => {});
+    // Copie pour lire hors connexion, et mise à jour du service worker avec l'application.
+    if (!app.viewing) keepCopy(general().offlineCopy !== false).then(() => navigator.serviceWorker?.getRegistration()).then((registration) => registration?.update()).catch(() => {});
     if (new URLSearchParams(location.search).has('affichage')) startDisplay({ fullscreen: false });
     renderAll();
     restartTimer();

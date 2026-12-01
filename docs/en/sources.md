@@ -8,21 +8,27 @@ Where each section's data comes from, what needs a key, and how to get it.
 
 | Section | Service | Key | Cost |
 |---|---|---|---|
-| RSS feeds | Each feed's own site | None | Free |
+| RSS feeds, podcasts | Each feed's own site | None | Free |
+| Followed topic | Google News (public feeds) | None | Free |
 | YouTube | Each channel's public feed | None | Free |
 | YouTube, sync | YouTube API (Google) | Google client ID (administrator) | Free |
-| Weather | Open-Meteo; Environment Canada alerts | None | Free |
+| Weather, air quality | Open-Meteo; MET Norway as a stand-in | None | Free |
+| Alerts and radar | Environment Canada; map from Natural Resources Canada | None | Free |
+| Place search | Open-Meteo (GeoNames), Zippopotam (postal codes), OpenStreetMap | None | Free |
 | Commute | OSRM | None | Free |
 | Commute | TomTom | Key | Free tier |
 | Commute | Home Assistant | Address and token | Yours |
-| Scores | ESPN, HockeyTech | None | Free |
+| Scores | ESPN, HockeyTech, cfl.ca (CFL) | None | Free |
 | Scores | API-Sports | Key | Free tier: 100 requests per day and per sport |
-| Standings and statistics | ESPN, HockeyTech | None | Free |
+| Standings and statistics | ESPN, HockeyTech, cfl.ca | None | Free |
 | Calendar | Each calendar's iCal address | None | Free |
 | Home Assistant | Your own Home Assistant | Address and long-lived access token | Yours |
 | Stocks and currencies | Yahoo Finance (no guarantee of service) | None | Free |
 | Releases, series | TVmaze | None | Free |
 | Releases, movies | TMDB | Key | Free |
+| Links and services | The addresses you give | None | Free |
+| Images and cameras | The addresses you give | None | Free |
+| Unread mail | Your mail server (IMAP or JMAP) | App password or token | Yours |
 | Email summary, article summary | Anthropic API (Claude) | Key | **Billed per use** |
 | JSON API | The API of your choice | Depends on the API | Depends on the API |
 
@@ -76,6 +82,22 @@ and never more than once an hour per section.
 3. In the Commute section, choose *Home Assistant*, give the address, the token, and for each route the
    entity name (for example `sensor.waze_work`).
 
+### Unread mail
+
+Always use an **app password** (or a token), never the account's main password: it can be revoked without touching anything
+else.
+
+| Provider | Server | Where to create the password |
+|---|---|---|
+| Gmail | IMAP, `imap.gmail.com` | Google Account → Security → 2-Step Verification → App passwords |
+| iCloud | IMAP, `imap.mail.me.com` | `account.apple.com` → Sign-In and Security → App-Specific Passwords |
+| Fastmail | JMAP, `https://api.fastmail.com` | Settings → Privacy & Security → API tokens (reading mail) |
+| Stalwart, another JMAP server | JMAP, the address of your server | A token, or the user and an app password |
+| Another provider | IMAP, the server it gives (port 993, TLS) | Depends on the provider |
+
+Outlook.com and Microsoft 365 no longer accept a password over IMAP: they cannot be read this way. Leave *User* empty for a JMAP
+token.
+
 ### Google (YouTube subscriptions)
 
 The administrator creates the client ID: see the
@@ -97,16 +119,17 @@ The list does not follow your future subscriptions: add a new channel by hand, o
 
 ## The feed catalogue
 
-*Suggestions*, in a feed section, offers 23 categories:
+*Suggestions*, in a feed section, offers 24 categories:
 
 News · World · Politics · Business · Tech · Artificial intelligence · Science · Space · Health · Environment ·
 Sports · Culture · Movies · Series and TV · Music · Books · Video games · Cars · Food · Travel · Home and
-lifestyle · Photo and design · Humour
+lifestyle · Photo and design · Humour · Podcasts
 
 Every feed was checked with Lookout's reader when it was added. A site may change its address afterwards: the
 *Source status* pane flags it to the administrator.
 
-Any other RSS or Atom feed can be pasted by its address.
+Any other RSS, Atom or JSON Feed can be pasted by its address. The address of a site is usually enough: Lookout reads its home
+page, finds the feed it announces, and otherwise tries the usual addresses.
 
 ## JSON API
 
@@ -133,11 +156,20 @@ Lookout goes easy on sources.
   profiles look at it.
 - *Update now* forces a request, at most once a minute.
 - After an error, a new attempt is made two minutes later (fifteen for the summary).
+- *Live* Home Assistant is requested every 30 seconds, and only while a page shows it. An image is requested at the chosen pace,
+  under the same conditions.
+- The status of monitored services is checked at their section's interval.
+- A refused mail password or Home Assistant token is not presented again for an hour, so as not to get your server banned; *Update
+  now* tries it right away.
 - At most eight outbound requests at a time.
 - With notifications, the server also watches your sections while the page is closed, through the same cache:
-  weather at its interval, scores only when a followed game is near or under way.
+  weather at its interval, scores only when a followed game is near or under way, commutes during the hours of their alert.
+- Once a day, GitHub is asked for the latest version of Lookout (*Settings → Server* to stop it).
+- After a restart, the last data is taken from disk: nothing is requested before it is due.
 
 ## Disclaimer
 
-ESPN, HockeyTech and YouTube's public feeds are undocumented interfaces that can change without notice.
+ESPN, HockeyTech, cfl.ca and the public feeds of YouTube and Google News are undocumented interfaces that can change without
+notice. Open-Meteo and MET Norway data is licensed under CC BY 4.0, OpenStreetMap data under the ODbL, TVmaze data under CC
+BY-SA.
 Respect the terms of use of every service you connect.

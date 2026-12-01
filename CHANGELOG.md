@@ -2,6 +2,156 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.1
+
+### Français
+
+**Nouvelles cartes**
+
+- **Liens et services** : vos adresses favorites, en tuiles ou en liste, avec l'état de chaque service, son temps de réponse et
+  son certificat. Une panne et son retour peuvent être annoncés.
+- **Images et caméras** : webcam, caméra du réseau local, carte satellite… qui se met à jour pendant qu'on la regarde.
+- **Notes et listes** : une note libre ou une liste à cocher, écrite dans la carte et commune à vos appareils. Écrite sur deux
+  appareils à la fois, elle garde ce que chacun a ajouté.
+- **Courriels non lus** : vos boîtes IMAP ou JMAP, en lecture seule, avec un lien vers votre webmail.
+
+**Suivre et écouter**
+
+- **Suivre un site ou un sujet** : collez l'adresse d'un site, Lookout trouve son fil ; quelques mots donnent les nouvelles
+  sur ce sujet. Comptes Mastodon et Bluesky, dépôts GitHub, sous-forums Reddit, listes de lecture YouTube et balados aussi.
+- **OPML** : importez les fils d'un autre lecteur, en une section par dossier, ou exportez les vôtres (*Réglages → Mes données*).
+- **Balados** : un épisode s'écoute dans Lookout et reprend où vous en étiez. Une catégorie *Balados* s'ajoute aux suggestions.
+- **JSON Feed** : lu comme les autres fils ; les fils sans titres (Mastodon, par exemple) aussi.
+
+**Lecture**
+
+- **Historique** : les articles ouverts se retrouvent par le menu du compte, la touche `H` ou la recherche. Il se désactive.
+- **Clavier** : `J` et `K` d'un article à l'autre, `O` ouvrir, `V` lire ici, `S` garder, `U` lu ou non lu.
+- **Menu d'un article** : partager, masquer sa source dans la section, masquer un mot partout ; chaque geste s'annule.
+- **Lecteur** : article précédent et suivant. *Ouvrir les articles dans Lookout* vaut aussi pour la recherche, *À lire plus
+  tard* et l'historique.
+- **À lire plus tard** : mille articles au lieu de deux cents ; une fois pleine, la liste le dit au lieu de perdre le plus ancien.
+- **Recherche et mots-clés** : sans égard aux accents ni aux apostrophes, partout (« quebec » trouve « Québec »). Un mot-clé ne
+  se déclenche plus au milieu d'un autre mot (« IA » dans « social ») ; un mot entre guillemets est pris tel quel.
+- **Taille du texte** : quatre choix, dans *Réglages → Apparence*.
+
+**Météo, trajets et maison**
+
+- **Alertes** : leur couleur est celle d'Environnement Canada (jaune, orange, rouge), avec leurs conséquences et leur certitude ;
+  une alerte qui s'aggrave est annoncée.
+- **Prévisions** : neige et pluie attendues, rafales, indice UV, qualité de l'air. Si Open-Meteo ne répond pas, MET Norway prend
+  la relève.
+- **Radar** : les précipitations de la dernière heure, animées, sur une carte (au Canada).
+- **Lieux** : codes postaux, coordonnées, « Ste-Adèle », villages et quartiers sont trouvés.
+- **Trajets** : une notification quand un trajet dépasse sa durée habituelle (TomTom ou Home Assistant).
+- **Home Assistant** : états en direct, toutes les trente secondes ; intensité, vitesse, thermostats, stores, aspirateurs, lecteurs,
+  valeurs et choix ; courbe des 24 dernières heures ; caméras. Les valeurs gardent leur précision, tous les détecteurs sont
+  nommés, et un danger s'affiche en rouge. Un jeton refusé n'est plus présenté sans cesse.
+
+**Sports**
+
+- **LCF** : pointages, classements et fiche des équipes, par cfl.ca (ESPN ne la suit plus).
+- **Soirée** : un match commencé la veille reste affiché après minuit, et son résultat est annoncé. Les matchs en cours passent
+  d'abord. Un match de séries devenu inutile n'est plus affiché comme annulé.
+
+**Notifications et courriel**
+
+- **Nombre de nouveautés** : dans le titre de l'onglet et sur l'icône de Lookout, une fois ajouté à l'écran d'accueil ou au Dock.
+- **Résumé par courriel** : jours de la semaine au choix, bouton *Ouvrir Lookout*, dépense du mois avec votre propre clé.
+
+**Connexion et serveur**
+
+- **Clés d'accès** : connexion par Face ID, Touch ID ou le code de l'appareil (*Réglages → Mon compte*, en HTTPS).
+- **Serveur** (administrateurs) : cacher les noms à l'écran de connexion, adresse de Lookout pour les courriels, avis de nouvelle
+  version.
+- **Sans connexion** : Lookout s'ouvre avec les dernières données reçues quand le serveur ne répond pas.
+- **Redémarrage** : les dernières données s'affichent aussitôt, sans rien redemander avant l'heure.
+- **Vie privée** : un administrateur qui regarde le tableau de bord d'un profil n'y voit ni ses courriels ni ses notes, et une
+  copie de profil ne les reprend pas.
+
+**Corrections**
+
+- **Heures** : « il y a 5 min », les heures d'arrivée et « Auj. » avancent d'eux-mêmes entre deux mises à jour, y compris en mode
+  affichage.
+- **Ouverture** : près de trois fois moins de travail pour le navigateur.
+- **Adresses** : `https://` peut être omis partout ; `youtube.com/@nom` et le lien d'une vidéo sont acceptés.
+- **Changement d'heure** : le résumé du matin et le résumé par courriel couvrent la journée exacte.
+- **Adresses malformées** : le serveur répond clairement au lieu d'une erreur interne.
+- **Clavier** : cocher une équipe ou une entité ne fait plus perdre sa place dans la liste.
+- **Sources de données** : nommées, avec leur licence, dans *Réglages → À propos*.
+
+### English
+
+**New cards**
+
+- **Links and services**: your favourite addresses, as tiles or as a list, with the status of each service, its response time and
+  its certificate. An outage and its end can be announced.
+- **Images and cameras**: webcam, camera on the local network, satellite map… updating while you look at it.
+- **Notes and lists**: a free note or a checklist, written in the card and shared by your devices. Written on two devices at once,
+  it keeps what each one added.
+- **Unread mail**: your IMAP or JMAP mailboxes, read-only, with a link to your webmail.
+
+**Following and listening**
+
+- **Follow a site or a topic**: paste the address of a site, Lookout finds its feed; a few words give the news on that topic.
+  Mastodon and Bluesky accounts, GitHub repositories, subreddits, YouTube playlists and podcasts too.
+- **OPML**: import the feeds of another reader, as one section per folder, or export yours (*Settings → My data*).
+- **Podcasts**: an episode plays inside Lookout and picks up where you left off. A *Podcasts* category joins the suggestions.
+- **JSON Feed**: read like any other feed; so are feeds without titles (Mastodon, for example).
+
+**Reading**
+
+- **History**: the articles you opened can be found from the account menu, the `H` key or the search. It can be turned off.
+- **Keyboard**: `J` and `K` from one article to the next, `O` open, `V` read here, `S` save, `U` read or unread.
+- **Article menu**: share, hide its source in the section, hide a word everywhere; each can be undone.
+- **Reader**: previous and next article. *Open articles in Lookout* also applies to the search, *Read later* and the history.
+- **Read later**: a thousand articles instead of two hundred; once full, the list says so instead of losing the oldest.
+- **Search and keywords**: accents and apostrophes no longer matter, anywhere (“quebec” finds “Québec”). A keyword no longer
+  matches in the middle of another word (“AI” in “air”); a word in quotes is taken as is.
+- **Text size**: four choices, under *Settings → Appearance*.
+
+**Weather, commute and home**
+
+- **Alerts**: their colour is Environment Canada's (yellow, orange, red), with their impact and confidence; an alert getting
+  worse is announced.
+- **Forecast**: expected snow and rain, gusts, UV index, air quality. If Open-Meteo does not answer, MET Norway takes over.
+- **Radar**: the last hour of precipitation, animated, on a map (in Canada).
+- **Places**: postal codes, coordinates, “Ste-Adèle”, villages and neighbourhoods are found.
+- **Commute**: a notification when a route takes longer than usual (TomTom or Home Assistant).
+- **Home Assistant**: live states, every thirty seconds; brightness, speed, thermostats, covers, vacuums, players, values and
+  choices; last 24 hours curve; cameras. Values keep their precision, every detector is named, and a danger shows in red. A
+  refused token is no longer presented over and over.
+
+**Sports**
+
+- **CFL**: scores, standings and team sheets, from cfl.ca (ESPN no longer follows it).
+- **Evening**: a game that started the day before stays on screen after midnight, and its result is announced. Live games come
+  first. A playoff game that became unnecessary no longer shows as cancelled.
+
+**Notifications and email**
+
+- **Number of new items**: in the tab title and on the Lookout icon, once added to the Home Screen or the Dock.
+- **Email summary**: choice of days of the week, *Open Lookout* button, spending this month with your own key.
+
+**Sign-in and server**
+
+- **Passkeys**: sign in with Face ID, Touch ID or the device passcode (*Settings → My account*, over HTTPS).
+- **Server** (administrators): hide names on the sign-in screen, Lookout address for emails, new version notice.
+- **Offline**: Lookout opens with the last data received when the server does not answer.
+- **Restart**: the last data shows right away, and nothing is requested before it is due.
+- **Privacy**: an administrator looking at a profile's dashboard sees neither its mail nor its notes, and a profile copy does not
+  take them.
+
+**Fixes**
+
+- **Times**: “5 min ago”, arrival times and “Today” move forward on their own between two updates, in display mode too.
+- **Opening**: nearly three times less work for the browser.
+- **Addresses**: `https://` can be left out everywhere; `youtube.com/@name` and the link of a video are accepted.
+- **Daylight saving time**: the morning summary and the email summary cover the exact day.
+- **Malformed addresses**: the server answers clearly instead of an internal error.
+- **Keyboard**: ticking a team or an entity no longer loses your place in the list.
+- **Data sources**: named, with their licence, under *Settings → About*.
+
 ## 2026.11.16
 
 ### Français

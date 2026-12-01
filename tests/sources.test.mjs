@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fetchWeather, searchPlaces } from '../lib/weather.js';
+import { fetchWeather } from '../lib/weather.js';
+import { searchPlaces } from '../lib/places.js';
 import { fetchSports, fetchTeams, searchAPISportsLeagues } from '../lib/sports.js';
 import { fetchStandings } from '../lib/standings.js';
 import { fetchCommute, initGeocodeCache } from '../lib/commute.js';
@@ -95,6 +96,47 @@ test('recherche de lieux : dans la langue de l’interface', async (t) => {
   english(t);
   await searchPlaces('Quebec');
   assert.deepEqual(asked.map((x) => new URL(x.url).searchParams.get('language')), ['fr', 'en']);
+});
+
+test('alertes météo : la couleur officielle, la plus grave d’abord ; sans couleur, d’après le type', async (t) => {
+  network(t, [[/api\.open-meteo/, forecast], [/weather\.gc\.ca/, { features: [alert('brouillard', { alert_type: 'advisory', risk_colour_en: 'yellow', impact_fr: 'modéré', confidence_fr: 'élevée' }), alert('blizzard', { alert_type: 'warning', risk_colour_en: 'orange' }),
+    alert('vent', { alert_type: 'warning', risk_colour_en: 'yellow' }), alert('tornade', { alert_type: 'watch', risk_colour_en: 'red' }), alert('bulletin spécial', { alert_type: 'statement', risk_colour_en: null }), alert('smog', { alert_type: 'warning', risk_colour_en: null })] }]]);
+  const { alerts } = (await fetchWeather({ latitude: 46.9, longitude: -71.9 }, 'metric')).weather;
+  assert.deepEqual(alerts.map((a) => [a.name, a.color]), [['Smog', 'red'], ['Tornade', 'red'], ['Blizzard', 'orange'], ['Vent', 'yellow'], ['Brouillard', 'yellow'], ['Bulletin spécial', 'grey']]);
+  assert.deepEqual([alerts[4].impact, alerts[4].confidence], ['modéré', 'élevée']);
+});
+
+test('météo : quantités, rafales et qualité de l’air ; un autre service prend la relève', async (t) => {
+  let broken = false;
+  const series = Array.from({ length: 60 }, (_, i) => { const time = new Date(Math.floor(Date.now() / HOUR) * HOUR + i * HOUR).toISOString(); return { time, data: { instant: { details: { air_temperature: -5 + i / 10, relative_humidity: 80.4, wind_speed: 5, wind_speed_of_gust: 10, wind_from_direction: 270 } }, next_1_hours: { summary: { symbol_code: i < 5 ? 'heavysnow' : 'partlycloudy_day' }, details: { precipitation_amount: i < 5 ? 2 : 0 } } } }; });
+  const asked = network(t, [[/air-quality/, { current: { us_aqi: 41.6 } }], [/api\.met\.no/, { properties: { timeseries: series } }],
+    [/api\.open-meteo/, () => (broken ? new Response('', { status: 503 }) : { ...forecast, current: { ...forecast.current, wind_gusts_10m: 55, wind_direction_10m: 45 }, hourly: { ...forecast.hourly, precipitation: hours(40).map(() => 0.5), snowfall: hours(40).map(() => 0.7) }, daily: { ...forecast.daily, rain_sum: [0, 4, 0], showers_sum: [0, 1, 0], snowfall_sum: [12.5, 0, 0], wind_gusts_10m_max: [60, 30, 20], uv_index_max: [1.4, 2, 3] } })]]);
+  const place = { latitude: 48.2, longitude: 16.4 }, { weather } = await fetchWeather(place, 'metric');
+  assert.deepEqual([weather.windGusts, weather.windDirection, weather.air, weather.uv, weather.radar, weather.source], [55, 45, 42, 1.4, false, undefined]);
+  assert.deepEqual(weather.days.map((d) => [d.snow, d.rain]), [[12.5, 0], [0, 5]]);
+  assert.deepEqual([weather.hours[0].water, weather.hours[0].snow], [0.5, 0.7]);
+  broken = true;
+  const relief = (await fetchWeather(place, 'metric')).weather;
+  assert.deepEqual([relief.source, relief.temperature, relief.humidity, Math.round(relief.windSpeed), Math.round(relief.windGusts), relief.code], ['metno', -5, 80, 18, 36, 75]);
+  assert.equal(Math.round(relief.hours.slice(0, 5).reduce((n, h) => n + h.snow, 0) * 10) / 10, 7, 'dix millimètres de neige fondue font sept centimètres');
+  assert.ok(relief.apparent < -9 && relief.days.length >= 2 && relief.days[0].sunrise < relief.days[0].sunset);
+  assert.match(asked.find((x) => x.url.includes('met.no')).headers['User-Agent'], /^Lookout/, 'ce service demande que l’application se nomme');
+  assert.equal(Math.round((await fetchWeather(place, 'imperial')).weather.temperature), 23);
+  network(t, [[/./, status(503)]]);
+  await assert.rejects(fetchWeather(place, 'metric'), /HTTP 503/);
+});
+
+test('lieux : code postal canadien, coordonnées, saints abrégés, repli sur OpenStreetMap', async (t) => {
+  const reverse = { name: 'Québec', address: { city: 'Québec', state: 'Québec', country: 'Canada' } };
+  const asked = network(t, [[/zippopotam.*\/G1R/, { places: [{ 'place name': 'Quebec City East', latitude: '46.8128', longitude: '-71.2194' }] }], [/nominatim.*reverse/, reverse],
+    [/nominatim.*search/, [{ osm_id: 5, lat: '45.52', lon: '-73.51', address: { city: 'Longueuil', state: 'Québec', country: 'Canada' } }]],
+    [/geocoding/, (url) => (/Sainte-Adele/.test(url) ? { results: [{ id: 9, latitude: 45.9, longitude: -74.1, name: 'Sainte-Adèle', admin1: 'Québec', country: 'Canada' }] } : {})]]);
+  assert.deepEqual((await searchPlaces('g1r2b5')).map((p) => [p.latitude, p.longitude, p.label, p.shortLabel]), [[46.8128, -71.2194, 'Québec, Québec, Canada', 'Québec, Québec']]);
+  assert.deepEqual((await searchPlaces('46.8, -71.2')).map((p) => [p.latitude, p.longitude]), [[46.8, -71.2]]);
+  assert.equal((await searchPlaces('Ste-Adele'))[0].label, 'Sainte-Adèle, Québec, Canada');
+  assert.equal((await searchPlaces('Longueuil Québec'))[0].label, 'Longueuil, Québec, Canada');
+  assert.deepEqual(await searchPlaces('  '), []);
+  assert.ok(asked.filter((x) => x.url.includes('nominatim')).every((x) => /^Lookout/.test(x.headers['User-Agent'])));
 });
 
 // --- Pointages ---
@@ -188,6 +230,45 @@ test('équipes d’une ligue : triées, sans les adversaires hors ligue', async 
     [/hockeytech/, { SiteKit: { Teamsbyseason: [{ id: '2', name: '- Invités -' }, { id: '1', name: ' Huskies ' }] } }]]);
   assert.deepEqual((await fetchTeams(espn('nhl', 'hockey/nhl'))).map((x) => x.name), ['Montréal', 'Toronto']);
   assert.deepEqual(await fetchTeams({ provider: 'hockeytech', path: 'lhjmq', key: 'k' }), [{ id: '1', name: 'Huskies', logo: null }]);
+});
+
+const cflGame = (id, date, status, home, away, extra = {}) => ({ id, cflId: id, date: new Date(date).toISOString(), status, homeSquad: { name: home[0], shortName: home[1], score: home[2] }, awaySquad: { name: away[0], shortName: away[1], score: away[2] }, ...extra });
+test('LCF : le fil de la ligue donne les matchs, les équipes, et de quoi établir le classement', async (t) => {
+  const noonToday = new Date().setHours(12, 0, 0, 0), MTL = 'Montreal Alouettes', TOR = 'Toronto Argonauts', BC = 'BC Lions';
+  const asked = network(t, [[/cflscoreboard/, [{ type: 'PRE', tournaments: [cflGame(1, noonToday - 90 * DAY, 'complete', [MTL, 'MTL', 50], [TOR, 'TOR', 0])] },
+    { type: 'REG', tournaments: [cflGame(2, noonToday - 20 * DAY, 'complete', [MTL, 'MTL', 30], [TOR, 'TOR', 20]), cflGame(3, noonToday - 10 * DAY, 'complete', [BC, 'BC', 21], [MTL, 'MTL', 21]), cflGame(4, noonToday, 'active', [TOR, 'TOR', 7], [BC, 'BC', 10], { activePeriod: 2, clock: '4:05' }), cflGame(5, noonToday + DAY, 'scheduled', [MTL, 'MTL', 0], [BC, 'BC', 0]), cflGame(6, noonToday, 'postponed', [MTL, 'MTL', 0], [TOR, 'TOR', 0])] }]]]);
+  const league = { id: 'cfl', name: 'LCF', path: 'cfl', provider: 'cfl', enabled: true, teams: [{ id: 'MTL', name: MTL }] };
+  const { games, standings } = await fetchSports({ leagues: [league], showYesterday: true, showUpcoming: true });
+  assert.deepEqual(games.map((g) => [g.state, g.detail, g.home.name, g.away.name, g.home.score]), [['live', '4:05 - 2e', 'Argonauts', 'Lions', '7'], ['other', 'Remis', 'Alouettes', 'Argonauts', '0'], ['scheduled', games[2].detail, 'Alouettes', 'Lions', '']]);
+  assert.deepEqual(standings.map((r) => [r.name, r.rank, r.group, r.record, r.points]), [['Alouettes', 1, 'Division Est', '1-0-1', 3]], 'les matchs préparatoires ne comptent pas');
+  assert.deepEqual((await fetchTeams(league)).map((x) => x.id), ['BC', 'MTL', 'TOR']);
+  const [table] = (await fetchStandings({ leagues: [league] })).tables;
+  assert.deepEqual(table.groups.map((g) => [g.name, g.rows.map((r) => r.teamID)]), [['Division Est', ['MTL', 'TOR']], ['Division Ouest', ['BC']]]);
+  assert.deepEqual([table.leaders, table.teams[0].recent.map((g) => g.won), table.teams[0].upcoming.length], [[], [null, true, true], 1]);
+  assert.equal(asked.length, 1, 'un seul téléchargement pour tout');
+});
+
+test('pointages : un match commencé en soirée reste affiché jusqu’à six heures, même sans les résultats d’hier', async (t) => {
+  const RealDate = Date, at = (h, m = 0) => new RealDate(2026, 10, 30, h, m).getTime();
+  const pretend = (ms) => { globalThis.Date = class extends RealDate { constructor(...x) { if (x.length) super(...x); else super(ms); } static now() { return ms; } }; };
+  t.after(() => { globalThis.Date = RealDate; });
+  const evening = new RealDate(2026, 10, 29, 22).getTime(), afternoon = new RealDate(2026, 10, 29, 14).getTime();
+  network(t, [[ESPN_DAY, (url) => ({ events: dayOf(url)[2] === 29 ? [game('soir', evening, 'in', '3rd'), game('jour', afternoon, 'post', 'Final')] : [game('demain', at(19), 'pre', '')] })]]);
+  const seen = async () => (await fetchSports({ leagues: [espn('nhl', 'hockey/nhl')], showYesterday: false, showUpcoming: false }, { fresh: true })).games.map((g) => g.id.replace('nhl', ''));
+  pretend(at(0, 30));
+  assert.deepEqual(await seen(), ['soir', 'demain']);
+  pretend(at(7));
+  assert.deepEqual(await seen(), ['demain']);
+});
+
+test('pointages ESPN : le match inutile d’une série déjà gagnée n’est pas montré', async (t) => {
+  const useless = (url, headline) => ({ ...game('x', noon(url), 'post', 'Canceled', { completed: false, name: 'STATUS_CANCELED' }), competitions: [{ competitors: [side('home', 'MTL', '0', false), side('away', 'TOR', '0', false)], notes: [{ headline }] }] });
+  let headline = 'MTL win series 2-0';
+  network(t, [[ESPN_DAY, (url) => ({ events: [useless(url, headline)] })]]);
+  const count = async () => (await fetchSports({ leagues: [espn('mls', 'soccer/usa.1')], showYesterday: false, showUpcoming: false }, { fresh: true })).games.filter((g) => g.date > new Date().setHours(0, 0, 0, 0)).length;
+  assert.equal(await count(), 0);
+  headline = 'Orage';
+  assert.equal(await count(), 1);
 });
 
 test('classements : un tableau indisponible laisse les meneurs et les équipes', async (t) => {

@@ -1,5 +1,5 @@
 // Lookout — écrans de connexion et de création du compte administrateur.
-import { h, t, api } from './ui.js';
+import { h, icon, t, api, forgetCopy, passkeysOffered, passkeySignIn, passkeyDismissed } from './ui.js';
 import { MIN_PASSWORD } from './shared.js';
 
 const remembered = () => { try { return localStorage.getItem('lookout.user') ?? ''; } catch { return ''; } };
@@ -49,8 +49,9 @@ export function showAuth({ setup, profiles }) {
     h('button', { class: 'btn', type: 'button', style: { justifyContent: 'center' }, onClick: () => restoreInput.click() }, 'Restaurer une sauvegarde…'), restoreInput);
   } else {
     const last = remembered();
-    const start = profiles.find((p) => p.toLowerCase() === last.toLowerCase()) ?? (profiles.length === 1 ? profiles[0] : '');
-    const name = field('Nom', { name: 'username', autocomplete: 'username', value: start, maxlength: '32', autofocus: !start });
+    // Noms cachés par l'administrateur : celui de la dernière personne connectée sur cet appareil est proposé.
+    const start = profiles.find((p) => p.toLowerCase() === last.toLowerCase()) ?? (profiles.length === 1 ? profiles[0] : profiles.length === 0 ? last : '');
+    const name = field('Nom', { name: 'username', autocomplete: 'username webauthn', value: start, maxlength: '32', autofocus: !start });
     const password = field('Mot de passe', { name: 'password', type: 'password', autocomplete: 'current-password', autofocus: Boolean(start) });
     const nameInput = name.querySelector('input'), passwordInput = password.querySelector('input');
     const forgotten = h('p', { class: 'auth-note', hidden: true }, 'Mot de passe oublié ? Un administrateur peut vous en donner un nouveau.');
@@ -61,6 +62,14 @@ export function showAuth({ setup, profiles }) {
         for (const b of e.currentTarget.parentElement.children) b.setAttribute('aria-pressed', String(b === e.currentTarget));
         passwordInput.focus();
       } }, h('span', { class: 'avatar-dot' }, p.charAt(0).toUpperCase()), h('span', {}, p))));
+    const waiting = new AbortController(), entered = ({ user }) => { remember(user.name); location.reload(); };
+    const passkey = passkeysOffered() && h('button', { class: 'btn', type: 'button', style: { justifyContent: 'center' }, onClick: async () => {
+      waiting.abort();   // la proposition en attente dans le champ laisse la place à la fenêtre
+      error.hidden = true;
+      try { entered(await passkeySignIn()); } catch (err) { if (!passkeyDismissed(err)) fail(err.message); }
+    } }, icon('key'), 'Se connecter avec une clé d’accès');
+    // Une clé d'accès peut aussi se choisir directement dans le champ du nom, comme un mot de passe enregistré.
+    if (passkey && window.PublicKeyCredential.isConditionalMediationAvailable) window.PublicKeyCredential.isConditionalMediationAvailable().then((can) => can && passkeySignIn({ conditional: true, signal: waiting.signal }).then(entered)).catch((err) => { if (!passkeyDismissed(err) && err.status) fail(err.message); });
     form = h('form', { class: 'auth-card', onSubmit: async (e) => {
       e.preventDefault();
       try {
@@ -75,7 +84,7 @@ export function showAuth({ setup, profiles }) {
     } },
     h('img', { src: new URL('logo.svg', import.meta.url).href, alt: '', width: '64', height: '64' }),
     h('h1', {}, 'Lookout'), chips, name, password, error, forgotten,
-    h('button', { class: 'btn primary', type: 'submit' }, 'Se connecter'),
+    h('button', { class: 'btn primary', type: 'submit' }, 'Se connecter'), passkey,
     h('p', { class: 'auth-note' }, 'Vous resterez connecté sur cet appareil.'));
   }
   document.body.append(h('main', { class: 'auth-screen' }, form));
@@ -119,6 +128,7 @@ export async function signOut() {
       await subscription.unsubscribe();
     }
   } catch { /* sans gravité : l'abonnement est de toute façon lié à la session qui se ferme */ }
+  await forgetCopy();   // rien de ce profil ne reste sur l'appareil
   try { await api('/api/auth/logout', { method: 'POST', body: {} }); } catch { /* le témoin est effacé de toute façon au prochain chargement */ }
   location.reload();
 }

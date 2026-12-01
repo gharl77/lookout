@@ -22,7 +22,13 @@ export const KINDS = {
   hass: { label: 'Home Assistant', detail: 'États de vos entités, avec interrupteurs (jeton d’accès longue durée)', icon: 'house.fill', color: '#14B8A6', maxItems: 12 },
   stocks: { label: 'Bourse et devises', detail: 'Cours de titres, d’indices et de devises (Yahoo Finance)', icon: 'chart.line.uptrend.xyaxis', color: '#22C55E', maxItems: 8 },
   releases: { label: 'Sorties', detail: 'Films en salle et nouvelles saisons de séries (TMDB, TVmaze)', icon: 'film.fill', color: '#F97316', maxItems: 12 },
+  mail: { label: 'Courriels non lus', detail: 'Derniers messages non lus de vos boîtes (IMAP ou JMAP)', icon: 'envelope.fill', color: '#3B82F6', maxItems: 6 },
+  links: { label: 'Liens et services', detail: 'Vos adresses favorites, avec l’état de vos services', icon: 'square.grid.2x2.fill', color: '#6366F1', maxItems: 24 },
+  image: { label: 'Images et caméras', detail: 'Webcam, caméra ou image qui se met à jour', icon: 'camera.fill', color: '#64748B', maxItems: 4 },
+  notes: { label: 'Notes et listes', detail: 'Une note libre, ou une liste à cocher', icon: 'checklist', color: '#F59E0B', maxItems: 30 },
 };
+/** Sections sans source de données : leur contenu est dans les réglages, ou vient directement de son adresse. */
+export const LOCAL_KINDS = new Set(['notes', 'image']);
 
 export const SWATCHES = ['#EF4444', '#F97316', '#F59E0B', '#22C55E', '#10B981', '#14B8A6', '#0EA5E9', '#3B82F6', '#6366F1', '#8B5CF6', '#EC4899', '#64748B'];
 
@@ -212,6 +218,24 @@ export const FEED_CATALOG = [
     ['The Beaverton', 'https://www.thebeaverton.com/feed/', 'en'],
     ['The Onion', 'https://theonion.com/feed/', 'en'],
     ['xkcd', 'https://xkcd.com/rss.xml', 'en'] ] },
+  { name: 'Balados', icon: 'headphones', color: '#A855F7', feeds: [
+    ['Aujourd’hui l’histoire', 'https://feeds.feedburner.com/radio-canada/aujourdhuilhistoire', 'fr'],
+    ['Ça s’explique', 'https://feeds.feedburner.com/CaSExplique', 'fr'],
+    ['Les années lumière', 'https://feeds.feedburner.com/lesanneeslumiere', 'fr'],
+    ['Moteur de recherche', 'https://feeds.feedburner.com/radio-canada/PiQY', 'fr'],
+    ['L’Heure du Monde', 'https://feeds.acast.com/public/shows/68db9d2509b1c365e44318ca', 'fr'],
+    ['Code source – Le Parisien', 'https://feeds.acast.com/public/shows/9f905938-baf3-4214-bd26-65999b4899d7', 'fr'],
+    ['Transfert – Slate', 'https://feeds.audiomeans.fr/feed/f02d124c-01fa-4ddc-a6fe-9363f52c58bc.xml', 'fr'],
+    ['Choses à savoir', 'https://feeds.acast.com/public/shows/66057de88268a800162cadf2', 'fr'],
+    ['Front Burner – CBC', 'https://www.cbc.ca/podcasting/includes/frontburner.xml', 'en'],
+    ['The Current – CBC', 'https://www.cbc.ca/podcasting/includes/current.xml', 'en'],
+    ['Quirks & Quarks – CBC', 'https://www.cbc.ca/podcasting/includes/quirksaio.xml', 'en'],
+    ['The Daily – NYT', 'https://feeds.simplecast.com/Sl5CSM3S', 'en'],
+    ['Global News Podcast – BBC', 'https://podcasts.files.bbci.co.uk/p02nq0gn.rss', 'en'],
+    ['99% Invisible', 'https://feeds.simplecast.com/BqbsxVfO', 'en'],
+    ['Planet Money – NPR', 'https://feeds.npr.org/510289/podcast.xml', 'en'],
+    ['Radiolab', 'https://feeds.simplecast.com/EmVW7VGp', 'en'],
+  ] },
 ];
 
 /** Section de fils prête à l'emploi pour une catégorie : ses trois premiers fils dans la langue donnée (sinon les premiers). */
@@ -219,16 +243,18 @@ export function categorySection(category, lang = 'fr') {
   const own = category.feeds.filter((f) => f[2] === lang), picked = (own.length ? own : category.feeds).slice(0, 3);
   const s = newSection('feed', { title: category.name, icon: category.icon, colorHex: category.color });
   s.feed.sources = picked.map(([name, url]) => feedSource(name, url));
+  if (category.icon === 'headphones') Object.assign(s.feed, { ordering: 'newest', maxAgeHours: 168 });   // un balado paraît une fois la semaine
   return s;
 }
 
 export const LEAGUES = {
   espn: [['LNH', 'hockey/nhl'], ['NFL', 'football/nfl'], ['NBA', 'basketball/nba'], ['MLB', 'baseball/mlb'], ['MLS', 'soccer/usa.1'],
-    ['LCF', 'football/cfl'], ['WNBA', 'basketball/wnba'], ['Premier League', 'soccer/eng.1'], ['Ligue 1', 'soccer/fra.1'],
+    ['WNBA', 'basketball/wnba'], ['Premier League', 'soccer/eng.1'], ['Ligue 1', 'soccer/fra.1'],
     ['Ligue des champions', 'soccer/uefa.champions']],
   // Ligues HockeyTech : nom, code de la ligue, clé publique de son flux de statistiques.
   hockeytech: [['LHJMQ', 'lhjmq', 'f322673b6bcae299'], ['LPHF', 'pwhl', '446521baf8c38984'], ['OHL', 'ohl', '2976319eb44abe94'],
     ['WHL', 'whl', '41b145a848f4bd67'], ['LAH', 'ahl', '50c2cd9b5e18e390']],
+  cfl: [['LCF', 'cfl']],   // Ligue canadienne de football : le fil de son propre site
   apisports: [['Soccer', 'football'], ['Hockey', 'hockey'], ['Basketball', 'basketball'], ['Baseball', 'baseball'],
     ['Football américain', 'american-football'], ['Rugby', 'rugby'], ['Handball', 'handball'], ['Volleyball', 'volleyball']],
 };
@@ -246,17 +272,20 @@ export const REFRESH_CHOICES = [5, 10, 15, 30, 60, 120];
  * Intervalle propre à un type de section, en minutes ; 0 = suivre l'intervalle par défaut des réglages.
  * Les pointages et les trajets changent vite : ils sont interrogés plus souvent que les nouvelles.
  */
-export const KIND_REFRESH = { feed: 0, weather: 0, api: 0, commute: 5, sports: 5, releases: 120, calendar: 15, hass: 5, stocks: 15, standings: 60 };
+export const KIND_REFRESH = { feed: 0, weather: 0, api: 0, commute: 5, sports: 5, releases: 120, calendar: 15, hass: 5, stocks: 15, standings: 60, mail: 5, links: 5, image: 0, notes: 0 };
 
-export const PROVIDER_LABELS = { espn: 'ESPN', hockeytech: 'HockeyTech', apisports: 'API-Sports' };
+export const PROVIDER_LABELS = { espn: 'ESPN', hockeytech: 'HockeyTech', cfl: 'cfl.ca', apisports: 'API-Sports' };
 
 const GENERAL = { displayName: '', showGreeting: true, showGlance: true, appearance: 'system', accentHex: '#3B82F6',
-  tintedBackdrop: true, language: 'auto', columns: 0, density: 'comfortable', refreshMinutes: 30,
+  tintedBackdrop: true, language: 'auto', columns: 0, density: 'comfortable', textSize: 'normal', refreshMinutes: 30,
+  showBadge: true,        // nombre de nouveautés dans le titre de l'onglet et sur l'icône de l'app
   dimReadArticles: true, units: 'metric',
   singleKeys: true,       // raccourcis à une seule touche (R, E, M…) ; on les désactive quand ils gênent la saisie vocale
   unreadFirst: true,      // les articles nouveaux, puis non lus, passent devant ceux déjà lus
   dedupeArticles: true,   // une même nouvelle n'apparaît qu'une fois par page
   groupTopics: true,      // les articles de sources différentes sur le même sujet sont réunis sous un seul
+  offlineCopy: true,      // une copie des dernières données reste sur l'appareil, pour quand le serveur ne répond pas
+  keepHistory: true,      // les articles ouverts sont retenus dans l'historique de lecture
   readerDefault: false,   // un clic sur un article l'ouvre dans le lecteur intégré plutôt que dans un nouvel onglet
   muteKeywords: '', highlightKeywords: '',   // filtres appliqués à tous les fils
   displaySeconds: 30,     // mode affichage : durée de chaque page (0 = ne pas changer de page)
@@ -265,6 +294,8 @@ const GENERAL = { displayName: '', showGreeting: true, showGlance: true, appeara
   quietHours: false, quietStart: '22:00', quietEnd: '07:00', quietAllowAlerts: true,   // heures calmes : aucune notification, sauf les alertes météo si on le veut
   morningBrief: false, morningTime: '07:00',   // résumé du matin envoyé en notification
   onboarded: true };   // faux pour un profil tout neuf : il est accueilli par quelques questions à sa première visite
+/** Tailles de texte offertes : multiplicateur de toutes les tailles de l'interface. */
+export const TEXT_SIZES = { small: 0.92, normal: 1, large: 1.12, larger: 1.25 };
 const FEED = { sources: [], layout: 'list', ordering: 'balanced', showImages: true, showSummary: false, showSource: true,
   showTime: true, maxAgeHours: 48, includeKeywords: '', excludeKeywords: '', highlightKeywords: '',
   notify: false,     // notification à chaque nouvel article (sur les appareils abonnés)
@@ -272,8 +303,11 @@ const FEED = { sources: [], layout: 'list', ordering: 'balanced', showImages: tr
   playInline: true,  // un clic sur une vidéo YouTube l'ouvre dans Lookout plutôt que sur youtube.com
   youtubeSync: false, youtubeSyncedAt: 0 };   // chaînes tenues à jour d'après les abonnements du compte Google relié
 const WEATHER = { locationName: 'Montréal, Québec', latitude: 45.5019, longitude: -73.5674, showDetails: true,
-  showHourly: true, hourlyCount: 12, showDaily: true, dailyCount: 7, showAlerts: true };
-const COMMUTE = { routes: [], provider: 'osrm', showAlternates: true, tomtomKey: '', hassURL: '', hassToken: '' };
+  showHourly: true, hourlyCount: 12, showDaily: true, dailyCount: 7, showAlerts: true,
+  showAmounts: true, showAir: true, showRadar: true };   // quantités de neige et de pluie, qualité de l'air, bouton du radar
+const COMMUTE = { routes: [], provider: 'osrm', showAlternates: true, tomtomKey: '', hassURL: '', hassToken: '',
+  // Notification quand un trajet est plus long que d'habitude d'au moins `alertExtra` minutes, ces jours-là (0 = dimanche), entre ces heures.
+  alertOn: false, alertStart: '06:30', alertEnd: '09:00', alertDays: [1, 2, 3, 4, 5], alertExtra: 10 };
 const SPORTS = { leagues: [], showYesterday: true, showUpcoming: true, showLogos: true, apiSportsKey: '',
   showStandings: true, liveRefresh: true };
 const API = { url: '', headers: '', itemsPath: '', titlePath: 'title', subtitlePath: '', linkPath: 'url', datePath: '', imagePath: '' };
@@ -303,8 +337,51 @@ export function articleKeys(article) {
   return keys;
 }
 
-/** Mots-clés d'un réglage : séparés par des virgules, comparés sans tenir compte de la casse. */
-export const keywords = (s) => String(s ?? '').split(',').map((k) => k.trim().toLowerCase()).filter(Boolean);
+// --- Comparer des textes ---
+/** Texte ramené à l'essentiel pour être comparé : sans accents ni majuscules, apostrophes et espaces uniformes, ligatures défaites. */
+export function fold(text) {
+  return String(text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[\u2018\u2019\u02bc\u2032\u00b4`]/g, "'").replace(/œ/g, 'oe').replace(/æ/g, 'ae').replace(/[\u00a0\u202f\u2009]/g, ' ');
+}
+/** Mots d'un texte, entourés d'espaces : « L’IA à Trois-Rivières » -> « l ia a trois rivieres ». */
+const wordsOf = (text) => ` ${fold(text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+/** Recherche libre : vrai pour un texte qui contient tous les mots tapés. Null si rien n'est tapé. */
+export function searcher(query) {
+  const words = fold(query).split(/\s+/).filter(Boolean), folded = (hay) => words.every((w) => hay.includes(w));
+  return words.length ? Object.assign((text) => folded(fold(text)), { folded }) : null;   // `folded` : texte déjà ramené à l'essentiel
+}
+
+/** Mots-clés d'un réglage : séparés par des virgules. */
+export const keywords = (s) => (Array.isArray(s) ? s : String(s ?? '').split(',')).map((k) => String(k).trim()).filter(Boolean);
+const finders = new Map();          // réglage -> recherche déjà préparée
+const folded = new WeakMap();       // article -> son texte, sous ses deux formes
+function textsOf(article) {
+  let texts = folded.get(article);
+  if (!texts) { const text = `${article.title ?? ''} ${article.summary ?? ''}`; folded.set(article, texts = { plain: fold(text), words: wordsOf(text) }); }
+  return texts;
+}
+/**
+ * Recherche de mots-clés dans un article. Un mot de trois lettres ou moins doit être entier (« IA » n'est pas dans
+ * « social »), au pluriel près ; un plus long compte dès le début d'un mot (« tarif » : tarifs, tarifaire) ; entre
+ * guillemets, seulement tel quel. Renvoie une fonction (article) -> premier mot-clé trouvé ou null, ou null s'il n'y en a aucun.
+ */
+export function keywordFinder(...settings) {
+  const list = settings.flatMap(keywords), key = list.join('\n');
+  if (!list.length) return null;
+  if (!finders.has(key)) {
+    if (finders.size > 200) finders.clear();
+    const tests = list.map((keyword) => {
+      const quoted = /^["«“]\s*(.+?)\s*["»”]$/.exec(keyword), bare = quoted ? quoted[1] : keyword, plain = fold(bare), words = wordsOf(bare).trim();
+      // Un symbole qui compte (« C++ », « R&D ») ou une écriture sans espaces entre les mots : cherché tel quel.
+      if (!words || /[^\p{L}\p{N}\s'\-\u2010-\u2015]/u.test(plain) || /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(plain)) return [bare, (texts) => texts.plain.includes(plain)];
+      if (quoted) return [bare, (texts) => texts.words.includes(` ${words} `)];
+      if (words.replace(/ /g, '').length <= 3) return [bare, (texts) => ['', 's', 'x'].some((end) => texts.words.includes(` ${words}${end} `))];
+      return [bare, (texts) => texts.words.includes(` ${words}`)];
+    });
+    finders.set(key, (article) => { const texts = textsOf(article); return tests.find(([, test]) => test(texts))?.[0] ?? null; });
+  }
+  return finders.get(key);
+}
 
 /**
  * Filtre des articles d'une section : âge maximal, mots obligatoires, mots exclus (ceux de la section et ceux
@@ -312,13 +389,25 @@ export const keywords = (s) => String(s ?? '').split(',').map((k) => k.trim().to
  * article que la carte n'afficherait pas.
  */
 export function articleFilter(options, general = {}, now = Date.now()) {
-  const include = keywords(options.includeKeywords), exclude = [...keywords(options.excludeKeywords), ...keywords(general.muteKeywords)];
+  const include = keywordFinder(options.includeKeywords), exclude = keywordFinder(options.excludeKeywords, general.muteKeywords);
   const cutoff = options.maxAgeHours > 0 ? now - options.maxAgeHours * 3600e3 : null;
-  return (a) => {
-    if (cutoff && a.date && a.date < cutoff) return false;
-    const haystack = `${a.title} ${a.summary}`.toLowerCase();
-    return (!include.length || include.some((k) => haystack.includes(k))) && !exclude.some((k) => haystack.includes(k));
-  };
+  return (a) => !(cutoff && a.date && a.date < cutoff) && (!include || include(a) !== null) && !(exclude && exclude(a) !== null);
+}
+
+// --- Adresses ---
+const LOCAL_HOST = /^(localhost|[^.]+|.+\.(local|lan|home|internal|localdomain|home\.arpa)|127\.[\d.]+|10\.[\d.]+|192\.168\.[\d.]+|169\.254\.[\d.]+|172\.(1[6-9]|2\d|3[01])\.[\d.]+|\[.+\])$/i;
+/**
+ * Adresse telle qu'on la tape, complétée : « ledevoir.com » -> « https://ledevoir.com », « 192.168.1.5:8123 » ->
+ * « http://192.168.1.5:8123 ». « feed: » et « webcal: » désignent un fichier servi en HTTPS.
+ */
+export function completeURL(text) {
+  let typed = String(text ?? '').trim();
+  typed = typed.replace(/^(?:feed|rss|webcals?):(?:\/\/)?(?=https?:\/\/)/i, '').replace(/^(?:feed|rss|webcals?):\/\//i, 'https://');
+  if (!typed || /^[a-z][a-z0-9+.-]*:\/\//i.test(typed)) return typed;
+  const parts = /^(\[[0-9a-f:.]+\]|[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*)(?::(\d{1,5}))?(?:[/?#].*)?$/iu.exec(typed);
+  if (!parts || !(/[.:]/.test(parts[1]) || parts[2] || /^localhost$/i.test(parts[1]))) return typed;
+  const secure = parts[2] ? ['443', '8443'].includes(parts[2]) : !LOCAL_HOST.test(parts[1]);
+  return `${secure ? 'https' : 'http'}://${typed}`;
 }
 
 /**
@@ -372,7 +461,7 @@ const STOPWORDS = new Set(('avec pour dans plus sans sous vers chez entre apres 
   + 'most some there which while being does make made new news video photos live update').split(' '));
 /** Mots significatifs d'un titre : sans accents ni ponctuation, sans mots courants, pluriels ramenés au singulier. */
 export function topicWords(title) {
-  const text = String(title ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const text = fold(title);
   const words = text.split(/[^a-z0-9]+/);
   // Un pointage (« 6-0 ») distingue un match d'un autre : il compte comme un mot.
   const out = new Set(text.match(/\b\d{1,3}-\d{1,3}\b/g) ?? []);
@@ -421,21 +510,84 @@ export function topicClusters(articles) {
 const CALENDAR = { calendars: [], days: 7, showLocation: true, showEnded: false };
 export const calendarSource = (name = '', url = '') => ({ id: uuid(), name, url, enabled: true, colorHex: '' });
 const STANDINGS = { leagues: [], showStandings: true, showLeaders: true, showTeams: true, upcoming: 5, playoffLine: true, grouping: 'conference', onlyMine: false };
-const HASS = { url: '', token: '', entities: [], allowControl: true };
+const HASS = { url: '', token: '', entities: [], allowControl: true, live: true, showHistory: true };
 export const hassEntity = (entity = '', name = '') => ({ id: uuid(), entity, name, enabled: true });
 /** Domaines Home Assistant qu'un toucher peut actionner, et le service appelé. Les serrures et les alarmes n'en font pas partie. */
 export const HASS_ACTIONS = { light: 'toggle', switch: 'toggle', input_boolean: 'toggle', fan: 'toggle', cover: 'toggle', scene: 'turn_on', script: 'turn_on',
   button: 'press', input_button: 'press', automation: 'trigger' };
+// Liens et services, images, notes et courriels : ces réglages n'existent que dans les sections de leur type.
+const LINKS = { items: [], layout: 'grid', check: true, notify: false };
+export const linkItem = (name = '', url = '') => ({ id: uuid(), name, url, enabled: true, icon: '', check: true, checkURL: '' });
+const IMAGE = { items: [], seconds: 60 };
+export const imageItem = (name = '', url = '') => ({ id: uuid(), name, url, enabled: true, link: '', proxy: false });
+const NOTES = { mode: 'list', text: '', items: [] };
+export const noteItem = (text = '') => ({ id: uuid(), text, done: false });
+const MAIL = { accounts: [], webmail: '', showSender: true, showPreview: false };
+export const mailAccount = () => ({ id: uuid(), name: '', enabled: true, protocol: 'imap', host: '', port: 993, security: 'tls', user: '', password: '', folder: '' });
+const OWN = { links: LINKS, image: IMAGE, notes: NOTES, mail: MAIL };
+/** Intervalles offerts pour une image, en secondes. */
+export const IMAGE_SECONDS = [10, 30, 60, 300, 900, 3600];
+const items = (list, make, max) => (Array.isArray(list) ? list : []).filter((x) => x && typeof x === 'object').map((x) => ({ ...make(), ...x, id: typeof x.id === 'string' && x.id ? x.id : uuid() })).slice(0, max);
+const texts = (obj, keys, max = 500) => { for (const key of keys) obj[key] = String(obj[key] ?? '').slice(0, max); };
+/** Réglages propres aux sections de ces types, complétés et ramenés à ce qui est permis. */
+function ownOptions(s, raw) {
+  for (const kind of Object.keys(OWN)) if (kind !== s.kind) delete s[kind];
+  if (!OWN[s.kind]) return;
+  const o = s[s.kind] = { ...clone(OWN[s.kind]), ...(raw[s.kind] && typeof raw[s.kind] === 'object' ? raw[s.kind] : {}) };
+  if (s.kind === 'links') {
+    o.items = items(o.items, linkItem, 60);
+    for (const x of o.items) texts(x, ['name', 'url', 'icon', 'checkURL']);
+    if (!['grid', 'list'].includes(o.layout)) o.layout = 'grid';
+  } else if (s.kind === 'image') {
+    o.items = items(o.items, imageItem, 20);
+    for (const x of o.items) { texts(x, ['name', 'link']); texts(x, ['url'], 2000); x.proxy = x.proxy === true; }
+    if (!IMAGE_SECONDS.includes(o.seconds)) o.seconds = IMAGE.seconds;
+  } else if (s.kind === 'notes') {
+    o.items = items(o.items, noteItem, 200);
+    for (const x of o.items) { texts(x, ['text'], 300); x.done = x.done === true; }
+    texts(o, ['text'], 20000);
+    if (!['list', 'note'].includes(o.mode)) o.mode = 'list';
+  } else {
+    o.accounts = items(o.accounts, mailAccount, 8);
+    for (const x of o.accounts) {
+      texts(x, ['name', 'host', 'user', 'password', 'folder'], 300);
+      if (!['imap', 'jmap'].includes(x.protocol)) x.protocol = 'imap';
+      if (!['tls', 'starttls', 'none'].includes(x.security)) x.security = 'tls';
+      x.port = Math.min(65535, Math.max(1, Math.round(Number(x.port)) || 993));
+    }
+    texts(o, ['webmail']);
+  }
+}
 const STOCKS = { symbols: [], showChange: true };
 export const stockSymbol = (symbol = '', name = '') => ({ id: uuid(), symbol, name, enabled: true });
 /** Heure « HH:MM » valide, sinon la valeur de repli. */
 const clockTime = (value, fallback) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(value)) ? String(value) : fallback);
+/** Jours de la semaine choisis (0 = dimanche), dans l'ordre ; ceux par défaut si la liste n'en est pas une. */
+export const weekDays = (value, fallback) => (Array.isArray(value) ? [...new Set(value.map(Number))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort() : [...fallback]);
 /** Libellés des codes météo de l'OMM (clés françaises, traduites à l'affichage). */
 export const WMO_LABELS = { 0: 'Dégagé', 1: 'Généralement dégagé', 2: 'Partiellement nuageux', 3: 'Couvert', 45: 'Brouillard', 48: 'Brouillard',
   51: 'Bruine', 53: 'Bruine', 55: 'Bruine', 56: 'Bruine verglaçante', 57: 'Bruine verglaçante', 61: 'Pluie faible', 63: 'Pluie',
-  65: 'Pluie forte', 66: 'Pluie verglaçante', 67: 'Pluie verglaçante', 71: 'Neige faible', 73: 'Neige', 75: 'Neige forte',
+  65: 'Pluie forte', 66: 'Pluie verglaçante', 67: 'Pluie verglaçante', 68: 'Pluie et neige', 69: 'Pluie et neige', 71: 'Neige faible', 73: 'Neige', 75: 'Neige forte',
   77: 'Grains de neige', 80: 'Averses', 81: 'Averses', 82: 'Averses fortes', 85: 'Averses de neige', 86: 'Averses de neige',
   95: 'Orage', 96: 'Orage et grêle', 99: 'Orage et grêle' };
+/** Couleurs d'alerte d'Environnement Canada, de la plus grave à la moins grave : l'ampleur des conséquences attendues. Un bulletin est gris. */
+export const ALERT_COLORS = ['red', 'orange', 'yellow', 'grey'];
+const ALERT_LABELS = { red: 'rouge', orange: 'orange', yellow: 'jaune' };
+export const alertColor = (alert) => (ALERT_LABELS[alert?.color] ? t(ALERT_LABELS[alert.color]) : '');
+/** « Avertissement de neige (jaune) ». */
+export const alertName = (alert) => (alertColor(alert) ? `${alert.name} (${alertColor(alert)})` : alert.name);
+/** Jour d'un instant, dans un fuseau : « 2026-12-01 ». */
+export const dayIn = (ms, timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms);
+/** Prévisions du jour même et des suivants : celles d'hier, quand le service ne répond plus depuis la veille, ne passent pas pour celles d'aujourd'hui. */
+export function daysAhead(weather, now = Date.now()) {
+  const today = dayIn(now, weather?.timeZone);
+  return (weather?.days ?? []).filter((d) => d.date == null || dayIn(d.date, weather.timeZone) >= today);
+}
+/** Prévisions d'aujourd'hui, ou null. */
+export function todayOf(weather, now = Date.now()) {
+  const first = daysAhead(weather, now)[0];
+  return first && (first.date == null || dayIn(first.date, weather.timeZone) === dayIn(now, weather.timeZone)) ? first : null;
+}
 const RELEASES = { country: 'CA', days: 7, showMovies: true, showSeries: true, tmdbKey: '' };
 /** « claude-opus-5-5 » -> « Claude Opus 5.5 ». */
 export const modelName = (id) => String(id ?? '').replace(/^claude-([a-z]+)-(\d+)-(\d+).*$/, (m, family, major, minor) => `Claude ${family[0].toUpperCase()}${family.slice(1)} ${major}.${minor}`);
@@ -445,7 +597,7 @@ export const SUMMARY_MODELS = [['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-
  * Résumé par courriel : un résumé quotidien des sections choisies, envoyé à l'heure dite. Il se règle dans les
  * réglages (rubrique « Résumé par courriel ») et n'a pas de carte sur le tableau de bord.
  */
-const DIGEST = { enabled: false, time: '05:30', emailTo: '', sections: [], model: 'claude-opus-5-5', anthropicKey: '', focus: '', points: 5 };
+const DIGEST = { enabled: false, time: '05:30', days: [0, 1, 2, 3, 4, 5, 6], emailTo: '', sections: [], model: 'claude-opus-5-5', anthropicKey: '', focus: '', points: 5 };
 /** Comment une section entre dans le résumé : matière des points, liste de vidéos, coup d'œil — ou pas du tout (null). */
 export const digestRole = (s) => (s.kind === 'feed' ? (s.feed.youtube ? 'videos' : 'points') : s.kind === 'api' ? 'points'
   : ['weather', 'calendar', 'commute', 'sports'].includes(s.kind) ? 'glance' : null);
@@ -463,7 +615,8 @@ export function newSection(kind, overrides = {}) {
     page: '',     // page du tableau de bord (vide = première page)
     column: -1,   // colonne dans la grille ; -1 = pas encore placée à la main (colonne la moins remplie)
     feed: clone(FEED), weather: clone(WEATHER), commute: clone(COMMUTE), sports: clone(SPORTS), api: clone(API),
-    releases: clone(RELEASES), calendar: clone(CALENDAR), hass: clone(HASS), stocks: clone(STOCKS), standings: clone(STANDINGS), ...overrides };
+    releases: clone(RELEASES), calendar: clone(CALENDAR), hass: clone(HASS), stocks: clone(STOCKS), standings: clone(STANDINGS),
+    ...(OWN[kind] ? { [kind]: clone(OWN[kind]) } : {}), ...overrides };
 }
 
 /** Identifiant de la vidéo dans une adresse YouTube (vidéo, Short ou lien court), ou null. */
@@ -503,6 +656,55 @@ export function parseSubscriptions(text) {
   return [...channels.values()];
 }
 
+// --- OPML : le format d'échange des lecteurs de fils ---
+const xmlText = (text) => String(text ?? '').replace(/&(?:#(\d+)|#x([0-9a-f]+)|(amp|lt|gt|quot|apos));/gi, (m, dec, hex, name) => {
+  try { return name ? { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[name.toLowerCase()] : String.fromCodePoint(dec ? Number(dec) : parseInt(hex, 16)); } catch { return m; }
+});
+/**
+ * Fils d'un fichier OPML, par dossier : [{ name, feeds: [{ name, url }] }] (dossier sans nom : les fils à la racine). Un
+ * dossier dans un dossier compte comme un dossier à part. Un fichier qui n'est pas de l'OPML donne une liste vide.
+ */
+export function parseOPML(text) {
+  const folders = new Map(), path = [], seen = new Set(), source = String(text).slice(0, 5e6);
+  if (!/<opml[\s>]/i.test(source.slice(0, 5000))) return [];
+  const open = /<(\/?)outline(?=[\s/>])/gi;
+  for (let m = open.exec(source); m; m = open.exec(source)) {
+    // Fin de la balise : le premier « > » hors des guillemets, à une distance raisonnable (un fichier mal formé ne fige rien).
+    let end = open.lastIndex, quote = '';
+    for (const limit = Math.min(source.length, end + 6000); end < limit; end++) {
+      const c = source[end];
+      if (quote) { if (c === quote) quote = ''; } else if (c === '"' || c === "'") quote = c; else if (c === '>' || c === '<') break;
+    }
+    if (source[end] !== '>') continue;
+    const inside = source.slice(open.lastIndex, end), selfClosed = inside.endsWith('/');
+    open.lastIndex = end + 1;
+    if (m[1]) { path.pop(); continue; }
+    const attribute = (name) => xmlText((new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(inside) ?? []).slice(1).find((x) => x !== undefined) ?? '').trim();
+    const url = completeURL(attribute('xmlUrl')), name = attribute('title') || attribute('text');
+    if (/^https?:\/\//i.test(url) && !seen.has(url)) {
+      const folder = path.filter(Boolean).at(-1) ?? '';
+      if (!folders.has(folder)) folders.set(folder, []);
+      folders.get(folder).push({ name: (name || new URL(url).hostname).slice(0, 80), url });
+      seen.add(url);
+    }
+    if (!selfClosed) path.push(url ? '' : name.slice(0, 40));
+  }
+  return [...folders].map(([name, feeds]) => ({ name, feeds }));
+}
+/** Fichier OPML de toutes les sections de fils : un dossier par section. */
+export function buildOPML(config) {
+  const x = (text) => String(text ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const folders = config.sections.filter((s) => s.kind === 'feed').map((s) => [t(s.title), s.feed.sources.filter((f) => String(f.url).trim())]).filter(([, feeds]) => feeds.length);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">\n  <head><title>Lookout</title></head>\n  <body>\n${folders.map(([name, feeds]) => `    <outline text="${x(name)}" title="${x(name)}">\n${feeds.map((f) => `      <outline type="rss" text="${x(f.name)}" title="${x(f.name)}" xmlUrl="${x(completeURL(f.url))}"/>\n`).join('')}    </outline>\n`).join('')}  </body>\n</opml>\n`;
+}
+/** Section faite des fils d'un dossier : une section YouTube si ce ne sont que des chaînes. */
+export function sectionFromFeeds(name, feeds, page) {
+  const s = feeds.every((f) => youtubeChannelID(f.url)) ? youtubeSection() : newSection('feed', { title: name });
+  Object.assign(s, { title: name || s.title, page });
+  s.feed.sources = feeds.map((f) => feedSource(f.name, f.url));
+  return s;
+}
+
 /** Nouvelle section prête à l'emploi pour un type donné. */
 export function template(kind) {
   const s = newSection(kind);
@@ -510,6 +712,8 @@ export function template(kind) {
   if (kind === 'commute') s.commute.routes = [commuteRoute('Nouveau trajet')];
   if (kind === 'sports') s.sports.leagues = [league('LNH', 'hockey/nhl')];
   if (kind === 'standings') s.standings.leagues = [league('LNH', 'hockey/nhl')];
+  if (kind === 'links') s.links.items = [['Radio-Canada', 'https://ici.radio-canada.ca/'], ['Wikipédia', 'https://fr.wikipedia.org/'], ['GitHub', 'https://github.com/']].map(([name, url]) => linkItem(name, url));
+  if (kind === 'mail') s.mail.accounts = [mailAccount()];
   if (kind === 'stocks') s.stocks.symbols = [['S&P/TSX', '^GSPTSE'], ['S&P 500', '^GSPC'], ['USD → CAD', 'USDCAD=X'], ['EUR → CAD', 'EURCAD=X']].map(([name, symbol]) => stockSymbol(symbol, name));
   if (kind === 'api') {
     s.title = 'Hacker News';
@@ -546,6 +750,10 @@ export function defaultConfig() {
 
 export const newPage = (name) => ({ id: uuid(), name });
 
+/** Ligues d'une section, complétées. La LCF passait par ESPN, qui ne la suit plus : elle passe par son propre fil. */
+const leagues = (list) => (Array.isArray(list) ? list : []).map((x) => ({ ...league('', ''), ...x, teams: Array.isArray(x.teams) ? x.teams : [] }))
+  .map((x) => ((x.provider ?? 'espn') === 'espn' && /^\/?football\/cfl\/?$/i.test(String(x.path).trim()) ? { ...x, provider: 'cfl', path: 'cfl' } : x));
+
 /** Complète une configuration (importée ou ancienne) avec les valeurs par défaut manquantes. */
 export function normalize(input) {
   if (!input || typeof input !== 'object' || !Array.isArray(input.sections)) throw new Error(t("Ce fichier n'est pas une configuration Lookout valide."));
@@ -558,6 +766,7 @@ export function normalize(input) {
   if (!config.pages.length) config.pages.push(newPage('Accueil'));
   // Intervalle de mise à jour : toujours une valeur offerte dans les réglages (30 minutes sinon).
   if (!REFRESH_CHOICES.includes(config.general.refreshMinutes)) config.general.refreshMinutes = 30;
+  if (!TEXT_SIZES[config.general.textSize]) config.general.textSize = 'normal';
   for (const [key, fallback] of [['quietStart', GENERAL.quietStart], ['quietEnd', GENERAL.quietEnd], ['morningTime', GENERAL.morningTime]]) config.general[key] = clockTime(config.general[key], fallback);
   for (const raw of input.sections) {
     if (!raw || !KINDS[raw.kind]) continue;
@@ -573,20 +782,24 @@ export function normalize(input) {
     s.commute = { ...COMMUTE, ...(raw.commute ?? {}) };
     // Service inconnu ou retiré : on revient au service sans clé.
     if (!['osrm', 'tomtom', 'hass'].includes(s.commute.provider)) s.commute.provider = 'osrm';
+    for (const key of ['alertStart', 'alertEnd']) s.commute[key] = clockTime(s.commute[key], COMMUTE[key]);
+    s.commute.alertDays = weekDays(s.commute.alertDays, COMMUTE.alertDays);
+    s.commute.alertExtra = Math.min(60, Math.max(5, Math.round(Number(s.commute.alertExtra)) || COMMUTE.alertExtra));
     s.commute.routes = (s.commute.routes ?? []).map((x) => ({ ...commuteRoute(), ...x }));
     s.sports = { ...SPORTS, ...(raw.sports ?? {}) };
-    s.sports.leagues = (s.sports.leagues ?? []).map((x) => ({ ...league('', ''), ...x, teams: Array.isArray(x.teams) ? x.teams : [] }));
+    s.sports.leagues = leagues(s.sports.leagues);
     s.api = { ...API, ...(raw.api ?? {}) };
     s.releases = { ...RELEASES, ...(raw.releases ?? {}) };
     s.calendar = { ...CALENDAR, ...(raw.calendar ?? {}) };
     s.calendar.calendars = (Array.isArray(s.calendar.calendars) ? s.calendar.calendars : []).map((x) => ({ ...calendarSource(), ...x }));
     s.standings = { ...STANDINGS, ...(raw.standings ?? {}) };
-    s.standings.leagues = (Array.isArray(s.standings.leagues) ? s.standings.leagues : []).map((x) => ({ ...league('', ''), ...x, teams: Array.isArray(x.teams) ? x.teams : [] }));
+    s.standings.leagues = leagues(s.standings.leagues);
     if (!['conference', 'division'].includes(s.standings.grouping)) s.standings.grouping = 'conference';
     s.hass = { ...HASS, ...(raw.hass ?? {}) };
     s.hass.entities = (Array.isArray(s.hass.entities) ? s.hass.entities : []).filter((x) => x && typeof x === 'object').map((x) => ({ ...hassEntity(), ...x })).slice(0, 60);
     s.stocks = { ...STOCKS, ...(raw.stocks ?? {}) };
     s.stocks.symbols = (Array.isArray(s.stocks.symbols) ? s.stocks.symbols : []).filter((x) => x && typeof x === 'object').map((x) => ({ ...stockSymbol(), ...x })).slice(0, 40);
+    ownOptions(s, raw);
     if (!config.pages.some((p) => p.id === s.page)) s.page = config.pages[0].id;   // page inconnue ou supprimée
     config.sections.push(s);
   }
@@ -596,6 +809,7 @@ export function normalize(input) {
   const known = new Set(config.sections.filter(digestRole).map((x) => x.id));
   digest.sections = [...new Set((Array.isArray(digest.sections) ? digest.sections : []).filter((id) => known.has(id)))];
   digest.time = clockTime(digest.time, DIGEST.time);
+  digest.days = weekDays(digest.days, DIGEST.days);
   if (!SUMMARY_MODELS.some(([id]) => id === digest.model)) digest.model = DIGEST.model;
   digest.points = Math.min(10, Math.max(3, Math.round(Number(digest.points)) || DIGEST.points));
   for (const key of ['emailTo', 'anthropicKey', 'focus']) digest[key] = String(digest[key] ?? '').slice(0, 300);
@@ -615,15 +829,18 @@ function digestFromLegacy(legacy, sections) {
 
 /** Empreinte des réglages qui exigent de retélécharger les données (pas la présentation). */
 export function fetchSignature(s, units) {
-  const data = s.kind === 'feed' ? s.feed.sources : s.kind === 'weather' ? [s.weather.latitude, s.weather.longitude, s.weather.showAlerts]
-    : s.kind === 'commute' ? s.commute
+  const data = s.kind === 'feed' ? s.feed.sources : s.kind === 'weather' ? [s.weather.latitude, s.weather.longitude, s.weather.showAlerts, s.weather.showAir]
+    : s.kind === 'commute' ? { ...s.commute, alertOn: undefined, alertStart: undefined, alertEnd: undefined, alertDays: undefined, alertExtra: undefined }
     : s.kind === 'sports' ? [s.sports.leagues.map((l) => [l.id, l.path, l.enabled, l.provider, l.key]), s.sports.showYesterday, s.sports.showUpcoming, s.sports.apiSportsKey,
       s.sports.showStandings, s.sports.leagues.map((l) => l.teams.map((x) => x.id))]
     : s.kind === 'releases' ? s.releases
     : s.kind === 'calendar' ? [s.calendar.calendars.map((c) => [c.id, c.url, c.enabled, c.name, c.colorHex]), s.calendar.days, s.calendar.showEnded]
-    : s.kind === 'hass' ? [s.hass.url, s.hass.token, s.hass.entities.map((e) => [e.id, e.entity, e.enabled])]
+    : s.kind === 'hass' ? [s.hass.url, s.hass.token, s.hass.entities.map((e) => [e.id, e.entity, e.enabled]), s.hass.showHistory]
     : s.kind === 'standings' ? [s.standings.leagues.map((l) => [l.id, l.name, l.path, l.enabled, l.provider, l.key, l.teams.map((x) => x.id)]), s.standings.showStandings, s.standings.showLeaders, s.standings.showTeams, s.standings.upcoming, s.standings.grouping, s.maxItems]
     : s.kind === 'stocks' ? s.stocks.symbols.map((x) => [x.id, x.symbol, x.enabled])
+    : s.kind === 'links' ? [s.links.check, s.links.items.map((x) => [x.id, x.url, x.enabled, x.check, x.checkURL])]
+    : s.kind === 'mail' ? s.mail.accounts
+    : LOCAL_KINDS.has(s.kind) ? []
     : [s.api, s.title];
   return JSON.stringify([s.kind, units, data]);
 }

@@ -1,15 +1,15 @@
 # Lookout
 
 [![Docker image](https://github.com/gharl77/lookout/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/lookout/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.11.16-blue)
+![Version](https://img.shields.io/badge/version-2026.12.1-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platforms](https://img.shields.io/badge/platforms-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
 *[Français](README.fr.md)*
 
-Lookout is a self-hosted personal dashboard: news, weather, commute times, sports scores, videos and releases
-on a single page. Everything is configured from the web UI — sections, their order, size and sources — and
-every source is either an RSS feed or an API.
+Lookout is a self-hosted personal dashboard: news, weather, commute times, sports scores, videos, podcasts, home, mail
+and services on a single page. Everything is configured from the web UI — sections, their order, size and sources —
+without editing a single file.
 
 ![The Lookout dashboard](docs/images/en/tableau-de-bord.jpg)
 
@@ -21,9 +21,13 @@ every source is either an RSS feed or an API.
 - Works in any browser; on iPhone it can be added to the Home Screen like an app
 - Light and dark themes, accent colour, adjustable density and column count
 - Several pages (tabs), drag-and-drop layout with undo, and a badge on articles published since your last visit
-- Search across every article and calendar, a “Read later” list, filters and followed keywords
-- Calendar (iCal), Home Assistant (states and switches), stocks and currencies, standings and leaders of your leagues
-- Notifications on iPhone, iPad, Mac and PC: weather alerts, your teams' games, new articles, morning summary, quiet hours
+- Follow a site or a topic by pasting its address or a few words; import and export your feeds (OPML); listen to your podcasts
+- Search across every article and calendar, a “Read later” list, a reading history, filters and followed keywords
+- Calendar (iCal), live Home Assistant (states, controls, cameras, curves), stocks and currencies, standings and leaders of your leagues
+- Links and the status of your services, images and cameras, notes and lists, unread mail
+- Notifications on iPhone, iPad, Mac and PC: weather alerts, your teams' games, new articles, unusually long commutes, outages of your services, morning summary, quiet hours
+- Opens offline with the last data received, and right away after a restart
+- Sign in with a password or a passkey (Face ID, Touch ID)
 - Display mode for a wall screen or a TV
 - A new profile is welcomed by a few questions that set up its dashboard
 - Bilingual interface (English / French)
@@ -33,13 +37,21 @@ every source is either an RSS feed or an API.
 
 | Section | Source | Key required |
 |---|---|---|
-| RSS feeds | Any RSS or Atom feed, with keyword filters and four layouts; a catalogue of 23 categories and over 150 feeds | No |
+| RSS feeds and podcasts | Any RSS, Atom or JSON Feed, found from the address of the site; topics followed through Google News; keyword filters and four layouts; a catalogue of 24 categories and over 170 feeds | No |
 | YouTube | Latest videos from your channels, played inside Lookout; list maintained by hand, imported from Google Takeout or synced with a Google account | No (Google client ID for syncing) |
-| Weather | [Open-Meteo](https://open-meteo.com), with Environment Canada alerts | No |
-| Commute | OSRM, TomTom (live traffic) or a Home Assistant sensor | TomTom only |
-| Sports scores | ESPN, HockeyTech (QMJHL, PWHL, OHL, WHL, AHL), API-Sports — pick teams per league, standings, live games refreshed every minute | API-Sports only |
+| Weather | [Open-Meteo](https://open-meteo.com) (stand-in: MET Norway), with amounts, air quality, and Environment Canada alerts and radar | No |
+| Commute | OSRM, TomTom (live traffic) or a Home Assistant sensor, with an alert when a route takes unusually long | TomTom only |
+| Sports scores | ESPN, HockeyTech (QMJHL, PWHL, OHL, WHL, AHL), cfl.ca (CFL), API-Sports — pick teams per league, standings, live games refreshed every minute | API-Sports only |
+| Standings and statistics | ESPN, HockeyTech, cfl.ca — standings, playoff race, leaders, your teams' sheets | No |
+| Calendar | The iCal address of your calendars (Google, iCloud, Outlook, `.ics` files) | No |
+| Home Assistant | Live states, controls, cameras and curves of the entities you choose | Your Home Assistant token |
+| Stocks and currencies | Yahoo Finance | No |
 | JSON API | Any API returning a list, mapped by field path | Depends on the API |
 | Releases | New series seasons (TVmaze) and movies in theatres or upcoming (TMDB) | TMDB only |
+| Links and services | Your favourite addresses, with the status of each service and its certificate | No |
+| Images and cameras | Any self-updating image: webcam, camera on the local network, map | No |
+| Notes and lists | A free note or a checklist, on all your devices | No |
+| Unread mail | Your IMAP or JMAP mailboxes, read-only | App password |
 | Email summary | The essentials of your pages and sections every morning, by Claude (Anthropic API); set up in Settings, no card | Yes, billed per use |
 
 ## Quick start
@@ -93,7 +105,7 @@ questions or click the gear icon to set up your sections.
 
 | Container path | Description |
 |---|---|
-| `/data` | Accounts, sessions, shared keys and one folder per profile (settings, read and saved articles, notification subscriptions). Details in the [administration guide](docs/en/administration.md#what-the-data-folder-holds) |
+| `/data` | Accounts, sessions, shared keys and one folder per profile (settings, read and saved articles, history, notification subscriptions). Details in the [administration guide](docs/en/administration.md#what-the-data-folder-holds) |
 
 ### Environment variables
 
@@ -116,13 +128,15 @@ and password). From then on, only administrators can create accounts.
   of another's, or delete it. Everyone edits their own sections, sources and preferences.
 - **Staying signed in**: once signed in on a device you stay signed in — across restarts and updates — until that
   device is signed out, has not been used for six months, or your password changes. Everyone sees their devices and can
-  sign them out one by one. Sign-in forms are standard, so browsers and password managers can save the password.
+  sign them out one by one. Sign-in forms are standard, so browsers and password managers can save the password. Over
+  HTTPS, a passkey (Face ID, Touch ID) replaces it.
 - **Passwords** are stored hashed (scrypt), never in plain text. Sessions use an `HttpOnly` cookie. A password set
   by an administrator is temporary: the person chooses their own at their next sign-in.
 - **Administrators** can also see who is online, open another profile's dashboard read-only, send a copy of one
   of their sections to other profiles (card ⋯ menu), and provide **shared API keys** (TomTom, API-Sports, TMDB, Anthropic) used by
   profiles that have none of their own. The Anthropic key, the only one billed per use, is offered only to the
-  profiles they choose, with a model ceiling and per-profile spending. A pane lists the failing sources of every profile.
+  profiles they choose, with a model ceiling and per-profile spending. A pane lists the failing sources of every profile;
+  another hides names on the sign-in screen and tells about a new version.
 - **Full backup** (Settings → Backup): one file with every account, each profile's settings and the API keys, which
   can be restored on the same server or on a fresh installation. Keep it somewhere safe: it contains the keys.
   An automatic backup is also written every night to `data/backups/` (fourteen days kept), and copied to a second folder
@@ -142,7 +156,7 @@ The container runs as UID/GID `1000:1000` and must be able to write to `/data`.
 | Tag | Description |
 |---|---|
 | `latest` | Latest build of the `main` branch |
-| `2026.11.16` | A specific release |
+| `2026.12.1` | A specific release |
 | `test` | Development branch, to try things before a release |
 
 Images are built for `linux/amd64` and `linux/arm64`.
@@ -169,7 +183,7 @@ configuration, without keys (**Settings → My data → Export**). See the
 
 Lookout is meant for a home network. Every profile is protected by its own password, but use HTTPS (through a
 reverse proxy) if the network is not fully trusted: without it, passwords travel in clear text. HTTPS is also
-required for notifications and Google sign-in.
+required for notifications, passkeys, offline reading and Google sign-in.
 
 API keys and tokens you enter are write-only: the server never sends them back to the browser (the interface
 shows a mask instead) and they are left out of exported files. They are stored in plain text in
@@ -226,5 +240,6 @@ unwritable data folder. Run the installation checks against any fresh instance w
 
 ## Disclaimer
 
-Personal project. ESPN, HockeyTech and YouTube's public feeds are undocumented interfaces that may change
-without notice. The email summary sends your feeds' headlines to Anthropic. Respect the terms of use of each service you connect.
+Personal project. ESPN, HockeyTech, cfl.ca and the public feeds of YouTube and Google News are undocumented interfaces that may
+change without notice. The data and its licences are named in [Sources and keys](docs/en/sources.md#disclaimer) and in the app
+(*Settings → About*). The email summary sends your feeds' headlines to Anthropic. Respect the terms of use of each service you connect.

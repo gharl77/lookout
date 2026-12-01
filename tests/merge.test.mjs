@@ -1,7 +1,7 @@
 // Réglages modifiés sur deux appareils : réunion des deux versions, sans rien perdre.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { merge, adopt } from '../public/merge.js';
+import { merge, adopt, mergeText, caretAfter } from '../public/merge.js';
 
 const config = () => ({ general: { appearance: 'system', units: 'metric' }, pages: [{ id: 'p1', name: 'Accueil' }], digest: { sections: ['a', 'b'] },
   sections: [{ id: 'a', title: 'A', feed: { sources: [{ id: 's1', url: 'x' }, { id: 's2', url: 'y' }] } }, { id: 'b', title: 'B', feed: { sources: [] } }, { id: 'c', title: 'C', feed: { sources: [] } }] });
@@ -74,4 +74,33 @@ test('les objets qu’un formulaire modifie restent les mêmes', () => {
   delete next.general.units;
   adopt(mine, next);
   assert.ok(!('units' in mine.general));
+});
+
+test('une note écrite sur deux appareils : rien de ce que chacun a ajouté n’est perdu', () => {
+  const cases = [
+    ['a\nb\nc', 'A\nb\nc', 'a\nb\nC', 'A\nb\nC'],                       // à deux endroits
+    ['a\nb', 'a\nb\nmoi', 'a\nb\neux', 'a\nb\nmoi\neux'],                // au même endroit
+    ['a\nb\nc', 'a\nX\nc', 'a\nY\nc', 'a\nX\nY\nc'],                    // la même ligne
+    ['', 'moi', 'eux', 'moi\neux'],
+    ['a\nb', 'b', 'a\nb\nc', 'b\nc'],                                      // retirée ici, ajoutée là
+    ['a\nb\nc', 'a\nc', 'a\nb2\nc', 'a\nb2\nc'],                         // retirée ici, changée là
+    ['a\nb', '', 'a\nb\nc', 'c'],
+    ['bon\njour', 'bonne\njour', 'en haut\nbon\njour\nà la fin', 'en haut\nbonne\njour\nà la fin'],
+  ];
+  for (const [base, mine, theirs, expected] of cases) assert.equal(mergeText(base, mine, theirs), expected, `${mine} + ${theirs}`);
+  const notes = (text, items = []) => ({ sections: [{ id: 's', notes: { mode: 'note', text, items } }] });
+  const [out] = merge(notes('a'), notes('a\nmoi', [{ id: '1' }]), notes('a\neux', [{ id: '2' }])).sections;
+  assert.equal(out.notes.text, 'a\nmoi\neux');
+  assert.equal(out.notes.items.map((x) => x.id).sort().join(''), '12');
+  const long = (k) => Array.from({ length: 9000 }, (_, i) => k + i).join('\n'), at = Date.now();
+  mergeText(long('a'), long('b'), long('c'));
+  assert.ok(Date.now() - at < 3000, 'un texte démesuré ne fige pas la page');
+});
+
+test('le curseur suit sa ligne quand la note change ailleurs', () => {
+  const at = (before, after, where) => { const i = caretAfter(before, after, before.indexOf(where) + where.length); return `${after.slice(0, i)}|${after.slice(i)}`; };
+  assert.equal(at('bon\njour', 'en haut\nbon\njour\nfin', 'bon'), 'en haut\nbon|\njour\nfin');
+  assert.equal(at('a\nb\nc', 'a\nc', 'c'), 'a\nc|');
+  assert.equal(at('a\nb\nc', 'a\nbb\nc', 'b'), 'a\nb|b\nc');
+  assert.equal(at('a', '', 'a'), '|');
 });

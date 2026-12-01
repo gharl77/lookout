@@ -1,15 +1,15 @@
 # Lookout
 
 [![Image Docker](https://github.com/gharl77/lookout/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/lookout/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.11.16-blue)
+![Version](https://img.shields.io/badge/version-2026.12.1-blue)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 ![Plateformes](https://img.shields.io/badge/plateformes-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
 *[English](README.md)*
 
-Lookout est un tableau de bord personnel auto-hébergé : actualités, météo, trajets, pointages sportifs,
-vidéos et sorties sur une seule page. Tout se configure dans l'interface web — les sections, leur ordre, leur
-taille, leurs sources — et chaque source est soit un fil RSS, soit une API.
+Lookout est un tableau de bord personnel auto-hébergé : actualités, météo, trajets, pointages sportifs, vidéos,
+balados, maison, courriels et services sur une seule page. Tout se configure dans l'interface web — les sections, leur
+ordre, leur taille, leurs sources — sans rien écrire dans un fichier.
 
 ![Le tableau de bord de Lookout](docs/images/fr/tableau-de-bord.jpg)
 
@@ -21,9 +21,13 @@ taille, leurs sources — et chaque source est soit un fil RSS, soit une API.
 - Fonctionne dans n'importe quel navigateur ; sur iPhone, s'ajoute à l'écran d'accueil comme une app
 - Thèmes clair et sombre, couleur d'accent, densité et nombre de colonnes réglables
 - Plusieurs pages (onglets), disposition par glisser-déposer avec annulation, et pastille sur les articles parus depuis votre dernière visite
-- Recherche dans tous les articles et les agendas, liste « À lire plus tard », filtres et mots-clés suivis
-- Agenda (iCal), Home Assistant (états et interrupteurs), Bourse et devises, classements et meneurs de vos ligues
-- Notifications sur iPhone, iPad, Mac et PC : alertes météo, matchs de vos équipes, nouveaux articles, résumé du matin, heures calmes
+- Suivre un site ou un sujet en collant son adresse ou quelques mots ; importer et exporter ses fils (OPML) ; écouter ses balados
+- Recherche dans tous les articles et les agendas, liste « À lire plus tard », historique de lecture, filtres et mots-clés suivis
+- Agenda (iCal), Home Assistant en direct (états, commandes, caméras, courbes), Bourse et devises, classements et meneurs de vos ligues
+- Liens et état de vos services, images et caméras, notes et listes, courriels non lus
+- Notifications sur iPhone, iPad, Mac et PC : alertes météo, matchs de vos équipes, nouveaux articles, trajets anormalement longs, pannes de vos services, résumé du matin, heures calmes
+- S'ouvre sans connexion avec les dernières données reçues, et aussitôt après un redémarrage
+- Connexion par mot de passe ou par clé d'accès (Face ID, Touch ID)
 - Mode affichage pour un écran mural ou une télé
 - Un nouveau profil est accueilli par quelques questions qui préparent son tableau de bord
 - Interface bilingue (français / anglais)
@@ -33,13 +37,21 @@ taille, leurs sources — et chaque source est soit un fil RSS, soit une API.
 
 | Section | Source | Clé requise |
 |---|---|---|
-| Fils RSS | N'importe quel fil RSS ou Atom, avec filtres par mots-clés et quatre présentations ; catalogue de 23 catégories et plus de 150 fils | Non |
+| Fils RSS et balados | N'importe quel fil RSS, Atom ou JSON Feed, trouvé à partir de l'adresse du site ; sujets suivis par Google Actualités ; filtres par mots-clés et quatre présentations ; catalogue de 24 catégories et plus de 170 fils | Non |
 | YouTube | Dernières vidéos de vos chaînes, lues dans Lookout ; liste tenue à la main, importée de Google Takeout ou synchronisée avec un compte Google | Non (identifiant client Google pour la synchronisation) |
-| Météo | [Open-Meteo](https://open-meteo.com), avec les alertes d'Environnement Canada | Non |
-| Trajets | OSRM, TomTom (circulation en direct) ou capteur Home Assistant | TomTom seulement |
-| Pointages | ESPN, HockeyTech (LHJMQ, LPHF, OHL, WHL, LAH), API-Sports — choix des équipes par ligue, classement, matchs en direct mis à jour chaque minute | API-Sports seulement |
+| Météo | [Open-Meteo](https://open-meteo.com) (relève : MET Norway), avec les quantités, la qualité de l'air, les alertes et le radar d'Environnement Canada | Non |
+| Trajets | OSRM, TomTom (circulation en direct) ou capteur Home Assistant, avec alerte quand un trajet est anormalement long | TomTom seulement |
+| Pointages | ESPN, HockeyTech (LHJMQ, LPHF, OHL, WHL, LAH), cfl.ca (LCF), API-Sports — choix des équipes par ligue, classement, matchs en direct mis à jour chaque minute | API-Sports seulement |
+| Classements et statistiques | ESPN, HockeyTech, cfl.ca — classements, course aux séries, meneurs, fiche de vos équipes | Non |
+| Agenda | L'adresse iCal de vos calendriers (Google, iCloud, Outlook, fichiers `.ics`) | Non |
+| Home Assistant | États en direct, commandes, caméras et courbes des entités de votre choix | Jeton de votre Home Assistant |
+| Bourse et devises | Yahoo Finance | Non |
 | API JSON | N'importe quelle API qui renvoie une liste, par chemin de champs | Selon l'API |
 | Sorties | Nouvelles saisons de séries (TVmaze) et films en salle ou à venir (TMDB) | TMDB seulement |
+| Liens et services | Vos adresses favorites, avec l'état de chaque service et de son certificat | Non |
+| Images et caméras | Toute image qui se met à jour : webcam, caméra du réseau local, carte | Non |
+| Notes et listes | Une note libre ou une liste à cocher, sur tous vos appareils | Non |
+| Courriels non lus | Vos boîtes IMAP ou JMAP, en lecture seule | Mot de passe d'application |
 | Résumé par courriel | L'essentiel de vos pages et sections chaque matin, par Claude (API d'Anthropic) ; se règle dans les réglages, sans carte | Oui, payante à l'usage |
 
 ## Démarrage rapide
@@ -93,7 +105,7 @@ questions d'accueil ou cliquez sur l'engrenage pour configurer vos sections.
 
 | Chemin dans le conteneur | Description |
 |---|---|
-| `/data` | Comptes, sessions, clés partagées et un dossier par profil (réglages, articles lus et gardés, abonnements aux notifications). Détail dans le [guide d'administration](docs/fr/administration.md#ce-que-contient-le-dossier-de-données) |
+| `/data` | Comptes, sessions, clés partagées et un dossier par profil (réglages, articles lus et gardés, historique, abonnements aux notifications). Détail dans le [guide d'administration](docs/fr/administration.md#ce-que-contient-le-dossier-de-données) |
 
 ### Variables d'environnement
 
@@ -117,14 +129,16 @@ mot de passe). Par la suite, seuls les administrateurs peuvent créer des compte
 - **Rester connecté** : une fois connecté sur un appareil, on le reste — malgré les redémarrages et les mises à
   jour — jusqu'à ce qu'on déconnecte cet appareil, qu'il ne serve plus depuis six mois, ou que le mot de passe change.
   Chacun voit ses appareils et peut les déconnecter un à un. Les formulaires sont standards : le
-  navigateur ou le gestionnaire de mots de passe peut enregistrer le mot de passe.
+  navigateur ou le gestionnaire de mots de passe peut enregistrer le mot de passe. En HTTPS, une clé d'accès (Face ID,
+  Touch ID) le remplace.
 - **Les mots de passe** sont enregistrés hachés (scrypt), jamais en clair. Les sessions utilisent un témoin `HttpOnly`.
   Un mot de passe donné par un administrateur est provisoire : la personne choisit le sien à sa connexion suivante.
 - **Les administrateurs** peuvent aussi voir qui est en ligne, ouvrir le tableau de bord d'un autre profil en
   lecture seule, envoyer une copie d'une de leurs sections à d'autres profils (menu ⋯ de la carte) et fournir des
   **clés d'API partagées** (TomTom, API-Sports, TMDB, Anthropic), utilisées par les profils qui n'ont pas la leur.
   La clé Anthropic, seule facturée à l'usage, n'est offerte qu'aux profils qu'ils choisissent, avec un modèle
-  plafond et un suivi de la dépense par profil. Un onglet liste les sources en panne de tous les profils.
+  plafond et un suivi de la dépense par profil. Un onglet liste les sources en panne de tous les profils ; un autre cache les
+  noms à l'écran de connexion et prévient d'une nouvelle version.
 - **Sauvegarde complète** (Réglages → Sauvegarde) : un seul fichier avec tous les comptes, les réglages de chaque
   profil et les clés d'API, à restaurer sur le même serveur ou sur une installation neuve. Gardez-le en lieu sûr :
   il contient les clés. Une sauvegarde automatique est aussi écrite chaque nuit dans `data/backups/` (quatorze
@@ -145,7 +159,7 @@ Le conteneur tourne avec l'UID/GID `1000:1000` et doit pouvoir écrire dans `/da
 | Étiquette | Description |
 |---|---|
 | `latest` | Dernière construction de la branche `main` |
-| `2026.11.16` | Une version précise |
+| `2026.12.1` | Une version précise |
 | `test` | Branche de développement, pour essayer avant une version |
 
 Les images sont construites pour `linux/amd64` et `linux/arm64`.
@@ -172,7 +186,8 @@ propre configuration, sans les clés (**Réglages → Mes données → Exporter*
 
 Lookout est prévu pour un réseau domestique. Chaque profil est protégé par son mot de passe, mais utilisez
 HTTPS (par un proxy inverse) si le réseau n'est pas entièrement de confiance : sans lui, les mots de passe
-circulent en clair. Le HTTPS est aussi nécessaire aux notifications et à la connexion Google.
+circulent en clair. Le HTTPS est aussi nécessaire aux notifications, aux clés d'accès, à la lecture hors connexion et à la
+connexion Google.
 
 Les clés d'API et les jetons que vous entrez sont en écriture seule : le serveur ne les renvoie jamais au
 navigateur (l'interface affiche un masque à la place) et ils sont absents des fichiers exportés. Ils sont
@@ -230,5 +245,6 @@ reconstruite chaque semaine sur une base à jour.
 
 ## Avertissement
 
-Projet personnel. ESPN, HockeyTech et les fils publics de YouTube sont des interfaces non documentées,
-qui peuvent changer sans préavis. Le résumé par courriel envoie les titres de vos fils à Anthropic. Respectez les conditions d'utilisation de chaque service que vous branchez.
+Projet personnel. ESPN, HockeyTech, cfl.ca et les fils publics de YouTube et de Google Actualités sont des interfaces non
+documentées, qui peuvent changer sans préavis. Les données et leurs licences sont nommées dans
+[Sources et clés](docs/fr/sources.md#avertissement) et dans l'application (*Réglages → À propos*). Le résumé par courriel envoie les titres de vos fils à Anthropic. Respectez les conditions d'utilisation de chaque service que vous branchez.

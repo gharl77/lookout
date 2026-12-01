@@ -68,7 +68,7 @@ test('une ancienne carte « Résumé du jour » devient les réglages du résum�
     summary: { anthropicKey: 'cle-secrete', model: 'claude-sonnet-5-5', sections: [tech.id], focus: 'le Québec', time: '06:15', email: true, emailTo: 'moi@exemple.test' } };
   const config = normalize({ sections: [weather, news, tech, hidden, old] });
   assert.ok(!config.sections.some((s) => s.kind === 'summary'));   // la carte a disparu
-  assert.deepEqual(config.digest, { enabled: true, time: '06:15', emailTo: 'moi@exemple.test', sections: [weather.id, tech.id], model: 'claude-sonnet-5-5', anthropicKey: 'cle-secrete', focus: 'le Québec', points: 7 });
+  assert.deepEqual(config.digest, { enabled: true, time: '06:15', days: [0, 1, 2, 3, 4, 5, 6], emailTo: 'moi@exemple.test', sections: [weather.id, tech.id], model: 'claude-sonnet-5-5', anthropicKey: 'cle-secrete', focus: 'le Québec', points: 7 });
   // « Toutes mes sections » : les sections affichées, pas les masquées. Sans courriel réglé, le résumé reste coupé.
   const all = normalize({ sections: [weather, news, tech, hidden, { ...old, summary: { ...old.summary, sections: [], email: false } }] });
   assert.deepEqual(all.digest.sections, [weather.id, news.id, tech.id]);

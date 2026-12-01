@@ -5,16 +5,17 @@
 //
 // Usage :
 //   DATA_DIR=/tmp/lookout-demo PORT=8090 node server.js &
-//   node scripts/doc-screenshots.mjs http://127.0.0.1:8090
+//   node scripts/doc-screenshots.mjs http://localhost:8090   (« localhost », et non son adresse : les clés d'accès y sont offertes)
 //
 // Les images des articles et les logos d'équipes sont désactivés dans la démonstration : les captures ne
 // reprennent ainsi aucune photo de presse ni aucun logo. La maison et l'agenda sont inventés (voir « Démonstration »).
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { launchChrome } from './browser.mjs';
-import { defaultConfig, normalize, newSection, youtubeSection, youtubeFeedURL, feedSource, hassEntity, stockSymbol, calendarSource, league, newPage, categorySection, digestRole, FEED_CATALOG } from '../public/shared.js';
+import { defaultConfig, normalize, newSection, youtubeSection, youtubeFeedURL, feedSource, hassEntity, stockSymbol, calendarSource, linkItem, imageItem, noteItem, mailAccount, league, newPage, categorySection, digestRole, FEED_CATALOG } from '../public/shared.js';
 import { EN } from '../public/i18n.js';
 
 const base = (process.argv[2] ?? 'http://127.0.0.1:8090').replace(/\/+$/, '');
@@ -37,22 +38,57 @@ async function call(pathname, { method = 'GET', body } = {}) {
 // --- Démonstration ---
 // Textes propres à la démonstration ; les autres viennent du dictionnaire de l'interface.
 const DEMO = { Loisirs: 'Leisure', Maison: 'House', "Vers l'aéroport": 'To the airport', 'Ancien fil': 'Old feed', 'Température du salon': 'Living room', 'Humidité de la chambre': 'Bedroom humidity', "Porte d'entrée": 'Front door', 'Lumières de la cuisine': 'Kitchen lights',
-  'Thermostat': 'Thermostat', 'Aspirateur': 'Vacuum', 'Scène du soir': 'Evening scene', 'Dollar canadien': 'Canadian dollar', 'Dentiste': 'Dentist', 'Réunion du mardi': 'Tuesday meeting', 'Souper chez Camille': 'Dinner at Camille’s', 'Cours de natation': 'Swimming lesson', 'Vacances': 'Holidays', 'Famille': 'Family' };
+  'Thermostat': 'Thermostat', 'Aspirateur': 'Vacuum', 'Scène du soir': 'Evening scene', 'Dollar canadien': 'Canadian dollar', 'Dentiste': 'Dentist', "Réunion d'équipe": 'Team meeting', 'Souper chez Camille': 'Dinner at Camille’s', 'Cours de natation': 'Swimming lesson', 'Vacances': 'Holidays', 'Famille': 'Family',
+  'Au quotidien': 'Every day', 'Mes services': 'My services', 'Routeur': 'Router', 'Sauvegardes': 'Backups', 'Imprimante': 'Printer', 'Photos': 'Photos', 'Musique': 'Music', 'Épicerie': 'Groceries', 'Lait': 'Milk', 'Pain de blé entier': 'Whole wheat bread', 'Pommes': 'Apples', 'Café': 'Coffee', 'Piles AA': 'AA batteries',
+  'Vue du lac': 'Lake view', 'Courriels': 'Mail', 'Personnel': 'Personal', 'Rendez-vous confirmé pour jeudi': 'Appointment confirmed for Thursday', 'Votre colis arrive demain': 'Your parcel arrives tomorrow', 'Photos de la fin de semaine': 'Photos from the weekend', 'Clinique dentaire': 'Dental clinic', 'Livraison': 'Delivery' };
 const translator = (lang) => (text) => (lang === 'en' ? DEMO[text] ?? EN[text] ?? text : text);
 
-/** Faux Home Assistant et faux agenda, servis par ce script : aucune vraie maison ne figure dans les captures. */
+/** Un paysage dessiné point par point (ciel, soleil, collines, lac) : l'image de la fausse webcam, en PNG. */
+function landscape(width = 640, height = 360) {
+  const rows = Buffer.alloc((width * 3 + 1) * height), mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+  const hill = (x, base, amp, f, shift) => base + amp * (Math.sin(x / f + shift) + 0.5 * Math.sin(x / (f * 0.43) + shift * 2));
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    let color = mix([64, 124, 190], [248, 206, 150], Math.min(1, y / (height * 0.62)));
+    const sun = Math.hypot(x - width * 0.7, y - height * 0.36);
+    if (sun < 90) color = mix([255, 240, 200], color, Math.min(1, Math.max(0, (sun - 22) / 68)));
+    if (y > hill(x, height * 0.55, 14, 70, 1)) color = [112, 132, 160];
+    if (y > hill(x, height * 0.62, 12, 48, 3)) color = [74, 102, 118];
+    if (y > height * 0.72) color = mix([210, 178, 148], [70, 112, 152], Math.min(1, (y - height * 0.72) / (height * 0.2) + 0.06 * Math.sin(y * 1.7 + x / 23)));
+    if (y > hill(x, height * 0.93, 8, 60, 5)) color = [38, 62, 52];
+    rows.set(color.map((v) => Math.max(0, Math.min(255, Math.round(v)))), y * (width * 3 + 1) + 1 + x * 3);
+  }
+  const chunk = (type, data) => { const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(body.length + 8); out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(zlib.crc32(body), body.length + 4); return out; };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0); head.writeUInt32BE(height, 4); head.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+/** Faux Home Assistant, faux agenda, fausse boîte de courriel et faux services, servis par ce script : aucune vraie maison ne figure dans les captures. */
 async function demoServer() {
   const states = { 'sensor.salon': ['21.4', { unit_of_measurement: '°C', device_class: 'temperature' }], 'sensor.chambre': ['43', { unit_of_measurement: '%', device_class: 'humidity' }], 'binary_sensor.entree': ['off', { device_class: 'door' }],
-    'light.cuisine': ['on', {}], 'climate.thermostat': ['heat', { current_temperature: 21, temperature: 22 }], 'vacuum.robot': ['docked', { battery_level: 98 }], 'scene.soir': ['unknown', {}] };
+    'light.cuisine': ['on', { supported_color_modes: ['brightness'], brightness: 166 }], 'climate.thermostat': ['heat', { current_temperature: 21, temperature: 22, hvac_modes: ['off', 'heat', 'auto'], min_temp: 7, max_temp: 30, target_temp_step: 0.5 }], 'vacuum.robot': ['docked', { battery_level: 98, supported_features: 8220 }], 'scene.soir': ['unknown', {}] };
+  const picture = landscape();
   let lang = 'fr';
   const server = http.createServer((q, r) => {
     const entity = /^\/api\/states\/(.+)$/.exec(q.url)?.[1], state = (id) => ({ entity_id: id, state: states[id][0], attributes: { friendly_name: id, ...states[id][1] } });
     if (entity && states[entity]) return r.end(JSON.stringify(state(entity)));
     if (q.url === '/api/states') return r.end(JSON.stringify(Object.keys(states).map(state)));
+    const u = new URL(q.url, 'http://demo'), tell = translator(lang), hour = 3600e3;
+    if (u.pathname.startsWith('/api/history/')) return r.end(JSON.stringify(u.searchParams.get('filter_entity_id').split(',').map((id) => Array.from({ length: 96 }, (_, i) => ({ ...(i ? {} : { entity_id: id }),
+      state: String(Number(states[id]?.[0]) * (1 + 0.05 * Math.sin(i / 11) + 0.02 * Math.sin(i / 3))), last_changed: new Date(Date.now() - (96 - i) * hour / 4).toISOString() })))));
+    if (u.pathname === '/webcam.png') { r.writeHead(200, { 'Content-Type': 'image/png' }); return r.end(picture); }
+    if (u.pathname.startsWith('/service/')) { r.writeHead(u.pathname.endsWith('panne') ? 503 : 200); return r.end('ok'); }
+    if (u.pathname === '/.well-known/jmap') return r.end(JSON.stringify({ apiUrl: '/jmap/', primaryAccounts: { 'urn:ietf:params:jmap:mail': 'demo' } }));
+    if (u.pathname === '/jmap/') {
+      const letters = [['Clinique dentaire', 'Rendez-vous confirmé pour jeudi', 0.4], ['Livraison', 'Votre colis arrive demain', 2], ['Camille', 'Photos de la fin de semaine', 5]].map(([from, subject, ago], i) => ({ id: String(i), from: [{ name: tell(from) }], subject: tell(subject), receivedAt: new Date(Date.now() - ago * hour).toISOString(), preview: '' }));
+      let text = '';
+      q.on('data', (part) => { text += part; });
+      return q.on('end', () => r.end(JSON.stringify({ methodResponses: JSON.parse(text).methodCalls.map(([name, , id]) => [name, name === 'Mailbox/get' ? { list: [{ id: 'in', name: 'Inbox', role: 'inbox', unreadEmails: letters.length }] } : name === 'Email/get' ? { list: letters } : { ids: letters.map((l) => l.id) }, id]) })));
+    }
     if (q.url.startsWith('/agenda')) {
       const tr = translator(lang), at = (day, hour) => { const d = new Date(); d.setDate(d.getDate() + day); d.setHours(hour, hour === 9 ? 30 : 0, 0, 0); return d.toISOString().replace(/[-:]|\.\d+/g, ''); };
       const event = (title, day, hour, place = '') => `BEGIN:VEVENT\r\nUID:${title}\r\nDTSTART:${at(day, hour)}\r\nDTEND:${at(day, hour + 1)}\r\nSUMMARY:${tr(title)}\r\n${place ? `LOCATION:${place}\r\n` : ''}END:VEVENT\r\n`;
-      return r.end(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${event('Réunion du mardi', 1, 9, 'Zoom')}${event('Dentiste', 1, 14)}${event('Cours de natation', 2, 17)}${event('Souper chez Camille', 4, 18)}END:VCALENDAR\r\n`);
+      return r.end(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${event("Réunion d'équipe", 1, 9, 'Zoom')}${event('Dentiste', 1, 14)}${event('Cours de natation', 2, 17)}${event('Souper chez Camille', 4, 18)}END:VCALENDAR\r\n`);
     }
     r.writeHead(404); return r.end('{}');
   });
@@ -65,8 +101,8 @@ function demoConfig(lang, home) {
   const tr = translator(lang);
   const config = normalize(defaultConfig());
   Object.assign(config.general, { onboarded: true, displayName: 'Alex', appearance: 'light', language: lang });
-  const second = newPage(tr('Loisirs')), third = newPage(tr('Maison'));
-  config.pages.push(second, third);
+  const second = newPage(tr('Loisirs')), third = newPage(tr('Maison')), fourth = newPage(tr('Au quotidien'));
+  config.pages.push(second, third, fourth);
   for (const s of config.sections) {
     // En anglais, des fils en anglais : ceux de la même catégorie du catalogue.
     const category = lang === 'en' && s.kind === 'feed' && FEED_CATALOG.find((c) => c.name === (s.title === 'À la une' ? 'Actualités' : s.title));
@@ -96,7 +132,14 @@ function demoConfig(lang, home) {
   calendar.calendar.calendars = [{ ...calendarSource(tr('Famille'), `${home}/agenda-${lang}.ics`) }];
   stocks.stocks.symbols = [stockSymbol('^GSPTSE', 'TSX'), stockSymbol('^GSPC', 'S&P 500'), stockSymbol('CADUSD=X', tr('Dollar canadien')), stockSymbol('GC=F', lang === 'en' ? 'Gold' : 'Or')];
   standings.standings.leagues = [{ ...league(tr('LNH'), 'hockey/nhl'), teams: [{ id: 'MTL', name: 'Montreal Canadiens' }] }];
-  config.sections.push(youtube, ...extras, standings, hass, calendar, stocks);
+  // Quatrième page : les services de la maison, une liste, une webcam et les courriels.
+  const daily = (kind, title, options, extra = {}) => { const s = newSection(kind, { page: fourth.id, ...extra }); s.title = tr(title); Object.assign(s[kind], options); return s; };
+  const service = (name, icon, where = 'ok') => ({ ...linkItem(tr(name), `${home}/service/${where}`), icon });
+  const links = daily('links', 'Mes services', { items: [service('Home Assistant', 'house.fill'), service('Routeur', 'antenna.radiowaves.left.and.right'), service('NAS', 'square.grid.2x2.fill'), service('Photos', 'camera.fill'), service('Musique', 'music.note'), service('Sauvegardes', 'bookmark.fill'), service('Imprimante', 'doc.text.fill', 'panne')] });
+  const notes = daily('notes', 'Épicerie', { mode: 'list', items: ['Lait', 'Pain de blé entier', 'Pommes', 'Café', 'Piles AA'].map((x, i) => ({ ...noteItem(tr(x)), done: i > 2 })) });
+  const webcam = daily('image', 'Vue du lac', { items: [imageItem('', `${home}/webcam.png`)] });
+  const mail = daily('mail', 'Courriels', { webmail: 'https://mail.example.com', accounts: [{ ...mailAccount(), name: tr('Personnel'), protocol: 'jmap', host: home, password: 'demonstration' }] });
+  config.sections.push(youtube, ...extras, standings, hass, calendar, stocks, links, webcam, notes, mail);
   Object.assign(config.digest, { enabled: true, time: '06:30', emailTo: 'alex@example.com', sections: config.sections.filter((s) => digestRole(s) && s.page !== second.id).map((s) => s.id) });
   return normalize(config);
 }
@@ -138,6 +181,11 @@ async function capture(lang, browser, newcomer, home) {
   await settled();
   await shot('tableau-de-bord');
 
+  // Météo : la carte et son radar (au Canada)
+  await browser.run(`const card = [...document.querySelectorAll('.card')].find((c) => c.querySelector('.w-foot')); card.scrollIntoView({ block: 'center' }); ${WAIT(300)} card.querySelector('.w-foot .btn')?.click(); ${WAIT(9000)}`);
+  await shot('meteo');
+  await browser.run(`${CLOSE} ${WAIT(400)} window.scrollTo(0, 0); ${WAIT(300)}`);
+
   // Menu d'une carte
   await browser.run(`const card = [...document.querySelectorAll('.card')].find((c) => c.querySelector('.article-row')); card.scrollIntoView({ block: 'start' }); window.scrollBy(0, -80); ${WAIT(300)} [...card.querySelectorAll('.card-head button')].pop().click(); ${WAIT(400)}`);
   await shot('menu-carte');
@@ -146,11 +194,21 @@ async function capture(lang, browser, newcomer, home) {
   // Mode Organiser
   await browser.run(`document.getElementById('btn-edit').click(); ${WAIT(500)}`);
   await shot('organiser');
-  await browser.run(`document.getElementById('btn-edit').click(); ${WAIT(300)}`);
+  // Suivre un site : plusieurs fils trouvés à son adresse
+  await browser.run(`document.querySelector('.palette .pal').click(); ${WAIT(500)} const field = document.querySelector('.dialog input.field'); field.value = ${JSON.stringify(lang === 'en' ? 'theguardian.com' : 'ledevoir.com')}; field.dispatchEvent(new Event('input', { bubbles: true })); field.closest('form').requestSubmit(); ${WAIT(6000)}`);
+  await shot('site-ou-sujet');
+  await browser.run(`${CLOSE} ${WAIT(400)}`);
+  await browser.open('/', 2500);
+  await settled();
 
   // À lire plus tard : on garde trois articles, puis on ouvre la liste
   await browser.run(`for (const i of [0, 1, 2]) { document.querySelectorAll('[data-act=save]')[i].click(); ${WAIT(600)} } document.getElementById('btn-saved').click(); ${WAIT(500)}`);
   await shot('a-lire-plus-tard');
+  await browser.run(CLOSE + WAIT(300));
+
+  // Historique : une douzaine d'articles ouverts, sans quitter la page
+  await browser.run(`const config = await (await fetch('/api/config')).json(); for (const s of config.sections.filter((x) => x.kind === 'feed').slice(0, 4)) { const p = await (await fetch('/api/section/' + s.id)).json(); for (const a of (p.articles ?? []).slice(0, 3)) await fetch('/api/history', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'lookout' }, body: JSON.stringify({ add: { id: a.id, title: a.title, link: a.link, source: a.source, date: a.date } }) }); } document.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true })); ${WAIT(900)}`);
+  await shot('historique');
   await browser.run(CLOSE + WAIT(300));
 
   // Recherche
@@ -169,6 +227,12 @@ async function capture(lang, browser, newcomer, home) {
   await browser.run(`const style = document.createElement('style'); style.textContent = '.st .logo { display: none; }'; document.head.append(style); window.scrollTo(0, 0); ${WAIT(500)}`);
   await shot('maison');
 
+  // Quatrième page : liens et services, image, liste, courriels
+  await browser.run(`${CLICK('.page-tab', tr('Au quotidien'))} ${WAIT(2500)}`);
+  await settled();
+  await browser.run(`window.scrollTo(0, 0); ${WAIT(800)}`);
+  await shot('cartes');
+
   // Réglages
   const pane = async (label, name, wait = 700, extra = '') => {
     await browser.run(`${CLICK('.s-nav-item', tr(label))} ${WAIT(wait)} ${extra}`);
@@ -185,6 +249,7 @@ async function capture(lang, browser, newcomer, home) {
   await pane('Mon compte', 'reglages-compte', 1200, `const pane = document.querySelector('.s-pane'); pane.scrollTop = pane.scrollHeight; ${WAIT(300)}`);
   await pane('Mode affichage', 'reglages-affichage');
   await pane('Profils', 'reglages-profils', 1800);
+  await pane('Serveur', 'reglages-serveur', 1200);
   await pane('Clés partagées', 'reglages-cles', 1800);
   await pane('État des sources', 'reglages-sources', 1800);
   await pane('Sauvegarde', 'reglages-sauvegarde');

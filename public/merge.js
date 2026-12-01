@@ -42,10 +42,57 @@ function mergeValues(base, mine, theirs) {
   return ordered([...b], [...m], [...t], kept);
 }
 
+/**
+ * Ce qu'une version d'un texte a fait de l'ancienne, ligne par ligne : les lignes gardées, et celles ajoutées avant chacune
+ * (la plus longue suite commune des deux dit lesquelles sont les mêmes).
+ */
+function edits(before, after) {
+  const kept = new Array(before.length).fill(false), added = Array.from({ length: before.length + 1 }, () => []);
+  let from = 0, tail = 0;
+  while (from < Math.min(before.length, after.length) && before[from] === after[from]) kept[from++] = true;
+  while (tail < Math.min(before.length, after.length) - from && before.at(-1 - tail) === after.at(-1 - tail)) kept[before.length - 1 - tail++] = true;
+  const n = before.length - tail - from, m = after.length - tail - from;
+  if (n * m > 1e6) { added[from].push(...after.slice(from, from + m)); return { kept, added }; }   // trop long : tout le milieu est remplacé
+  const best = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) best[i][j] = before[from + i] === after[from + j] ? best[i + 1][j + 1] + 1 : Math.max(best[i + 1][j], best[i][j + 1]);
+  let i = 0, j = 0;
+  while (j < m) {
+    if (i < n && before[from + i] === after[from + j]) { kept[from + i++] = true; j++; }
+    else if (i < n && best[i + 1][j] >= best[i][j + 1]) i++;
+    else added[from + i].push(after[from + j++]);
+  }
+  return { kept, added };
+}
+/** Texte d'une note écrit sur deux appareils : ce que chacun a ajouté est gardé, ce que l'un a retiré l'est. Au même endroit, les lignes d'ici viennent d'abord. */
+export function mergeText(base, mine, theirs) {
+  const lines = (text) => (text === '' ? [] : String(text).split('\n')), b = lines(base), m = edits(b, lines(mine)), t = edits(b, lines(theirs)), out = [];
+  for (let i = 0; i <= b.length; i++) {
+    out.push(...m.added[i], ...t.added[i].filter((line) => !m.added[i].includes(line)));
+    if (i < b.length && m.kept[i] && t.kept[i]) out.push(b[i]);
+  }
+  return out.join('\n');
+}
+/** Position du curseur dans un texte dont des lignes ont été ajoutées ou retirées : il suit sa ligne. */
+export function caretAfter(before, after, at) {
+  const old = before.split('\n'), next = after.split('\n'), { kept, added } = edits(old, next), row = before.slice(0, at).split('\n').length - 1;
+  let line = added[row].length, column = at - old.slice(0, row).reduce((n, x) => n + x.length + 1, 0);
+  for (let i = 0; i < row; i++) line += added[i].length + (kept[i] ? 1 : 0);
+  if (!kept[row] && added[row].length) line--;   // sa ligne a été remplacée : celle qui a pris sa place
+  line = Math.min(line, next.length - 1);
+  column = Math.min(column, next[line].length);
+  return next.slice(0, line).reduce((n, x) => n + x.length + 1, 0) + column;
+}
+/** Le contenu d'une section « Notes et listes ». */
+const isNotes = (x) => isObject(x) && typeof x.text === 'string' && typeof x.mode === 'string' && Array.isArray(x.items);
+
 /** Réunit deux versions. Quand les deux ont changé la même valeur, le geste fait ici l'emporte. */
 export function merge(base, mine, theirs) {
   if (same(mine, theirs) || same(theirs, base)) return mine;
   if (same(mine, base)) return theirs;
+  if (isNotes(mine) && isNotes(theirs) && isNotes(base) && mine.text !== theirs.text && mine.text !== base.text && theirs.text !== base.text) {
+    const text = mergeText(base.text, mine.text, theirs.text);
+    return merge({ ...base, text: '' }, { ...mine, text }, { ...theirs, text });
+  }
   if (isObject(mine) && isObject(theirs)) {
     const b = isObject(base) ? base : {}, out = {};
     for (const key of new Set([...Object.keys(theirs), ...Object.keys(mine)])) {

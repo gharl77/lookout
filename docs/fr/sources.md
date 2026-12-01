@@ -8,21 +8,27 @@ D'où viennent les données de chaque section, ce qui demande une clé, et comme
 
 | Section | Service | Clé | Coût |
 |---|---|---|---|
-| Fils RSS | Le site de chaque fil | Aucune | Gratuit |
+| Fils RSS, balados | Le site de chaque fil | Aucune | Gratuit |
+| Sujet suivi | Google Actualités (fils publics) | Aucune | Gratuit |
 | YouTube | Fils publics de chaque chaîne | Aucune | Gratuit |
 | YouTube, synchronisation | API YouTube (Google) | Identifiant client Google (administrateur) | Gratuit |
-| Météo | Open-Meteo ; alertes d'Environnement Canada | Aucune | Gratuit |
+| Météo, qualité de l'air | Open-Meteo ; MET Norway en relève | Aucune | Gratuit |
+| Alertes et radar | Environnement Canada ; carte de Ressources naturelles Canada | Aucune | Gratuit |
+| Recherche de lieux | Open-Meteo (GeoNames), Zippopotam (codes postaux), OpenStreetMap | Aucune | Gratuit |
 | Trajets | OSRM | Aucune | Gratuit |
 | Trajets | TomTom | Clé | Forfait gratuit |
 | Trajets | Home Assistant | Adresse et jeton | Le vôtre |
-| Pointages | ESPN, HockeyTech | Aucune | Gratuit |
+| Pointages | ESPN, HockeyTech, cfl.ca (LCF) | Aucune | Gratuit |
 | Pointages | API-Sports | Clé | Forfait gratuit : 100 requêtes par jour et par sport |
-| Classements et statistiques | ESPN, HockeyTech | Aucune | Gratuit |
+| Classements et statistiques | ESPN, HockeyTech, cfl.ca | Aucune | Gratuit |
 | Agenda | L'adresse iCal de chaque calendrier | Aucune | Gratuit |
 | Home Assistant | Votre propre Home Assistant | Adresse et jeton d'accès longue durée | Le vôtre |
 | Bourse et devises | Yahoo Finance (service sans garantie) | Aucune | Gratuit |
 | Sorties, séries | TVmaze | Aucune | Gratuit |
 | Sorties, films | TMDB | Clé | Gratuit |
+| Liens et services | Les adresses que vous donnez | Aucune | Gratuit |
+| Images et caméras | Les adresses que vous donnez | Aucune | Gratuit |
+| Courriels non lus | Votre serveur de courriel (IMAP ou JMAP) | Mot de passe d'application ou jeton | Le vôtre |
 | Résumé par courriel, résumé d'article | API d'Anthropic (Claude) | Clé | **Payant à l'usage** |
 | API JSON | L'API de votre choix | Selon l'API | Selon l'API |
 
@@ -77,6 +83,22 @@ et jamais plus d'une fois par heure et par section.
 3. Dans la section Trajets, choisissez *Home Assistant*, donnez l'adresse, le jeton, et pour chaque trajet le
    nom de l'entité (par exemple `sensor.waze_travail`).
 
+### Courriels non lus
+
+Utilisez toujours un **mot de passe d'application** (ou un jeton), jamais le mot de passe principal du compte : il se révoque
+sans toucher au reste.
+
+| Fournisseur | Serveur | Où créer le mot de passe |
+|---|---|---|
+| Gmail | IMAP, `imap.gmail.com` | Compte Google → Sécurité → Validation en deux étapes → Mots de passe des applications |
+| iCloud | IMAP, `imap.mail.me.com` | `account.apple.com` → Connexion et sécurité → Mots de passe pour application |
+| Fastmail | JMAP, `https://api.fastmail.com` | Réglages → Confidentialité et sécurité → Jetons d'API (lecture du courriel) |
+| Stalwart, autre serveur JMAP | JMAP, l'adresse de votre serveur | Un jeton, ou l'utilisateur et un mot de passe d'application |
+| Autre fournisseur | IMAP, le serveur qu'il indique (port 993, TLS) | Selon le fournisseur |
+
+Outlook.com et Microsoft 365 n'acceptent plus de mot de passe en IMAP : ils ne peuvent pas être lus ainsi. Laissez
+*Utilisateur* vide pour un jeton JMAP.
+
 ### Google (abonnements YouTube)
 
 C'est l'administrateur qui crée l'identifiant client : voir le
@@ -99,16 +121,17 @@ La liste ne suit pas vos futurs abonnements : ajoutez une nouvelle chaîne à la
 
 ## Le catalogue de fils
 
-*Suggestions*, dans une section de fils, propose 23 catégories :
+*Suggestions*, dans une section de fils, propose 24 catégories :
 
 Actualités · International · Politique · Économie · Techno · Intelligence artificielle · Science · Espace ·
 Santé · Environnement · Sports · Culture · Films · Séries et télé · Musique · Livres · Jeux vidéo · Auto ·
-Cuisine · Voyage · Maison et art de vivre · Photo et design · Humour
+Cuisine · Voyage · Maison et art de vivre · Photo et design · Humour · Balados
 
 Chaque fil a été vérifié avec le lecteur de Lookout au moment de son ajout. Un site peut changer d'adresse
 ensuite : la rubrique *État des sources* le signale à l'administrateur.
 
-N'importe quel autre fil RSS ou Atom se colle par son adresse.
+N'importe quel autre fil RSS, Atom ou JSON Feed se colle par son adresse. Celle d'un site suffit le plus souvent : Lookout
+lit sa page d'accueil, y trouve le fil annoncé, et essaie à défaut les adresses habituelles.
 
 ## API JSON
 
@@ -135,11 +158,20 @@ Lookout ménage les sources.
   rechargements ou de profils qui la regardent.
 - *Mettre à jour maintenant* force une demande, au plus une fois par minute.
 - Après une erreur, un nouvel essai a lieu deux minutes plus tard (quinze pour le résumé).
+- Home Assistant *en direct* est redemandé toutes les 30 secondes, et seulement tant qu'une page l'affiche. Une image l'est au
+  rythme choisi, dans les mêmes conditions.
+- L'état des services surveillés est vérifié à l'intervalle de leur section.
+- Un mot de passe de courriel ou un jeton Home Assistant refusé n'est pas présenté de nouveau avant une heure, pour ne pas faire
+  bannir votre serveur ; *Mettre à jour maintenant* l'essaie tout de suite.
 - Au plus huit requêtes sortantes à la fois.
 - Avec les notifications, le serveur surveille aussi vos sections quand la page est fermée, par le même cache :
-  la météo à son intervalle, les pointages seulement quand un match suivi approche ou est en cours.
+  la météo à son intervalle, les pointages seulement quand un match suivi approche ou est en cours, les trajets pendant les
+  heures de leur alerte.
+- Une fois par jour, GitHub est interrogé sur la dernière version de Lookout (*Réglages → Serveur* pour l'arrêter).
+- Après un redémarrage, les dernières données sont reprises du disque : rien n'est redemandé avant l'heure.
 
 ## Avertissement
 
-ESPN, HockeyTech et les fils publics de YouTube sont des interfaces non documentées, qui peuvent changer sans
-préavis. Respectez les conditions d'utilisation de chaque service que vous branchez.
+ESPN, HockeyTech, cfl.ca et les fils publics de YouTube et de Google Actualités sont des interfaces non documentées, qui peuvent
+changer sans préavis. Les données d'Open-Meteo et de MET Norway sont sous licence CC BY 4.0, celles d'OpenStreetMap sous licence
+ODbL, celles de TVmaze sous licence CC BY-SA. Respectez les conditions d'utilisation de chaque service que vous branchez.

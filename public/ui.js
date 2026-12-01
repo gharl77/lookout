@@ -84,6 +84,16 @@ export const fmt = {
   },
 };
 
+/** « il y a 5 min », tenu à jour tant que la page reste ouverte (voir refreshTimes). */
+export const ago = (ms, tag = 'span') => h(tag, { 'data-ago': String(ms) }, raw(fmt.ago(ms)));
+/** Remet à l'heure ce qui dépend de l'instant présent : heures relatives, heures d'arrivée. Rien n'est redessiné. */
+export function refreshTimes() {
+  const now = Date.now(), put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+  for (const el of document.querySelectorAll('[data-ago]')) put(el, fmt.ago(Number(el.dataset.ago), now));
+  for (const el of document.querySelectorAll('[data-arrival]')) put(el, t('arrivée {0}', fmt.time(now + Number(el.dataset.arrival) * 1000)));
+  for (const el of document.querySelectorAll('[data-updated]')) el.title = t('Mis à jour {0}', fmt.ago(Number(el.dataset.updated), now));
+}
+
 // --- Focus ---
 // Une partie de la page est redessinée dès que ses données changent. Qui se déplace au clavier doit retrouver sa place :
 // l'élément qui avait le focus est reconnu dans ce qui l'a remplacé.
@@ -117,6 +127,13 @@ export function keepFocus(draw) {
   const mark = focusMark();
   draw();
   if (mark && (!document.activeElement || document.activeElement === document.body)) restoreFocus(mark);
+}
+
+/** Redessine une liste à cocher en restant, au clavier, sur l'élément du même rang. */
+export function refill(list, children) {
+  const at = [...list.children].indexOf(document.activeElement);
+  list.replaceChildren(...children);
+  list.children[at]?.focus({ preventScroll: true });
 }
 
 // --- Couche flottante : menus, panneaux, dialogues ---
@@ -257,6 +274,61 @@ export async function copyText(text) {
   }
 }
 
+/** Partage un lien avec les moyens de l'appareil ; à défaut, le copie. Renvoie « copié » quand il a fallu le copier. */
+export async function share(title, url) {
+  if (navigator.share) { try { await navigator.share({ title, url }); return 'partagé'; } catch (error) { if (error.name === 'AbortError') return 'annulé'; } }
+  await copyText(url);
+  document.dispatchEvent(new CustomEvent('lookout:notice', { detail: t('Lien copié.') }));
+  return 'copié';
+}
+
+// --- Clés d'accès (Face ID, Touch ID…) ---
+const toBytes = (text) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const toText = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+/** Ce navigateur peut-il se servir de clés d'accès à cette adresse ? (Il faut HTTPS et un nom, pas une adresse IP.) */
+export const passkeysOffered = () => Boolean(window.PublicKeyCredential && window.isSecureContext && navigator.credentials) && !/^[\d.]+$|^\[/.test(location.hostname);
+/** Crée une clé d'accès pour la personne connectée, et l'enregistre sous ce nom. Renvoie la liste de ses clés. */
+export async function createPasskey(label) {
+  const options = await api('/api/auth/passkeys/options', { method: 'POST', body: {} });
+  const made = await navigator.credentials.create({ publicKey: { ...options, challenge: toBytes(options.challenge), user: { ...options.user, id: toBytes(options.user.id) }, excludeCredentials: options.excludeCredentials.map((c) => ({ ...c, id: toBytes(c.id) })) } });
+  return api('/api/auth/passkeys', { method: 'POST', body: { label, response: { clientDataJSON: toText(made.response.clientDataJSON), attestationObject: toText(made.response.attestationObject) } } });
+}
+/** Se connecte avec une clé d'accès. `conditional` : proposée dans le champ du nom, sans fenêtre, tant que rien d'autre n'est fait (`signal`). */
+export async function passkeySignIn({ conditional = false, signal } = {}) {
+  const { challenge } = await api('/api/auth/passkey/challenge', { method: 'POST', body: {} });
+  const got = await navigator.credentials.get({ publicKey: { challenge: toBytes(challenge), rpId: location.hostname, userVerification: 'required', timeout: 120e3 }, ...(conditional ? { mediation: 'conditional' } : {}), signal });
+  const r = got.response;
+  return api('/api/auth/passkey/login', { method: 'POST', body: { id: got.id, response: { clientDataJSON: toText(r.clientDataJSON), authenticatorData: toText(r.authenticatorData), signature: toText(r.signature) } } });
+}
+/** La personne a fermé la fenêtre de l'appareil : ce n'est pas une erreur à montrer. */
+export const passkeyDismissed = (error) => ['NotAllowedError', 'AbortError'].includes(error?.name);
+
+// --- Lecture hors connexion ---
+/** La page peut-elle se garder une copie pour quand le serveur ne répond pas ? (HTTPS, et pas de mot de passe global.) */
+export const copyOffered = () => Boolean(window.isSecureContext && 'serviceWorker' in navigator && window.caches && !document.querySelector('meta[name="lookout-copie"][content="non"]'));
+let copyWanted = true;
+/** Inscrit le service worker : avec la copie pour lire hors connexion, ou sans (il ne sert alors qu'aux notifications). */
+export function registerWorker() {
+  const url = new URL('sw.js', document.baseURI);
+  if (copyOffered() && copyWanted) url.searchParams.set('copie', '1');
+  return navigator.serviceWorker.register(url, { updateViaCache: 'none' });
+}
+/** La personne veut-elle une copie hors connexion sur cet appareil ? Sinon, celle qui existe est effacée. */
+export async function keepCopy(wanted) {
+  copyWanted = wanted;
+  if (!copyOffered()) return;
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (wanted || registration) await registerWorker();
+    if (!wanted) { await forgetCopy(); await window.caches.delete('lookout-interface'); }
+  } catch { /* refusé par le navigateur : on s'en passe */ }
+}
+/** Efface les données gardées sur cet appareil (déconnexion, changement de profil). */
+export async function forgetCopy() { try { await window.caches?.delete('lookout-donnees'); } catch { /* rien à effacer */ } }
+let onOffline = null;
+/** Appelé à chaque réponse : avec l'heure de la copie si elle vient de là, ou nul si le serveur a répondu. */
+export function whenOffline(handler) { onOffline = handler; }
+
 // --- API du serveur ---
 let onSignedOut = null;
 // Profil consulté par un administrateur (lecture seule) : ses réglages et ses sections sont demandés à sa place.
@@ -276,6 +348,7 @@ export async function api(path, { method = 'GET', body, asViewed = true, keepali
     response = await fetch(path, { method, keepalive: keepalive && (text?.length ?? 0) < 30000, headers: { 'X-Lang': getLang(), 'X-Requested-With': 'lookout', ...(viewedProfile && asViewed ? { 'X-View-As': viewedProfile } : {}),
         ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: text });
   } catch { throw Object.assign(new Error(t('Serveur Lookout injoignable')), { offline: true }); }
+  if (method === 'GET') { const kept = response.headers.get('X-Lookout-Offline'); onOffline?.(kept === null ? null : Number(kept) || 0); }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     // Session terminée ailleurs (mot de passe changé, profil supprimé) : retour à l'écran de connexion.

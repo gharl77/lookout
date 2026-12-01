@@ -298,6 +298,83 @@ await check('à lire plus tard : la liste est propre au profil, bornée aux lien
   expect((await (await request('/api/saved')).json())[0].title === 'Un article', 'liste inattendue');
   expect((await (await request('/api/saved', { method: 'POST', ...json({ remove: ['article-1'] }) })).json()).length === 0, 'article non retiré');
 });
+await check('historique de lecture : propre au profil, borné aux liens web, effaçable, désactivable', async () => {
+  const note = (article) => request('/api/history', { method: 'POST', ...json({ add: article }) }), list = async () => (await request('/api/history')).json();
+  expect((await note({ id: 'lu-1', title: 'Un article', link: 'https://exemple.test/a', source: 'Source', date: 1 })).status === 200, 'article refusé');
+  expect((await note({ id: 'lu-2', title: 'Piège', link: 'javascript:alert(1)' })).status === 400, 'lien non web accepté');
+  await note({ id: 'lu-1', title: 'Un article', link: 'https://exemple.test/a' });
+  expect((await list()).length === 1 && (await list())[0].title === 'Un article', 'historique inattendu');
+  expect((await request('/api/history', {}, '')).status === 401, 'historique lisible sans connexion');
+  await request('/api/history', { method: 'POST', ...json({ clear: true }) });
+  expect((await list()).length === 0, 'historique non effacé');
+  const off = structuredClone(config);
+  off.general.keepHistory = false;
+  await request('/api/config?replace=1', { method: 'PUT', ...json(off) });
+  await note({ id: 'lu-3', title: 'Discret', link: 'https://exemple.test/b' });
+  expect((await list()).length === 0, 'un article est retenu alors que l’historique est désactivé');
+  expect((await request('/api/config?replace=1', { method: 'PUT', ...json(config) })).status === 200, 'remise en état refusée');
+});
+await check('nouvelles cartes : mots de passe jamais renvoyés, et contenu privé caché à un administrateur', async () => {
+  const own = structuredClone(config), page = own.pages[0].id, blank = () => ({ ...structuredClone(own.sections[0]), id: crypto.randomUUID(), page, enabled: true });
+  const mail = { ...blank(), kind: 'mail', title: 'Courriels', mail: { accounts: [{ id: 'b1', name: 'Maison', enabled: true, protocol: 'imap', host: '127.0.0.1', port: 1, security: 'none', user: 'moi', password: 'SECRET-COURRIEL-1', folder: '' }] } };
+  const image = { ...blank(), kind: 'image', title: 'Caméra', image: { items: [{ id: 'i1', name: 'Cour', enabled: true, url: 'http://nom:SECRET-CAMERA-1@127.0.0.1:1/photo.jpg', link: '', proxy: true }] } };
+  const notes = { ...blank(), kind: 'notes', title: 'Notes', notes: { mode: 'note', text: 'SECRET-NOTE-1', items: [] } };
+  const links = { ...blank(), kind: 'links', title: 'Liens', links: { check: true, items: [{ id: 'l1', name: 'Rien ici', url: 'http://127.0.0.1:1/', enabled: true, icon: '', check: true, checkURL: '' }] } };
+  own.sections.push(mail, image, notes, links);
+  const saved = await (await request('/api/config?replace=1', { method: 'PUT', ...json(own) })).text(), read = await (await request('/api/config')).text();
+  for (const text of [saved, read]) expect(!text.includes('SECRET-COURRIEL-1') && !text.includes('SECRET-CAMERA-1') && text.includes('SECRET-NOTE-1'), 'un mot de passe est renvoyé, ou une note perdue');
+  // Les données : un service muet, une boîte injoignable, une image qui n'en est pas une.
+  const states = await (await request(`/api/section/${links.id}`)).json();
+  expect(states.links?.length === 1 && states.links[0].state === 'down' && states.links[0].error, 'service muet mal signalé');
+  const box = await request(`/api/section/${mail.id}`), answer = await box.text();
+  expect(box.headers.get('x-lookout-copie') === 'non' && JSON.parse(answer).error && !answer.includes('SECRET-COURRIEL-1'), 'boîte injoignable mal signalée, ou gardée hors connexion');
+  expect((await request(`/api/image?section=${image.id}&id=i1`)).status >= 400 && (await request(`/api/image?section=${image.id}&id=inconnue`)).status >= 400, 'image inaccessible servie');
+  expect((await request(`/api/image?section=${links.id}&id=l1`)).status >= 400, 'image d’une autre section servie');
+  // Un autre administrateur : ni courriels, ni notes ; une copie n'emporte ni l'un ni l'autre.
+  const me = (await (await request('/api/auth/state')).json()).user;
+  const other = await (await request('/api/users', { method: 'POST', ...json({ name: 'Seconde', password: 'seconde-123', role: 'admin', copyFrom: me.id }) })).json();
+  let there = sessionFrom(await request('/api/auth/login', { method: 'POST', ...json({ name: 'Seconde', password: 'seconde-123' }) }, ''));
+  const changed = await request('/api/auth/password', { method: 'POST', ...json({ next: 'seconde-456' }) }, there);
+  there = sessionFrom(changed) || there;
+  const copy = await (await request('/api/config', {}, there)).json(), view = { headers: { 'X-View-As': me.id } };
+  expect(copy.sections.find((s) => s.kind === 'notes').notes.text === '' && copy.sections.find((s) => s.kind === 'mail').mail.accounts[0].password === '', 'la copie d’un profil emporte ses notes ou ses mots de passe');
+  expect(!(await (await request('/api/config', view, there)).text()).includes('SECRET-NOTE-1'), 'un administrateur lit les notes d’un autre profil');
+  expect((await (await request(`/api/section/${mail.id}`, view, there)).json()).private === true, 'un administrateur lit les courriels d’un autre profil');
+  expect((await request('/api/history', view, there)).status === 403, 'un administrateur lit l’historique d’un autre profil');
+  expect((await request(`/api/users/${other.id}`, { method: 'DELETE' })).status === 200, 'suppression refusée');
+  expect((await request('/api/config?replace=1', { method: 'PUT', ...json(config) })).status === 200, 'remise en état refusée');
+});
+await check('serveur : réglages réservés aux administrateurs, noms cachés à l’écran de connexion', async () => {
+  expect((await request('/api/server', {}, '')).status === 401, 'réglages du serveur lisibles sans connexion');
+  expect((await request('/api/server', { method: 'PUT', ...json({ publicURL: 'javascript:alert(1)' }) })).status === 400, 'adresse invalide acceptée');
+  const set = await (await request('/api/server', { method: 'PUT', ...json({ showNames: false, checkUpdates: false, publicURL: 'lookout.exemple.test/' }) })).json();
+  expect(set.showNames === false && set.publicURL === 'https://lookout.exemple.test', 'réglages du serveur inattendus');
+  expect(!(await (await request('/api/auth/state', {}, '')).text()).includes(ADMIN.name), 'un nom de profil est montré à un visiteur');
+  expect((await request('/api/auth/login', { method: 'POST', ...json(ADMIN) }, '')).status === 200, 'connexion refusée quand les noms sont cachés');
+  await request('/api/server', { method: 'PUT', ...json({ showNames: true, publicURL: '' }) });
+  expect((await (await request('/api/auth/state', {}, '')).text()).includes(ADMIN.name), 'noms des profils toujours cachés');
+});
+await check('clés d’accès : une fausse réponse ne connecte personne, et l’ajout demande d’être connecté', async () => {
+  const { challenge } = await (await request('/api/auth/passkey/challenge', { method: 'POST', ...json({}) }, '')).json();
+  expect(Buffer.from(challenge, 'base64url').length >= 16, 'défi trop court');
+  const data = (extra) => Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge, origin: base, ...extra })).toString('base64url');
+  for (const body of [{}, { id: 'inconnue', response: {} }, { id: 'inconnue', response: { clientDataJSON: data({}), authenticatorData: '', signature: '' } }]) {
+    const answer = await request('/api/auth/passkey/login', { method: 'POST', ...json(body) }, '');
+    expect([400, 401, 429].includes(answer.status) && !answer.headers.get('set-cookie'), `fausse clé d'accès acceptée (${answer.status})`);
+  }
+  for (const path of ['/api/auth/passkeys', '/api/auth/passkeys/options']) expect((await request(path, { method: path.endsWith('options') ? 'POST' : 'GET', ...(path.endsWith('options') ? json({}) : {}) }, '')).status === 401, `${path} ouvert à tous`);
+  expect((await request('/api/auth/passkeys', { method: 'POST', ...json({ response: {} }) })).status === 400, 'clé d’accès vide enregistrée');
+  expect((await (await request('/api/auth/passkeys')).json()).length === 0, 'liste des clés d’accès inattendue');
+});
+await check('hors connexion et adresses malformées : fichiers servis, refus propres', async () => {
+  const html = await (await request('/')).text(), worker = await request('/sw.js?copie=1');
+  expect(html.includes('rel="modulepreload"') && !html.includes('{{'), 'la page garde une marque non remplacée');
+  expect(worker.status === 200 && /javascript/.test(worker.headers.get('content-type') ?? ''), 'service worker introuvable');
+  for (const path of ['/api/section/%E0%A4%A', '/api/section/%', '/api/feeds/discover?q=', '/api/feeds/discover?q=javascript:alert(1)', '/api/image', '/api/hass/camera', '/api/links/icon']) {
+    const { status } = await request(path);
+    expect(status >= 400 && status < 500, `${path} : réponse ${status}`);
+  }
+});
 await check("notifications : clé du serveur, abonnement limité aux services connus", async () => {
   const { key } = await (await request('/api/push/key')).json();
   expect(Buffer.from(key, 'base64url').length === 65, 'clé publique du serveur inattendue');
@@ -353,6 +430,7 @@ await check('sauvegarde complète : téléchargement protégé, restauration fid
   const backup = await (await request('/api/backup', { method: 'POST', ...json({ password: ADMIN.password }) })).json();
   expect(backup.format === 'lookout-backup' && backup.users.length === 1 && backup.profiles[backup.users[0].id].config.sections.length === config.sections.length, 'sauvegarde incomplète');
   expect(!JSON.stringify(backup).includes(ADMIN.password), 'la sauvegarde contient un mot de passe en clair');
+  expect(backup.server?.checkUpdates === false && Array.isArray(backup.profiles[backup.users[0].id].history), 'la sauvegarde oublie les réglages du serveur ou l’historique');
 
   // On abîme l'installation, puis on restaure.
   const extra = await request('/api/users', { method: 'POST', ...json({ name: 'De passage', password: 'depassage-1' }) });

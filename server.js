@@ -8,30 +8,37 @@ import { fileURLToPath } from 'node:url';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setLangProvider, t } from './public/i18n.js';
 import { defaultConfig, normalize, fetchSignature, youtubeFeedURL, youtubeChannelID, YOUTUBE_REFRESH } from './public/shared.js';
-import { UserError, checkURL, isPrivateAddress } from './lib/util.js';
-import { readJSON, writeJSON, inaccessible, restrict, UnreadableFile, DamagedFile } from './lib/files.js';
+import { UserError, checkURL, fetchFile, isPrivateAddress } from './lib/util.js';
+import { readJSON, writeJSON, writeText, inaccessible, restrict, UnreadableFile, DamagedFile } from './lib/files.js';
 import { fetchFeeds, fetchJSONAPI } from './lib/feeds.js';
-import { fetchWeather, searchPlaces } from './lib/weather.js';
+import { fetchWeather, radarFrames } from './lib/weather.js';
+import { searchPlaces } from './lib/places.js';
 import { fetchSports, fetchTeams, searchAPISportsLeagues } from './lib/sports.js';
 import { fetchCommute, initGeocodeCache } from './lib/commute.js';
 import { installDnsCache, dnsStats } from './lib/dns-cache.js';
 import { redact, restoreSecrets, addressedSecrets } from './lib/secrets.js';
 import { Bindings } from './lib/bindings.js';
 import { Seen } from './lib/seen.js';
+import { Usual } from './lib/usual.js';
 import { dayNumber } from './lib/read-state.js';
 import { Accounts, SESSION_COOKIE, SESSION_MAX_AGE } from './lib/accounts.js';
 import { resetPassword } from './lib/reset.js';
+import { challenge, verifyRegistration, verifyAssertion, ALGORITHMS } from './lib/passkeys.js';
+import { Updates } from './lib/updates.js';
 import { Push, cleanSubscription } from './lib/push.js';
 import { startWatcher } from './lib/notify.js';
 import { resolveChannel } from './lib/youtube.js';
+import { discover } from './lib/discover.js';
 import { fetchReleases } from './lib/releases.js';
 import { fetchCalendar } from './lib/calendar.js';
 import { readArticle } from './lib/reader.js';
 import { summarizeArticle, fetchEdition } from './lib/summary.js';
 import { collectEdition, renderEmail, dayKey, LOGO_CID } from './lib/edition.js';
 import { sendMail, checkAddress } from './lib/mail.js';
-import { fetchHass, searchHass, callHass } from './lib/hass.js';
+import { fetchHass, searchHass, callHass, cameraImage } from './lib/hass.js';
 import { fetchStocks, searchSymbols } from './lib/stocks.js';
+import { fetchLinks, siteIcon } from './lib/links.js';
+import { fetchMail } from './lib/inbox.js';
 import { Backups } from './lib/backups.js';
 import { fetchStandings } from './lib/standings.js';
 import { trimArticles } from './lib/trim.js';
@@ -101,6 +108,8 @@ const accounts = (() => {
 // second dossier si on en donne un : un autre disque ou un partage réseau, au cas où celui-ci tomberait en panne.
 const backups = new Backups(DATA, accounts, 14, process.env.LOOKOUT_BACKUP_DIR || '');
 backups.start();
+const updates = new Updates(VERSION, () => accounts.hasUsers && accounts.server.checkUpdates !== false);
+updates.start();
 // Notifications : le service du fabricant exige une adresse de contact pour l'exploitant du serveur.
 const push = new Push(DATA, process.env.LOOKOUT_CONTACT || 'https://github.com/gharl77/lookout');
 
@@ -115,20 +124,43 @@ const push = new Push(DATA, process.env.LOOKOUT_CONTACT || 'https://github.com/g
 const RETRY_MS = 2 * 60e3;
 const FORCE_MS = 60e3;
 const LIVE_MS = 60e3;
+const HASS_LIVE_MS = 20e3;   // la page regarde toutes les trente secondes
 // Clé : identifiant de section + empreinte de ses sources. Deux profils qui suivent exactement les mêmes
 // sources (un profil copié d'un autre, par exemple) partagent donc les mêmes données : une seule requête.
 const cache = new Map();   // clé -> { time, payload }
 // Les entrées dont plus personne ne se sert (sources modifiées, profil supprimé) sont retirées après un jour.
 setInterval(() => { for (const [key, entry] of cache) if (Date.now() - entry.time > 24 * 3600e3) cache.delete(key); }, 3600e3).unref();
 const pending = new Map();
+// Les dernières données connues survivent à un redémarrage : la page les montre aussitôt, puis elles se renouvellent. Ni les
+// courriels ni l'état de la maison n'y sont. Une mise à jour qui change leur forme change aussi ce numéro.
+const CACHE_FILE = path.join(DATA, 'cache.json'), CACHE_FORMAT = 1, CACHE_MAX = 20e6;
+let cacheDirty = false;
+try {
+  const kept = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
+  if (kept.format === CACHE_FORMAT) for (const [key, entry] of kept.entries) if (entry?.payload && Date.now() - entry.time < 24 * 3600e3) cache.set(key, { time: entry.time, payload: entry.payload, retries: 0 });
+} catch { /* pas encore de données gardées, ou illisibles : elles seront redemandées */ }
+function flushCache() {
+  if (!cacheDirty) return;
+  cacheDirty = false;
+  const entries = [];
+  let size = 0;
+  for (const [key, { time, payload }] of [...cache].filter(([, e]) => e.payload.updatedAt && !UNKEPT.has(e.payload.kind)).sort((a, b) => b[1].time - a[1].time)) {
+    const text = JSON.stringify([key, { time, payload }]);
+    if ((size += text.length) > CACHE_MAX) break;
+    entries.push(text);
+  }
+  writeText(CACHE_FILE, `{"format":${CACHE_FORMAT},"entries":[${entries.join(',')}]}`);
+}
+setInterval(() => { try { flushCache(); } catch (error) { console.error('Dernières données non gardées :', error.message); } }, 5 * 60e3).unref();
 // Moment où chaque article a été reçu pour la première fois (étiquette « Nouveau »), et serveurs à qui chaque jeton a servi.
 const seen = new Seen(path.join(DATA, 'seen.json'));
 const bindings = new Bindings(path.join(DATA, 'bindings.json'));
+const usual = new Usual(path.join(DATA, 'usual.json'));   // durée habituelle des trajets
 const addressed = (sections) => sections.flatMap(addressedSecrets);
 /** Jetons de tous les profils, à l'adresse où ils se trouvent : première mise en service de ce contrôle, ou restauration. */
 const trustAll = () => bindings.trust(accounts.list().flatMap(({ id }) => addressed(accounts.profile(id).config.sections)));
 if (bindings.fresh) trustAll();
-setInterval(() => { try { seen.flush(); } catch (error) { console.error('Articles reçus non enregistrés :', error.message); } }, 5 * 60e3).unref();
+setInterval(() => { for (const store of [seen, usual]) try { store.flush(); } catch (error) { console.error('Données non enregistrées :', error.message); } }, 5 * 60e3).unref();
 
 // --- Versions des réglages ---
 // Les réglages s'enregistrent depuis plusieurs appareils. Chaque version a une empreinte ; un enregistrement dit de
@@ -141,7 +173,11 @@ function revisionOf(config) {
   return revision;
 }
 /** Réglages tels que le navigateur les reçoit : clés masquées, et empreinte de cette version. */
+/** Types de section dont les données ne sont gardées ni sur le disque du serveur, ni dans la copie hors connexion d'un appareil. */
+const UNKEPT = new Set(['hass', 'mail']);
 const publicConfig = (config) => ({ ...redact(config), revision: revisionOf(config) });
+/** Réglages d'un profil vus par un administrateur : ses notes n'en font pas partie. */
+const viewedConfig = (config) => ({ ...config, sections: config.sections.map((s) => (s.kind === 'notes' ? { ...s, notes: { ...s.notes, text: '', items: [] } } : s)) });
 /** Réglages reçus de la page. Elle n'envoie que les sections changées, et l'ordre de toutes ; les autres sont reprises ici. */
 function assemble(body, current) {
   if (!Array.isArray(body.order)) return body;
@@ -155,7 +191,7 @@ const intervalMs = (section, config) => Math.max(1,
   Number(section?.refreshMinutes) || (section?.kind === 'feed' && section.feed.youtube ? YOUTUBE_REFRESH : 0) || Number(config.general.refreshMinutes) || 30) * 60e3;
 const FAST_RETRIES = 2;
 const hasErrors = (payload) => Boolean(payload.error) || Object.keys(payload.sourceErrors ?? {}).length > 0
-  || (payload.routes ?? []).some((route) => route.error);
+  || (payload.routes ?? []).some((route) => route.error) || Boolean(payload.weather?.source);   // météo de relève : on revient vite au service habituel
 /** Un match d'une équipe suivie est-il en cours ? (Toute la ligue compte si aucune équipe n'est choisie.) */
 function hasLiveGame(payload, section) {
   if (section?.kind !== 'sports' || section.sports.liveRefresh === false) return false;
@@ -176,13 +212,20 @@ function nextUpdate(entry, section, config) {
   // toute la section toutes les deux minutes : elle sera réessayée au rythme normal.
   if (hasErrors(entry.payload) && (entry.retries ?? 0) <= FAST_RETRIES) wait = Math.min(wait, RETRY_MS);
   if (hasLiveGame(entry.payload, section)) wait = Math.min(wait, LIVE_MS);   // pendant un match : chaque minute
+  // Home Assistant « en direct » : tant qu'une page l'affiche, et qu'il répond.
+  if (section?.kind === 'hass' && section.hass.live !== false && !entry.payload.error) wait = Math.min(wait, HASS_LIVE_MS);
   return entry.time + wait;
 }
 
-/** Journalise les sources en échec (visible avec « docker logs lookout »), pour comprendre une alerte après coup. */
+const logged = new Map();   // section -> dernière panne journalisée
+/** Journalise les sources en échec (visible avec « docker logs lookout »), pour comprendre une alerte après coup. Une panne qui dure n'est redite qu'une fois l'heure. */
 function logSourceErrors(section, sourceErrors = {}) {
+  const said = JSON.stringify(sourceErrors), before = logged.get(section.id);
+  if (said === '{}') { logged.delete(section.id); return; }
+  if (before?.said === said && Date.now() - before.at < 3600e3) return;
+  logged.set(section.id, { said, at: Date.now() });
   const names = new Map([...section.feed.sources, ...section.sports.leagues, ...section.standings.leagues, ...section.calendar.calendars, ...section.hass.entities.map((e) => ({ id: e.id, name: e.entity })),
-    ...section.stocks.symbols.map((x) => ({ id: x.id, name: x.symbol }))].map((x) => [x.id, x.name]));
+    ...section.stocks.symbols.map((x) => ({ id: x.id, name: x.symbol })), ...section.links?.items ?? [], ...section.mail?.accounts ?? []].map((x) => [x.id, x.name]));
   for (const [id, message] of Object.entries(sourceErrors)) console.warn(`[${section.title}] ${names.get(id) || 'source'} : ${message}`);
 }
 
@@ -196,11 +239,13 @@ const saveDigestState = (userID, state) => writeJSON(digestFile(userID), state);
 /** Heure de l'envoi quotidien, en minutes depuis minuit (heure du serveur), et moment présent. */
 const digestMinutes = (digest) => { const [h, m] = digest.time.split(':').map(Number); return h * 60 + m; };
 const minutesNow = (now = new Date()) => now.getHours() * 60 + now.getMinutes();
-const digestReady = (digest) => Boolean(digest?.enabled && String(digest.emailTo).trim() && digest.sections.length);
+const digestReady = (digest) => Boolean(digest?.enabled && String(digest.emailTo).trim() && digest.sections.length && digest.days.length);
 /** Prochain envoi planifié d'un profil, ou null si le résumé n'est pas activé ou complet. */
 function nextDigest(digest, state, now = new Date()) {
   if (!digestReady(digest)) return null;
-  const at = digestMinutes(digest), sentToday = [state.scheduledDay, state.heldDay].includes(dayKey(now)), day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (sentToday ? 1 : 0));
+  const at = digestMinutes(digest), sentToday = [state.scheduledDay, state.heldDay].includes(dayKey(now));
+  let day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (sentToday ? 1 : 0));
+  for (let i = 0; i < 7 && !digest.days.includes(day.getDay()); i++) day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
   return Math.max(now.getTime(), new Date(day.getFullYear(), day.getMonth(), day.getDate(), Math.floor(at / 60), at % 60).getTime());
 }
 /**
@@ -236,7 +281,7 @@ async function sendDigest(owner, config) {
   const wanted = JSON.stringify([digest.sections, digest.points, digest.focus, digest.model, requestLang.getStore()]), kept = unsent.get(owner.id);
   const edition = kept?.wanted === wanted && Date.now() - kept.time < 30 * 60e3 ? kept.edition : await produceEdition(owner, config);
   unsent.set(owner.id, { wanted, edition, time: Date.now() });
-  await sendMail(mail, { to, ...renderEmail(edition, t('Résumé du jour'), new Date(), { logo: Boolean(MAIL_LOGO) }), inline: MAIL_LOGO ? [{ cid: LOGO_CID, type: 'image/png', data: MAIL_LOGO }] : [] });
+  await sendMail(mail, { to, ...renderEmail(edition, t('Résumé du jour'), new Date(), { logo: Boolean(MAIL_LOGO), url: accounts.address }), inline: MAIL_LOGO ? [{ cid: LOGO_CID, type: 'image/png', data: MAIL_LOGO }] : [] });
   unsent.delete(owner.id);
   const { pages } = edition;
   return { points: pages.reduce((n, page) => n + page.points.length, 0), videos: pages.reduce((n, page) => n + page.videos.length, 0), pages: pages.length, to };
@@ -271,7 +316,7 @@ async function digestTick() {
     for (const key of digestTries.keys()) if (!key.endsWith(today)) digestTries.delete(key);
     for (const listed of accounts.list()) {
       const owner = accounts.user(listed.id), config = accounts.profile(listed.id).config, digest = config.digest;
-      if (!digestReady(digest)) continue;
+      if (!digestReady(digest) || !digest.days.includes(now.getDay())) continue;
       const tryKey = `${owner.id}|${today}`, state = digestState(owner.id);
       if (minutes < digestMinutes(digest) || state.scheduledDay === today || state.heldDay === today || (digestTries.get(tryKey) ?? 0) >= 3) continue;
       digestTries.set(tryKey, (digestTries.get(tryKey) ?? 0) + 1);
@@ -293,17 +338,17 @@ setInterval(() => { digestTick().catch((error) => console.error('Résumé par co
 
 /**
  * Clé et modèle pour un appel à Claude. Clé du profil : aucun plafond, c'est lui qui paie. Clé partagée : seulement
- * pour les profils autorisés, et jusqu'au modèle permis ; `payer` désigne alors le profil à qui compter l'usage.
+ * pour les profils autorisés, et jusqu'au modèle permis. `payer` : à qui compter l'usage, et si c'est avec sa propre clé.
  */
 function anthropicAccess(summary, owner) {
-  let key = String(summary?.anthropicKey ?? '').trim(), model = summary?.model, payer = null;
+  let key = String(summary?.anthropicKey ?? '').trim(), model = summary?.model, payer = owner ? { id: owner.id, own: true } : null;
   if (!key && accounts.sharedKey('anthropicKey')) {
     if (!owner || !accounts.sharedAllowed(owner.id, 'anthropicKey')) {
       throw new UserError("La clé Anthropic partagée n'est pas offerte à ce profil : demandez à un administrateur, ou saisissez votre propre clé");
     }
     key = accounts.sharedKey('anthropicKey');
     model = accounts.sharedModel(model);
-    payer = owner.id;
+    payer = { id: owner.id, own: false };
   }
   return { key, model, payer };
 }
@@ -311,13 +356,14 @@ function anthropicAccess(summary, owner) {
 // --- Suivi de l'usage de la clé Anthropic partagée ---
 // Chaque résumé fait avec la clé de l'administrateur est compté, par profil et par mois, avec son coût estimé
 // d'après les tarifs publics (dollars US par million de jetons). C'est une estimation : la facture d'Anthropic fait foi.
+// Les appels faits avec la clé d'un profil sont comptés aussi, mais à part (« own:<profil> ») : lui seul les voit.
 const USAGE_FILE = path.join(DATA, 'usage.json');
 const PRICES = { 'claude-opus-5-5': [4, 20], 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.1, 0.5] };
 const usage = readJSON(USAGE_FILE, { fallback: {} }) ?? {};
 const monthOf = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-function recordUsage(userID, { model, inputTokens, outputTokens }) {
+function recordUsage({ id, own }, { model, inputTokens, outputTokens }) {
   const [input, output] = PRICES[model] ?? PRICES['claude-opus-5-5'];
-  const entry = ((usage[monthOf()] ??= {})[userID] ??= { calls: 0, inputTokens: 0, outputTokens: 0, cost: 0 });
+  const entry = ((usage[monthOf()] ??= {})[own ? `own:${id}` : id] ??= { calls: 0, inputTokens: 0, outputTokens: 0, cost: 0 });
   entry.calls++;
   entry.inputTokens += inputTokens;
   entry.outputTokens += outputTokens;
@@ -325,11 +371,16 @@ function recordUsage(userID, { model, inputTokens, outputTokens }) {
   for (const month of Object.keys(usage).sort().slice(0, -13)) delete usage[month];   // treize mois gardés
   try { writeJSON(USAGE_FILE, usage); } catch (error) { console.error('Dépense non enregistrée :', error.message); }
 }
+/** Dépense d'un profil ce mois-ci, avec sa clé ou la clé partagée : { calls, cost, own }. */
+function spentBy(userID, own) {
+  const entry = usage[monthOf()]?.[own ? `own:${userID}` : userID];
+  return { calls: entry?.calls ?? 0, cost: entry?.cost ?? 0, own };
+}
 /** Usage du mois en cours et du mois précédent, par profil (pour l'administrateur). */
 function usageReport() {
   const previous = new Date();
   previous.setDate(0);   // dernier jour du mois précédent
-  const rows = (month) => Object.entries(usage[month] ?? {}).map(([id, entry]) => ({ name: accounts.user(id)?.name ?? null, ...entry })).sort((a, b) => b.cost - a.cost);
+  const rows = (month) => Object.entries(usage[month] ?? {}).filter(([id]) => !id.startsWith('own:')).map(([id, entry]) => ({ name: accounts.user(id)?.name ?? null, ...entry })).sort((a, b) => b.cost - a.cost);
   return { month: monthOf(), current: rows(monthOf()), previousMonth: monthOf(previous), previous: rows(monthOf(previous)) };
 }
 
@@ -400,6 +451,7 @@ function noteHealth(section, payload) {
   if (section.kind === 'standings') for (const l of section.standings.leagues) if (l.enabled !== false) mark(l.id, payload.sourceErrors?.[l.id] ?? null);
   if (section.kind === 'hass') for (const e of section.hass.entities) if (e.enabled !== false && e.entity) mark(e.id, payload.sourceErrors?.[e.id] ?? null);
   if (section.kind === 'stocks') for (const x of section.stocks.symbols) if (x.enabled !== false && x.symbol) mark(x.id, payload.sourceErrors?.[x.id] ?? null);
+  if (section.kind === 'mail') for (const x of section.mail.accounts) if (x.enabled !== false && x.host) mark(x.id, payload.sourceErrors?.[x.id] ?? null);
   for (const route of payload.routes ?? []) if (route.id) mark(route.id, route.error ?? null);
 }
 setInterval(() => {
@@ -418,7 +470,7 @@ function healthReport() {
       if (!section.enabled) continue;
       const parts = [{ id: '', name: null },
         ...(section.kind === 'feed' ? section.feed.sources : section.kind === 'sports' ? section.sports.leagues : section.kind === 'standings' ? section.standings.leagues : section.kind === 'commute' ? section.commute.routes : section.kind === 'calendar' ? section.calendar.calendars
-          : section.kind === 'hass' ? section.hass.entities.map((e) => ({ ...e, name: e.name || e.entity })) : section.kind === 'stocks' ? section.stocks.symbols.map((x) => ({ ...x, name: x.name || x.symbol })) : [])
+          : section.kind === 'mail' ? section.mail.accounts.map((x) => ({ ...x, name: x.name || x.host })) : section.kind === 'hass' ? section.hass.entities.map((e) => ({ ...e, name: e.name || e.entity })) : section.kind === 'stocks' ? section.stocks.symbols.map((x) => ({ ...x, name: x.name || x.symbol })) : [])
           .filter((x) => x.enabled !== false)];
       for (const part of parts) {
         const entry = health.get(`${section.id}|${part.id}`);
@@ -434,6 +486,7 @@ function healthReport() {
 /** Envoie une notification à tous les appareils abonnés d'un profil ; oublie ceux qui n'existent plus. */
 async function notify(userID, message, only = null) {
   const result = { devices: 0, delivered: 0, error: null, expired: false };
+  if (accounts.profile(userID).config.general.showBadge === false) message = { ...message, badge: false };
   for (const subscription of accounts.pushSubscriptions(userID)) {
     if (only && subscription.endpoint !== only) continue;
     result.devices++;
@@ -473,7 +526,8 @@ async function loadSection(section, config, force = false, stale = false) {
   if (section.kind === 'standings') section = withFollowedTeams(section, config);
   const units = config.general.units;
   const signature = `${requestLang.getStore() ?? 'fr'}|${fetchSignature(section, units)}`;
-  const key = `${section.id}|${signature}`;
+  // La clé est une empreinte : les adresses et les jetons d'une section ne se retrouvent pas dans le fichier des dernières données.
+  const key = `${section.id}|${crypto.createHash('sha256').update(signature).digest('base64url')}`;
   const cached = cache.get(key);
   const due = cached && (force ? cached.time + FORCE_MS : nextUpdate(cached, section, config));
   if (cached && Date.now() < due) return { ...cached.payload, nextUpdateAt: nextUpdate(cached, section, config) };
@@ -493,11 +547,13 @@ async function loadSection(section, config, force = false, stale = false) {
         : section.kind === 'sports' ? await fetchSports(withSharedKey(section.sports, 'apiSportsKey'), { fresh: force })
         : section.kind === 'releases' ? await fetchReleases(withSharedKey(section.releases, 'tmdbKey'))
         : section.kind === 'calendar' ? await fetchCalendar(section.calendar, process.env.TZ, { fresh: force })
-        : section.kind === 'hass' ? await fetchHass(section.hass)
+        : section.kind === 'hass' ? await fetchHass(section.hass, { fresh: force })
         : section.kind === 'stocks' ? await fetchStocks(section.stocks)
+        : section.kind === 'links' ? await fetchLinks(section.links)
+        : section.kind === 'mail' ? await fetchMail(section.mail, { fresh: force })
         : section.kind === 'standings' ? await fetchStandings(section.standings, section.maxItems)
         : await fetchJSONAPI(section.api, section.title, received);
-      if (!data.routes || data.routes.some((route) => !route.error)) for (const [secret, url] of secrets) bindings.confirm(secret, url);
+      if (!data.routes || data.routes.some((route) => !route.error)) for (const [secret, url, item] of secrets) if (!item || !data.sourceErrors?.[item]) bindings.confirm(secret, url);
       payload = { kind: section.kind, ...data, error: null, updatedAt: Date.now() };
       logSourceErrors(section, data.sourceErrors);
       for (const route of data.routes ?? []) if (route.error) console.warn(`[${section.title}] ${route.name || 'trajet'} : ${route.error}`);
@@ -512,6 +568,7 @@ async function loadSection(section, config, force = false, stale = false) {
     // Les échecs sont mémorisés aussi : une source en panne n'est pas redemandée à chaque chargement de page.
     const entry = { time: Date.now(), payload, retries: hasErrors(payload) ? (cached?.retries ?? 0) + 1 : 0 };
     cache.set(key, entry);
+    cacheDirty = true;
     noteHealth(section, payload);
     return { ...payload, nextUpdateAt: nextUpdate(entry, section, config) };
   })().finally(() => pending.delete(key));
@@ -604,6 +661,11 @@ function requireAdmin(user) {
   if (user.role !== 'admin') throw Object.assign(new UserError('Réservé à un administrateur'), { status: 403 });
 }
 
+/** Partie d'une adresse, décodée. Mal formée, elle ne mène nulle part. */
+function decoded(part) {
+  try { return decodeURIComponent(part); } catch { throw Object.assign(new UserError('Introuvable'), { status: 404 }); }
+}
+
 async function api(req, res, url) {
   const route = `${req.method} ${url.pathname}`;
   const q = url.searchParams;
@@ -622,7 +684,7 @@ async function api(req, res, url) {
   // --- Connexion ---
   if (route === 'GET /api/auth/state') {
     return send(res, 200, { setup: !accounts.hasUsers, user: user ? accounts.describe(user) : null,
-      profiles: user || !accounts.hasUsers ? [] : accounts.names() });
+      profiles: user || !accounts.hasUsers || accounts.server.showNames === false ? [] : accounts.names() });
   }
   if (route === 'POST /api/auth/setup') {
     if (accounts.hasUsers) throw Object.assign(new UserError('Un administrateur existe déjà'), { status: 403 });
@@ -635,6 +697,17 @@ async function api(req, res, url) {
     const body = await readBody(req, 1e5);
     const found = await accounts.login(body?.name, body?.password, clientAddress(req));
     return send(res, 200, { user: accounts.describe(found) }, { 'Set-Cookie': sessionCookie(req, accounts.startSession(found, req.headers['user-agent'], clientAddress(req))) });
+  }
+  // Connexion par clé d'accès : un défi, puis la réponse signée par l'appareil.
+  if (route === 'POST /api/auth/passkey/challenge') return send(res, 200, { challenge: challenge('get') });
+  if (route === 'POST /api/auth/passkey/login') {
+    const body = await readBody(req, 1e5), source = clientAddress(req);
+    let found;
+    try { found = accounts.loginWithPasskey(String(body?.id ?? ''), (key) => verifyAssertion(body?.response, key), source); } catch (error) {
+      if (error.why) console.warn(`Clé d'accès refusée : ${error.why}.`);
+      throw Object.assign(error, { status: error.status ?? 401 });
+    }
+    return send(res, 200, { user: accounts.describe(found) }, { 'Set-Cookie': sessionCookie(req, accounts.startSession(found, req.headers['user-agent'], source)) });
   }
   if (route === 'POST /api/auth/logout') {
     accounts.endSession(token);
@@ -664,6 +737,20 @@ async function api(req, res, url) {
   }
   // Tant que le mot de passe provisoire n'est pas remplacé, rien d'autre n'est accessible.
   if (user.mustChangePassword) throw Object.assign(new UserError('Choisissez d’abord votre mot de passe'), { status: 403 });
+
+  // --- Ses propres clés d'accès ---
+  if (route === 'GET /api/auth/passkeys') return send(res, 200, accounts.passkeys(user.id));
+  if (route === 'POST /api/auth/passkeys/options') {
+    const host = new URL(publicOrigin(req)).hostname;
+    return send(res, 200, { challenge: challenge('create', user.id), rp: { id: host, name: 'Lookout' }, user: { id: Buffer.from(user.id).toString('base64url'), name: user.name, displayName: user.name }, pubKeyCredParams: ALGORITHMS,
+      excludeCredentials: accounts.passkeys(user.id).filter((k) => k.rpId === host).map((k) => ({ type: 'public-key', id: k.id })), authenticatorSelection: { residentKey: 'required', userVerification: 'required' }, attestation: 'none', timeout: 120e3 });
+  }
+  if (route === 'POST /api/auth/passkeys') {
+    const body = await readBody(req, 1e5), key = verifyRegistration(body?.response, user.id, new URL(publicOrigin(req)).hostname);
+    console.log(`Clé d'accès ajoutée par « ${user.name} ».`);
+    return send(res, 200, accounts.addPasskey(user.id, key, body?.label));
+  }
+  if (route === 'POST /api/auth/passkeys/remove') return send(res, 200, accounts.removePasskey(user.id, String((await readBody(req, 1e4))?.id ?? '')));
 
   // --- Appareils connectés à son propre compte ---
   if (route === 'GET /api/auth/sessions') return send(res, 200, accounts.devices(user.id, token));
@@ -696,7 +783,7 @@ async function api(req, res, url) {
   // --- Clés d'API partagées : tout le monde sait lesquelles existent, seul un administrateur les définit ---
   // Chacun apprend quelles clés partagées il peut utiliser ; l'administrateur voit en plus qui a droit à la clé Anthropic.
   if (route === 'GET /api/shared-keys') {
-    return send(res, 200, user.role === 'admin' ? { ...accounts.sharedKeysSet, policy: accounts.sharedPolicy, usage: usageReport(), mailSecurity: accounts.sharedKey('smtpSecurity') || 'starttls' } : accounts.sharedKeysFor(user.id));
+    return send(res, 200, user.role === 'admin' ? { ...accounts.sharedKeysSet, update: updates.available, policy: accounts.sharedPolicy, usage: usageReport(), mailSecurity: accounts.sharedKey('smtpSecurity') || 'starttls' } : accounts.sharedKeysFor(user.id));
   }
   if (route === 'PUT /api/shared-keys') {
     requireAdmin(user);
@@ -720,6 +807,7 @@ async function api(req, res, url) {
     if (route === 'POST /api/backup') { console.log(`Sauvegarde complète téléchargée par « ${user.name} ».`); return send(res, 200, body?.name ? backups.read(body.name) : accounts.exportAll()); }
     const done = accounts.restoreAll(body?.name ? backups.read(body.name) : body?.backup);
     cache.clear();
+    cacheDirty = true;
     holdDigests();
     trustAll();
     console.log(`Sauvegarde restaurée par « ${user.name} » : ${done.users} profil(s). Les données précédentes sont mises de côté.`);
@@ -737,7 +825,7 @@ async function api(req, res, url) {
   if (route === 'GET /api/digest') {
     const state = digestState(user.id), digest = profile.config.digest;
     return send(res, 200, { lastSentAt: state.lastSentAt ?? null, nextAt: nextDigest(digest, state), lastError: state.lastError ?? null, lastErrorAt: state.lastErrorAt ?? null,
-      mailReady: Boolean(mailConfig()), keyReady: Boolean(String(digest.anthropicKey ?? '').trim()) || accounts.sharedAllowed(user.id, 'anthropicKey') });
+      spent: spentBy(user.id, Boolean(String(digest.anthropicKey ?? '').trim())), mailReady: Boolean(mailConfig()), keyReady: Boolean(String(digest.anthropicKey ?? '').trim()) || accounts.sharedAllowed(user.id, 'anthropicKey') });
   }
   if (route === 'POST /api/digest/send') {
     const state = digestState(user.id);
@@ -763,6 +851,12 @@ async function api(req, res, url) {
     await sendMail(mail, { to, subject: t("Courriel d'essai de Lookout"), text: t("L'envoi de courriels fonctionne."), html: `<p>${t("L'envoi de courriels fonctionne.")}</p>` });
     return send(res, 200, { ok: true });
   }
+  // --- Réglages du serveur (administrateur) ---
+  if (route === 'GET /api/server' || route === 'PUT /api/server') {
+    requireAdmin(user);
+    if (req.method === 'PUT') { accounts.setServer(await readBody(req, 1e4)); updates.check(); }
+    return send(res, 200, { ...accounts.server, update: updates.available });
+  }
   if (route === 'GET /api/health') { requireAdmin(user); return send(res, 200, healthReport()); }
 
   // --- Profils (administrateur) ---
@@ -777,7 +871,7 @@ async function api(req, res, url) {
   const userRoute = /^\/api\/users\/([^/]+)(\/copy)?$/.exec(url.pathname);
   if (userRoute) {
     requireAdmin(user);
-    const id = decodeURIComponent(userRoute[1]);
+    const id = decoded(userRoute[1]);
     if (req.method === 'PATCH' && !userRoute[2]) {
       const body = await readBody(req);
       const changes = {};
@@ -797,7 +891,7 @@ async function api(req, res, url) {
   const signOutRoute = /^\/api\/users\/([^/]+)\/signout$/.exec(url.pathname);
   if (signOutRoute && req.method === 'POST') {
     requireAdmin(user);
-    const id = decodeURIComponent(signOutRoute[1]);
+    const id = decoded(signOutRoute[1]);
     if (!accounts.user(id)) throw new UserError('Profil introuvable');
     const { session } = await readBody(req, 1e4) ?? {};
     if (session) accounts.endDevice(id, String(session)); else accounts.endSessions(id, id === user.id ? token : null);
@@ -807,8 +901,9 @@ async function api(req, res, url) {
   // --- Réglages et données du profil connecté ---
   // Le navigateur ne reçoit jamais les clés ni les jetons : seulement un masque.
   if (route === 'GET /api/config') {
+    if (!viewedID) accounts.noteAddress(publicOrigin(req));
     const notices = viewedID ? [] : accounts.takeNotices(user).map((n) => t(n.key, ...n.args.map((x) => t(x))));
-    return send(res, 200, { ...publicConfig(profile.config), ...(notices.length ? { notices } : {}) });
+    return send(res, 200, { ...publicConfig(viewedID ? viewedConfig(profile.config) : profile.config), ...(notices.length ? { notices } : {}) });
   }
   if (route === 'PUT /api/config') {
     const body = await readBody(req), current = profile.config;
@@ -839,7 +934,7 @@ async function api(req, res, url) {
   if (sendRoute && req.method === 'POST') {
     requireAdmin(user);
     const body = await readBody(req);
-    const section = findSection(decodeURIComponent(sendRoute[1]));
+    const section = findSection(decoded(sendRoute[1]));
     const targets = [...new Set(Array.isArray(body?.to) ? body.to.map(String) : [])].filter((id) => id !== user.id);
     if (!targets.length) throw new UserError('Choisissez au moins un profil');
     if (targets.some((id) => !accounts.user(id))) throw new UserError('Profil introuvable');
@@ -848,10 +943,12 @@ async function api(req, res, url) {
     return send(res, 200, { sent: targets.length });
   }
   if (req.method === 'GET' && url.pathname.startsWith('/api/section/')) {
-    let id;
-    try { id = decodeURIComponent(url.pathname.slice('/api/section/'.length)); } catch { throw new UserError('Section introuvable'); }
-    const section = findSection(id), payload = await loadSection(section, profile.config, q.get('force') === '1', true);
-    if (!payload.articles) return send(res, 200, payload);
+    const section = findSection(decoded(url.pathname.slice('/api/section/'.length)));
+    if (viewedID && section.kind === 'mail') return send(res, 200, { kind: section.kind, private: true, error: null, sourceErrors: {}, updatedAt: null, nextUpdateAt: Date.now() + 3600e3 });
+    // Home Assistant répond vite, et l'on veut l'état présent : pas celui d'avant en attendant.
+    const payload = await loadSection(section, profile.config, q.get('force') === '1', section.kind !== 'hass');
+    // Les courriels et l'état de la maison ne restent pas dans la copie hors connexion d'un appareil.
+    if (!payload.articles) return send(res, 200, payload, UNKEPT.has(section.kind) ? { 'X-Lookout-Copie': 'non' } : {});
     // Chaque article dit s'il est lu. Tous ceux du fil sont passés en revue, même ceux que la page ne reçoit pas : c'est
     // ce qui garde en mémoire l'état des articles encore publiés (voir lib/read-state.js).
     const day = dayNumber(), read = new Set();
@@ -908,6 +1005,15 @@ async function api(req, res, url) {
     if (!key) throw new UserError('Clé Anthropic manquante : saisissez-la dans Réglages → Résumé par courriel, ou demandez-la à un administrateur');
     const page = await readArticle(checkURL(body?.url).href);
     return send(res, 200, await summarizeArticle(page, model, key, payer ? (spent) => recordUsage(payer, spent) : null));
+  }
+  // Historique de lecture : propre au profil. Un administrateur qui consulte un autre profil n'y a pas accès.
+  if (route === 'GET /api/history') return send(res, 200, profile.history);
+  if (route === 'POST /api/history') {
+    const body = await readBody(req, 1e5);
+    if (body?.add) { if (profile.config.general.keepHistory !== false) accounts.noteHistory(user.id, body.add); return send(res, 200, { ok: true }); }
+    if (body?.clear === true) return send(res, 200, accounts.dropHistory(user.id, null));
+    if (Array.isArray(body?.remove)) return send(res, 200, accounts.dropHistory(user.id, body.remove.map(String)));
+    throw new UserError('JSON invalide');
   }
   // Articles gardés « à lire plus tard » : propres au profil, partagés entre ses appareils.
   if (route === 'GET /api/saved') return send(res, 200, profile.saved);
@@ -973,12 +1079,38 @@ async function api(req, res, url) {
     const listed = section.kind === 'hass' && section.hass.entities.some((e) => e.enabled !== false && String(e.entity).trim().toLowerCase() === String(body?.entity ?? '').trim().toLowerCase());
     if (!listed || section.hass.allowControl === false) throw Object.assign(new UserError('Cette entité ne peut pas être actionnée depuis Lookout'), { status: 403 });
     bindings.check(section.hass.token, section.hass.url);
-    await callHass(section.hass, body.entity);
+    await callHass(section.hass, body.entity, body.command ?? null, body.value ?? null);
     for (const key of cache.keys()) if (key.startsWith(`${section.id}|`)) cache.delete(key);   // l'état vient de changer
     return send(res, 200, await loadSection(section, profile.config));
   }
+  // Icône du site d'un lien : le serveur la prend où le navigateur ne pourrait pas (réseau local, adresse sans HTTPS).
+  if (route === 'GET /api/links/icon') {
+    const section = findSection(q.get('section')), item = section.kind === 'links' ? section.links.items.find((x) => x.id === q.get('id')) : null;
+    if (!item) throw Object.assign(new UserError('Introuvable'), { status: 404 });
+    const found = await siteIcon(item.url).catch(() => { throw Object.assign(new UserError('Introuvable'), { status: 404 }); });
+    return send(res, 200, found.bytes, { 'Content-Type': found.type, 'Cache-Control': 'private, max-age=86400', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" });
+  }
+  // Image d'une section, prise par le serveur : caméra du réseau local, adresse sans HTTPS ou qui contient un mot de passe.
+  if (route === 'GET /api/image') {
+    const section = findSection(q.get('section')), item = section.kind === 'image' ? section.image.items.find((x) => x.id === q.get('id')) : null;
+    if (!item?.proxy) throw Object.assign(new UserError('Introuvable'), { status: 404 });
+    const url = checkURL(item.url), headers = { Accept: 'image/*' };
+    if (url.username) { headers.Authorization = `Basic ${Buffer.from(`${decoded(url.username)}:${decoded(url.password)}`).toString('base64')}`; url.username = url.password = ''; }
+    const image = await fetchFile(url.href, headers, 12000);
+    if (!/^image\/(jpeg|png|webp|gif|avif)\b/i.test(image.type)) throw new UserError('Cette adresse ne renvoie pas une image');
+    return send(res, 200, image.bytes, { 'Content-Type': image.type });
+  }
+  if (route === 'GET /api/hass/camera') {
+    const section = findSection(q.get('section')), wanted = String(q.get('entity') ?? '').trim().toLowerCase();
+    if (section.kind !== 'hass' || !section.hass.entities.some((e) => e.enabled !== false && String(e.entity).trim().toLowerCase() === wanted)) throw new UserError('Entité introuvable : {0}', wanted.slice(0, 80));
+    bindings.check(section.hass.token, section.hass.url);
+    const image = await cameraImage(section.hass, wanted);
+    return send(res, 200, image.bytes, { 'Content-Type': image.type });
+  }
   if (route === 'GET /api/stocks/search') return send(res, 200, await searchSymbols(q.get('q') ?? ''));
+  if (route === 'GET /api/feeds/discover') return send(res, 200, await discover(q.get('q')));
   if (route === 'GET /api/youtube/channel') return send(res, 200, await resolveChannel(q.get('q')));
+  if (route === 'GET /api/weather/radar') return send(res, 200, await radarFrames(q.get('cold') === '1'));
   if (route === 'GET /api/weather/search') return send(res, 200, await searchPlaces(q.get('q') ?? ''));
   if (route === 'GET /api/teams') {
     const section = findSection(q.get('section'));
@@ -997,7 +1129,9 @@ async function api(req, res, url) {
 // (« /v/<empreinte>/app.js »). Un cache intermédiaire qui impose sa propre durée de conservation (par exemple
 // l'option « Cache Assets » de Nginx Proxy Manager) ne peut donc jamais resservir un ancien fichier : après
 // une mise à jour, la page demande de nouvelles adresses. Seule la page HTML, jamais mise en cache, les connaît.
-const INDEX = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8').replaceAll('{{v}}', `v/${BUILD}`);
+// Les modules sont annoncés d'avance : le navigateur les demande tous en même temps, au lieu de les découvrir un à un.
+const MODULES = fs.readdirSync(PUBLIC).filter((name) => name.endsWith('.js') && name !== 'sw.js').map((name) => `  <link rel="modulepreload" href="{{v}}/${name}">`).join('\n');
+const INDEX = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8').replace('{{modules}}', `${MODULES}${PASSWORD ? '\n  <meta name="lookout-copie" content="non">' : ''}`).replaceAll('{{v}}', `v/${BUILD}`);
 
 function serveStatic(req, res, url) {
   if (url.pathname === '/' || url.pathname === '/index.html') {
@@ -1043,7 +1177,7 @@ const server = http.createServer(async (req, res) => {
 
 // Arrêt propre (docker stop, Ctrl-C) : on termine les requêtes en cours et on écrit ce qui attendait de l'être.
 function flushAll() {
-  for (const write of [() => accounts.flush(), () => seen.flush(), () => healthDirty && writeJSON(HEALTH_FILE, Object.fromEntries(health))]) {
+  for (const write of [() => accounts.flush(), () => seen.flush(), () => usual.flush(), flushCache, () => healthDirty && writeJSON(HEALTH_FILE, Object.fromEntries(health))]) {
     try { write(); } catch (error) { console.error('Écriture impossible à l’arrêt :', error.message); }
   }
 }
@@ -1063,4 +1197,4 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
 const briefFile = (userID) => path.join(path.dirname(digestFile(userID)), 'notify.json');
 startWatcher({ subscribers: () => accounts.pushProfiles(), load: (section, config) => loadSection(section, config),
   deliver: notify, withLang: (lang, run) => requestLang.run(lang, run),
-  briefed: { day: (userID) => readJSON(briefFile(userID))?.morning ?? null, note: (userID, day) => writeJSON(briefFile(userID), { morning: day }) } });
+  briefed: { day: (userID) => readJSON(briefFile(userID))?.morning ?? null, note: (userID, day) => writeJSON(briefFile(userID), { morning: day }) }, usual });

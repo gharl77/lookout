@@ -10,6 +10,7 @@ For the person who installs Lookout and manages profiles. The quick start is in 
 - [Installation and first run](#installation-and-first-run)
 - [HTTPS and reverse proxy](#https-and-reverse-proxy)
 - [Profiles](#profiles)
+- [Server](#server)
 - [Shared keys](#shared-keys)
 - [Google sign-in for YouTube](#google-sign-in-for-youtube)
 - [Source status](#source-status)
@@ -42,6 +43,7 @@ Proxy Manager, Caddy, Traefik). HTTPS is needed for:
 
 - passwords not to travel in clear text;
 - **notifications**;
+- **passkeys** (Face ID, Touch ID) and the **offline copy**;
 - **Google sign-in**.
 
 The proxy must forward the `X-Forwarded-Proto` and `X-Forwarded-Host` headers, which these tools do by default.
@@ -56,7 +58,8 @@ saw for itself, is what counts.
 ![The Profiles pane](../images/en/reglages-profils.jpg)
 
 - **Create a profile**: name, temporary password, role, and starting settings (the defaults, or a copy of
-  another profile, keys included). The first name and the email summary (address, activation, key) are never copied. The person chooses their own password at first sign-in.
+  another profile, keys included). The first name, the email summary (address, activation, key), the content of notes and
+  mailbox passwords are never copied. The person chooses their own password at first sign-in.
 - **Roles**: *User* or *Administrator*. At least one administrator must always remain.
 - **A profile's `⋯` menu**:
 
@@ -64,15 +67,15 @@ saw for itself, is what counts.
 |---|---|
 | View their dashboard | Opens the profile's dashboard **read-only** |
 | Signed-in devices… | Lists devices; sign out one, or all of them |
-| Change password… | The new password is temporary; the profile's devices are signed out |
+| Change password… | The new password is temporary; the profile's devices are signed out and its passkeys removed |
 | Replace their settings with those of… | Copy of another profile; their first name and email summary do not change |
 | Delete… | The profile folder is set aside (`profiles/supprime-<id>`), not destroyed |
 
 - **Presence**: a green dot marks a profile that is online, with the number of devices and the last visit.
 - **Read-only**: a banner says so at all times. The server refuses any write on behalf of the other profile,
-  and its keys stay masked.
+  and its keys stay masked. Its mail, notes, history and cameras are not shown.
 - **Send a section**: from the `⋯` menu of one of your cards, *Send to a profile…* drops an independent copy
-  into one or more profiles. It appears the next time they load the page.
+  into one or more profiles, tokens included (except a mailbox password). It appears on their page within a minute.
 
 ### Forgotten password
 
@@ -84,7 +87,19 @@ docker exec lookout node server.js reset-password "Profile name"
 ```
 
 The command prints a temporary password. Sign in with it within the hour: Lookout immediately asks for a new one, and
-that profile's devices are signed out. Without a name, it lists the profiles. Settings do not change.
+that profile's devices are signed out and its passkeys removed. Without a name, it lists the profiles. Settings do not change.
+
+## Server
+
+*Settings → Server.* What applies to the whole installation.
+
+![The Server pane](../images/en/reglages-serveur.jpg)
+
+| Setting | Effect |
+|---|---|
+| Lookout address | Used by the *Open Lookout* button in emails. Empty: the one people come in through over HTTPS |
+| Show profile names | When off, the sign-in screen shows no names: everyone types their own |
+| Tell me about a new version | Once a day, the server asks GitHub for the latest published version; nothing else is sent and nothing is installed. Only administrators are told, by a dot on the account badge and in its menu |
 
 ## Shared keys
 
@@ -135,8 +150,9 @@ the full backup: after a restore, everyone links their account again.
 
 ## Source status
 
-*Settings → Source status.* The list of feeds, leagues and routes that no longer answer, **across all
-profiles**, with how long they have been failing and when they last answered.
+*Settings → Source status.* The list of feeds, leagues, routes, calendars, entities and mailboxes that no longer answer, **across
+all profiles**, with how long they have been failing and when they last answered. The status of the services of a *Links and
+services* section shows in its card.
 
 ![The Source status pane](../images/en/reglages-sources.jpg)
 
@@ -152,7 +168,7 @@ The daily summary is sent by email. *Settings → Shared keys → Email delivery
 |---|---|
 | Server | The SMTP server of your email provider or of a delivery service |
 | Port and encryption | 587 with STARTTLS (the most common), or 465 with TLS |
-| User name and password | Those of the sending account. With Gmail, iCloud or Outlook, create an *app password* just for Lookout |
+| User name and password | Those of the sending account. With Gmail or iCloud, create an *app password* just for Lookout; Outlook.com no longer accepts a password |
 | From address | The address shown as the sender; providers often require it to be the account's own |
 
 Save, then *Send a test email*. The password stays on the server and is no longer shown; it is part of the full
@@ -165,7 +181,7 @@ Four ways, from simplest to most complete.
 | Means | Content | Keys included |
 |---|---|---|
 | *My data → Export* | One profile's configuration | No |
-| *Backup → Download* | Every account, profile, “read later” list and the shared keys | Yes |
+| *Backup → Download* | Every account and its passkeys, profile, “read later” list, history, the server settings and the shared keys | Yes |
 | Automatic backups (`data/backups/`, and a second folder if you provide one) | The same content, every night, fourteen days kept | Yes |
 | Copy of the `/data` folder | Everything, including notification subscriptions and Google tokens | Yes |
 
@@ -212,32 +228,37 @@ Four ways, from simplest to most complete.
 docker compose pull && docker compose up -d
 ```
 
-Sessions survive an update: nobody has to sign in again. A page left open detects the new version and reloads
-by itself, or offers to if you are in the middle of something.
+Sessions survive an update: nobody has to sign in again. The last data received is shown right away, without waiting for each
+source to answer. A page left open detects the new version and reloads by itself, or offers to if you are in the middle of
+something.
 
 | Image tag | Content |
 |---|---|
 | `latest` | Latest official release |
-| `2026.11.16` | A specific release |
+| `2026.12.1` | A specific release |
 | `test` | Development branch, to try things before a release |
 
 ## What the data folder holds
 
 | File or folder | Content |
 |---|---|
-| `users.json` | Accounts: name, role, password hash (scrypt) |
+| `users.json` | Accounts: name, role, password hash (scrypt), passkeys (public half) |
 | `sessions.json` | Open sessions (only the token's hash is written) |
 | `shared-keys.json` | Shared keys and the access rules for the Anthropic key |
-| `usage.json` | Use of the shared Anthropic key, per profile and month (13 months) |
+| `server.json` | Server settings (address, names at sign-in, new version notice) |
+| `cache.json` | Last data received, shown as soon as the server restarts; without mail or Home Assistant. Can be deleted |
+| `usage.json` | Use of the Anthropic keys, per profile and month (13 months) |
 | `health.json` | Source status |
 | `push-keys.json` | The server's keys for notifications |
 | `geocode.json` | Cache of route addresses |
+| `usual.json` | Durations of monitored routes, without addresses, to know their usual time |
 | `profiles/<id>/config.json` | The profile's settings, keys included |
 | `seen.json` | When each article was received (*New* label) |
 | `bindings.json` | Servers each token was used with (hashes only) |
 | `profiles/<id>/read-state.json` | Read articles (`read.json`: previous format, left as is) |
 | `profiles/<id>/digest.json`, `notify.json` | Last deliveries of the email summary and the morning summary |
 | `profiles/<id>/saved.json` | Articles saved for later |
+| `profiles/<id>/history.json` | Opened articles (a thousand at most, four months) |
 | `profiles/<id>/push.json` | Devices subscribed to notifications |
 | `profiles/<id>/google.json` | Token of the linked Google account |
 | `avant-les-comptes/` | Settings from before the multi-user version |
@@ -258,11 +279,18 @@ The last three are never cleaned up automatically: delete them when you no longe
   already signed in from.
 - **Data files**: readable only by the container's user, and written in one go: an interruption never leaves a
   truncated file.
+- **Passkeys**: the server only keeps their public half; they always ask for the finger, the face or the device passcode, and only
+  work at the address where they were created.
+- **Sign-in screen**: profile names can be hidden (*Settings → Server*).
+- **Offline copy**: it stays in the device's browser and is erased at sign-out. It is not offered when `LOOKOUT_PASSWORD` is set,
+  nor without HTTPS.
 - **Requests from another site**: any request that changes something must carry a header only Lookout adds.
 - **Keys and tokens**: write-only. The server never sends them back to the browser; they are absent from
   profile exports. They are hidden while being typed, and the page keeps nothing of them once saved. They are stored in
-  clear text on disk: protect `/data`. A token (Home Assistant, a JSON API header)
+  clear text on disk: protect `/data`. A token (Home Assistant, a JSON API header, a mailbox)
   is only ever sent to the server that already accepted it; for another address, it must be entered again.
+- **What the server visits**: the addresses each profile puts in its sections, including on your local network (monitored services,
+  cameras, Home Assistant, APIs). Only create profiles for people you would trust on that network.
 - **Article reader**: it never opens an address on the local network, even when reached through a redirect.
 - **Notifications**: delivery addresses are limited to the services of Apple, Google, Mozilla and Microsoft.
   A subscription is tied to the device's session and disappears with it.
@@ -280,6 +308,9 @@ Do not publish Lookout directly on the Internet without HTTPS.
 | The only administrator's password is forgotten | — | `docker exec lookout node server.js reset-password "Name"` (see [Forgotten password](#forgotten-password)) |
 | “Copying the backups to the second folder failed” | Folder missing, full or not writable | Check the mount and `sudo chown 1000:1000 /path/to/folder` |
 | “The server address has changed: enter the token again” | Address changed in a Home Assistant or JSON API section | Enter the token again, or put the previous address back |
+| No *Add a passkey* button | Address without HTTPS, or a numeric address | Open Lookout through a name, over HTTPS |
+| A passkey is not offered | Created at another address | Sign in with the password, then add one at this address |
+| “Sign-in refused: check the user and the app password” | The account's main password, refused by Gmail and iCloud | Create an app password; Outlook.com accepts none |
 | Many sources failing at once | The container's DNS | Check Docker's DNS (`/etc/docker/daemon.json`) |
 | The notifications switch is greyed out | No HTTPS, or app not opened from the Home Screen (iPhone) | See the sentence under the switch |
 | Test notification “sent”, nothing appears | The browser's notifications are blocked by the system | System settings → Notifications |

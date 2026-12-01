@@ -13,6 +13,7 @@ export function runOnboarding(app) {
     categories: new Set(STARTERS), leagues: new Set(sports ? ['espn|hockey/nhl'] : []),
   };
   const ALL_LEAGUES = [...LEAGUES.espn.map(([name, path]) => ({ key: `espn|${path}`, name, make: () => newLeague(t(name), path) })),
+    ...LEAGUES.cfl.map(([name, code]) => ({ key: `cfl|${code}`, name, make: () => newLeague(t(name), code, 'cfl') })),
     ...LEAGUES.hockeytech.map(([name, code, key]) => ({ key: `hockeytech|${code}`, name, make: () => newLeague(t(name), code, 'hockeytech', key) }))];
   let step = 0, applied = false;
 

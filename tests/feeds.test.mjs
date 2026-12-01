@@ -201,3 +201,40 @@ test('date de quelques heures dans le futur : le moment de réception compte ; u
   assert.equal(note(now + 72 * hour, now), now + 72 * hour);
   fs.rmSync(dir, { recursive: true });
 });
+
+test('articles sans titre, épisodes audio et fil valide mais vide', async (t) => {
+  const base = await serve(t, {
+    '/notes': (q, r) => r.end(rss('<item><guid>1</guid><link>https://m.test/1</link><description>&lt;p&gt;Bonjour à &lt;a href="x"&gt;#&lt;span&gt;Tous&lt;/span&gt;&lt;/a&gt;, ceci est une phrase complète. Et une autre, plus longue, qui suit.&lt;/p&gt;</description></item><item><guid>2</guid><link>https://m.test/2</link></item><item><guid>3</guid><link>https://m.test/3</link><description>Court</description></item>')),
+    '/balado': (q, r) => r.end(rss('<item><title>Épisode 1</title><guid>e1</guid><enclosure url="https://s.test/e1.mp3?x=1" type="audio/mpeg" length="1"/><itunes:duration>1:02:03</itunes:duration></item><item><title>Épisode 2</title><guid>e2</guid><link>https://s.test/e2</link><enclosure url="/e2.m4a"/><itunes:image href="/e2.jpg"/><itunes:duration>754</itunes:duration></item>', '<link>https://s.test/</link><itunes:image href="https://s.test/emission.jpg"/>')),
+    '/vide': (q, r) => r.end(rss('', '<title>Rien encore</title>')),
+    '/page': (q, r) => r.end('<!doctype html><html><head><title>Une page</title></head><body><p>Bonjour</p></body></html>'),
+  });
+  const notes = (await fetchFeeds([source(`${base}/notes`)])).articles;
+  assert.deepEqual(notes.map((a) => [a.title, a.link]), [['Bonjour à #Tous, ceci est une phrase complète.', 'https://m.test/1'], ['Court', 'https://m.test/3']]);
+  assert.match(notes[0].summary, /Et une autre/);
+  assert.equal(notes[1].summary, '', 'le titre ne se répète pas en résumé');
+  const episodes = (await fetchFeeds([source(`${base}/balado`)])).articles;
+  assert.deepEqual(episodes.map((a) => [a.audio, a.duration, a.image, a.link]), [['https://s.test/e1.mp3?x=1', 3723, 'https://s.test/emission.jpg', 'https://s.test/e1.mp3?x=1'], ['https://s.test/e2.m4a', 754, 'https://s.test/e2.jpg', 'https://s.test/e2']]);
+  assert.deepEqual((await fetchFeeds([source(`${base}/vide`)])).articles, []);
+  await assert.rejects(fetchFeeds([source(`${base}/page`)]), /pas celle d’un fil/);
+  assert.equal((await fetchFeeds([source(`${base.replace('http://', '')}/notes`)])).articles.length, 2, 'l’adresse peut être tapée sans « http:// »');
+});
+
+test('JSON Feed : titres, dates, images et pièces jointes audio', async (t) => {
+  const base = await serve(t, {
+    '/feed.json': (q, r) => r.end(JSON.stringify({ version: 'https://jsonfeed.org/version/1.1', title: 'Un carnet', home_page_url: 'https://c.test/', items: [
+      { id: 'a', url: '/a', title: 'Un', content_html: '<p>Du <b>texte</b>.</p><img src="/i.png">', date_published: '2026-11-30T10:00:00Z' },
+      { id: 2, content_text: 'Une note sans titre, assez longue pour être coupée. La suite de la note vient ensuite.', attachments: [{ url: 'https://c.test/s.mp3', mime_type: 'audio/mpeg', duration_in_seconds: 61.4 }] }, null, 'x', { id: 'vide' }] })),
+    '/autre.json': (q, r) => r.end('{"a":1}'), '/casse.json': (q, r) => r.end('{"version": "https://jsonfeed.org'),
+  });
+  const list = (await fetchFeeds([source(`${base}/feed.json`)])).articles;
+  assert.deepEqual(list.map((a) => [a.title, a.link, a.image, a.audio ?? null, a.duration ?? null]), [['Un', 'https://c.test/a', 'https://c.test/i.png', null, null],
+    ['Une note sans titre, assez longue pour être coupée.', 'https://c.test/s.mp3', null, 'https://c.test/s.mp3', 61]]);
+  assert.equal(list[0].summary, 'Du texte.');
+  for (const name of ['autre', 'casse']) await assert.rejects(fetchFeeds([source(`${base}/${name}.json`)]), /pas celle d’un fil/);
+});
+
+test('une balise de mise en forme ne coupe pas un mot', () => {
+  assert.equal(plain('<p>Le <a href="x">ministre</a>, dit <b>gr</b>as.</p><p>Suite<br>ligne</p>'), 'Le ministre, dit gras. Suite ligne');
+  assert.equal(plainTitle('L’<em>Étranger</em>, de <b>Camus</b>'), 'L’Étranger, de Camus');
+});
