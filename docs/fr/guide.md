@@ -42,7 +42,13 @@ Si votre profil est tout neuf, quelques questions préparent ensuite votre table
 Vous pouvez passer ces questions à tout moment. Tout ce qu'elles règlent reste modifiable dans les réglages.
 
 Une fois connecté sur un appareil, vous le restez, même après un redémarrage ou une mise à jour du serveur,
-jusqu'à ce que vous vous déconnectiez ou que votre mot de passe change.
+jusqu'à ce que vous le déconnectiez ou que votre mot de passe change. Un appareil dont vous ne vous servez plus depuis
+six mois est déconnecté de lui-même.
+
+*Réglages → Mon compte* montre vos appareils connectés : déconnectez-en un (téléphone perdu, ordinateur prêté), ou tous
+les autres d'un coup. Mot de passe oublié : un administrateur peut vous en donner un nouveau.
+
+![La rubrique Mon compte](../images/fr/reglages-compte.jpg)
 
 ## Le tableau de bord
 
@@ -50,7 +56,8 @@ jusqu'à ce que vous vous déconnectiez ou que votre mot de passe change.
 
 - **En haut à gauche** : le logo, puis l'heure de la dernière mise à jour et celle de la prochaine.
 - **En haut à droite**, dans l'ordre : *À lire plus tard* (visible dès qu'un article est gardé), *Rechercher*,
-  *Actualiser*, *Organiser*, *Réglages*, et la pastille de votre compte.
+  *Actualiser*, *Organiser*, *Réglages*, et la pastille de votre compte. Sur un téléphone, la barre ne garde que
+  ✓, *Rechercher* et *Actualiser* : le reste se trouve dans le menu de la pastille.
 - **Message d'accueil** : la date, « Bonjour » avec votre prénom, et un *coup d'œil* (météo et premier trajet).
 - **Onglets de pages**, s'il y a plus d'une page.
 - **Les cartes** : une par section.
@@ -160,7 +167,8 @@ Les dernières vidéos de vos chaînes, en vignettes. Aucune clé n'est nécessa
 ### Météo
 
 Conditions actuelles, prévisions horaires et quotidiennes pour un lieu, par Open-Meteo. Au Canada, les alertes
-d'Environnement Canada s'affichent en tête de carte. Options : alertes, détails (ressenti, vent, humidité,
+d'Environnement Canada s'affichent en tête de carte ; si leur service tarde ou ne répond pas, les prévisions ne l'attendent
+pas et les dernières alertes connues restent affichées jusqu'à leur fin. Options : alertes, détails (ressenti, vent, humidité,
 soleil), nombre d'heures et de jours.
 
 ### Trajets
@@ -180,7 +188,8 @@ Résultats, matchs en cours et à venir, classement.
 - **Ligues** : ESPN (LNH, NFL, NBA, MLB, MLS, LCF, etc., ou toute autre ligue par son chemin), HockeyTech
   (LHJMQ, LPHF, OHL, WHL, LAH), API-Sports (avec clé).
 - **Équipes** : pour chaque ligue, *Toutes les équipes* ou seulement celles que vous suivez.
-- Pendant un match d'une équipe suivie, la section se met à jour chaque minute.
+- Pendant un match d'une équipe suivie, la section se met à jour chaque minute. Les résultats d'hier, les matchs de
+  demain et les classements sont redemandés moins souvent, sauf avec *Mettre à jour maintenant*.
 
 ### API JSON
 
@@ -196,15 +205,20 @@ Les prochains événements d'un ou plusieurs calendriers, regroupés par jour.
 - L'adresse donne accès à tout le calendrier : elle est gardée sur le serveur et n'est plus affichée une fois
   enregistrée.
 - **Affichage** : période (d'aujourd'hui à 30 jours), lieu, événements d'aujourd'hui déjà terminés.
-- Les événements répétés, les exceptions et les journées entières sont pris en compte.
+- Les événements répétés (y compris « le deuxième lundi d'octobre » ou « le dernier jour ouvrable du mois »), les
+  exceptions, les dates ajoutées, les journées entières et les fuseaux d'Outlook sont pris en compte.
+- *Mettre à jour maintenant* redemande le calendrier à son service.
 
 ### Home Assistant
+
+![Classements, Home Assistant et agenda](../images/fr/maison.jpg)
 
 L'état des entités de votre choix : températures, portes, lumières, aspirateur, consommation…
 
 - **Connexion** : l'adresse de Home Assistant et un **jeton d'accès longue durée** (dans Home Assistant : votre
   profil → *Sécurité* → *Jetons d'accès de longue durée*). Le jeton reste sur le serveur de Lookout et n'est
-  plus affiché une fois enregistré.
+  plus affiché une fois enregistré. Il ne sert qu'au serveur qui l'a accepté : si vous changez l'adresse,
+  ressaisissez-le.
 - **Entités** : *Choisir des entités…* cherche parmi celles de Home Assistant ; Lookout ne lit que celles que
   vous cochez, dans l'ordre que vous leur donnez. Chacune peut recevoir un nom d'affichage.
 - **Commandes** : la carte offre un interrupteur pour les lumières, les prises, les ventilateurs et les
@@ -258,14 +272,16 @@ pour un pays et une période.
 - Certains sites refusent le lecteur ou réservent leurs articles aux abonnés : un bouton ouvre alors l'article
   sur le site.
 - Les articles lus sont atténués (réglable). L'état « lu » est enregistré sur le serveur : il vous suit sur
-  tous vos appareils.
+  tous vos appareils, y compris ceux où Lookout est déjà ouvert. Un même article reçu par deux sections, sur la
+  même page ou non, est lu partout à la fois. Il reste lu tant qu'il figure dans un fil.
 - **Compteur de nouveaux articles** : une pastille chiffrée, sur chaque onglet de page et à côté du titre de
-  chaque section d'articles, donne le nombre d'articles **Nouveau** (« 99+ » au-delà de 99) : ceux parus depuis
+  chaque section d'articles, donne le nombre d'articles **Nouveau** (« 99+ » au-delà de 99) : ceux arrivés depuis
   votre visite précédente et pas encore lus. Le chiffre d'une section est celui des étiquettes *Nouveau* de sa
   carte ; celui d'un onglet, le total de sa page, qu'elle soit affichée ou non. La pastille disparaît à zéro. Les pages non affichées sont comptées en arrière-plan, un instant après l'ouverture.
-- La pastille **Nouveau** signale les articles parus depuis votre visite précédente sur cet appareil. Le repère
-  n'avance que si vous êtes parti au moins dix minutes.
-- **Nouveaux et non lus d'abord** : chaque carte montre d'abord les articles parus depuis votre dernière
+- La pastille **Nouveau** signale les articles arrivés depuis votre visite précédente sur cet appareil. C'est le
+  moment où Lookout les a reçus qui compte, pas leur date de publication : un article paru juste avant votre
+  départ mais arrivé après est nouveau pour vous. Le repère n'avance que si vous êtes parti au moins dix minutes.
+- **Nouveaux et non lus d'abord** : chaque carte montre d'abord les articles arrivés depuis votre dernière
   visite, puis les autres non lus ; un article déjà lu ne revient que s'il reste de la place. Un article que
   vous venez d'ouvrir garde sa place jusqu'à la prochaine mise à jour. Se désactive dans
   *Réglages → Lecture et filtres*.
@@ -284,6 +300,8 @@ pour un pays et une période.
 - **Mots-clés suivis** (*Réglages → Lecture et filtres*) : un article qui en contient un est mis en évidence
   dans toutes vos sections, et peut déclencher une notification.
 - Clic droit sur un article (ordinateur) : ouvrir, copier le lien, garder pour plus tard, marquer lu ou non lu.
+  Au doigt, avec la présentation *Titres seulement*, le bouton `⋯` de chaque ligne ouvre ce même menu.
+- Le clic du milieu ouvre l'article dans un nouvel onglet et le marque comme lu.
 
 ![La rubrique Lecture et filtres](../images/fr/reglages-lecture.jpg)
 
@@ -302,7 +320,7 @@ les événements de vos agendas et dans *À lire plus tard*. Plusieurs mots doiv
 ## À lire plus tard
 
 Le signet sur un article le garde dans une liste personnelle. Il apparaît au survol à la souris et reste
-toujours visible au doigt. La liste (200 articles au plus) est enregistrée sur le serveur et commune à vos
+toujours visible au doigt, à côté de la source. La liste (200 articles au plus) est enregistrée sur le serveur et commune à vos
 appareils. Elle s'ouvre par le bouton à signet de la barre du haut.
 
 ![La liste « À lire plus tard »](../images/fr/a-lire-plus-tard.jpg)
@@ -312,11 +330,15 @@ appareils. Elle s'ouvre par le bouton à signet de la barre du haut.
 *Réglages → Résumé par courriel.* Un résumé de vos pages et sections, écrit par Claude et envoyé chaque jour
 par courriel. Il n'a pas de carte : il ne prend aucune place sur le tableau de bord.
 
-- **Envoi** : l'heure (5 h 30 par défaut, heure du serveur) et l'adresse. *Envoyer maintenant* produit un résumé
-  à jour et l'envoie tout de suite, en plus de l'envoi planifié ; au plus un par minute.
+![La rubrique Résumé par courriel](../images/fr/reglages-resume.jpg)
+
+- **Envoi** : l'heure (5 h 30 par défaut, heure du serveur) et l'adresse. Si l'heure est déjà passée quand vous
+  activez le résumé, le premier envoi a lieu le lendemain. *Envoyer maintenant* produit un résumé à jour et
+  l'envoie tout de suite, en plus de l'envoi planifié ; au plus un par minute.
 - **Un résumé par page** : le courriel a un bloc pour chaque page cochée, dans l'ordre de vos onglets, avec ses
   propres points puis ses nouvelles vidéos. Chaque point et chaque vidéo porte sa vignette ; le logo de Lookout
-  est en tête. Une nouvelle couverte par deux pages reste dans la première.
+  est en tête. Une nouvelle couverte par deux pages reste dans la première. Les jours chargés, les sujets proposés
+  à Claude sont répartis entre toutes les pages.
 - **Contenu** : l'arborescence de vos pages et de leurs sections. Cocher une page coche toutes ses sections.
   Les fils d'articles fournissent les points du résumé ; les sections YouTube, la liste des nouvelles vidéos des
   dernières 24 heures ; la météo, l'agenda, les trajets et les pointages, le coup d'œil en tête du courriel.
@@ -329,7 +351,8 @@ par courriel. Il n'a pas de carte : il ne prend aucune place sur le tableau de b
 - **Coût** : chaque résumé est un appel facturé, quelques cents avec Opus, moins avec Sonnet ou Haiku. Seuls
   les titres et les chapeaux des fils cochés sont envoyés à Anthropic.
 - Un administrateur doit d'abord indiquer le serveur d'envoi (voir le guide d'administration). Un envoi manqué
-  est réessayé deux fois, puis signalé dans cette rubrique.
+  est réessayé deux fois, puis signalé dans cette rubrique. Un résumé déjà produit, donc payé, est remis tel quel
+  plutôt que refait ; une réponse de Claude inutilisable n'est pas redemandée.
 
 Une ancienne carte *Résumé du jour* est convertie d'elle-même en ces réglages, puis retirée du tableau de bord.
 
@@ -382,6 +405,10 @@ Pour un écran mural, une tablette ou une télé : plein écran, sans boutons, a
 L'engrenage, ou `Cmd`+`,`. Les changements sont enregistrés automatiquement. Un champ de recherche en haut de
 la navigation retrouve un réglage par mot-clé.
 
+Vos appareils se tiennent à jour : un réglage changé sur l'un arrive sur les autres en une minute, ou dès que vous
+y revenez. Si vous changez deux choses en même temps sur deux appareils, les deux sont gardées. Si le serveur ne
+répond pas, l'en-tête le signale et l'enregistrement est retenté.
+
 ![Les réglages](../images/fr/reglages-sections.jpg)
 
 | Groupe | Rubrique | Ce qu'on y trouve |
@@ -389,17 +416,23 @@ la navigation retrouve un réglage par mot-clé.
 | Tableau de bord | Sections et pages | L'arborescence des pages et de leurs sections : ajouter, glisser d'une page à l'autre, renommer ou supprimer une page (menu `⋯`), configurer, dupliquer ou supprimer chaque section |
 | | Apparence | Thème, couleur d'accent, arrière-plan, densité, nombre de colonnes |
 | | Mode affichage | Durée de chaque page ; lancer le mode |
-| Préférences | Général | Langue, unités, message d'accueil, intervalle de mise à jour par défaut |
+| Préférences | Général | Langue, unités, message d'accueil, raccourcis à une touche, intervalle de mise à jour par défaut |
 | | Lecture et filtres | Atténuer les articles lus ; doublons ; lecteur intégré ; mots masqués et mots-clés suivis dans tous les fils |
 | | Résumé par courriel | Heure, adresse, pages et sections couvertes, modèle ; envoi immédiat |
 | | Notifications | Abonner cet appareil ; choisir ce qui déclenche une notification ; heures calmes ; résumé du matin |
-| Compte | Mon compte | Mot de passe, déconnexion |
+| Compte | Mon compte | Mot de passe, déconnexion, appareils connectés |
 | | Mes données | Exporter, importer ou réinitialiser sa propre configuration |
 | — | À propos | Version, emplacement des réglages, liens |
 
 Les administrateurs voient en plus le groupe *Administration* : voir le [guide d'administration](administration.md).
 
 ![La rubrique Apparence](../images/fr/reglages-apparence.jpg)
+
+**Couleur d'accent.** Quelle que soit la couleur choisie, ce qui s'écrit dessus ou avec elle est ajusté pour rester
+lisible, en clair comme en sombre.
+
+**Clés et jetons.** Ils sont cachés pendant que vous les saisissez ; l'œil, à droite du champ, les montre. Une fois
+enregistrés, ils restent sur le serveur et la page n'affiche plus qu'un masque.
 
 **Mise à jour des sources.** Chaque source est interrogée au plus une fois par intervalle, même si vous
 rechargez la page plus souvent : cela évite qu'un site vous bloque. L'intervalle par défaut est de 30 minutes ;
@@ -421,10 +454,17 @@ clés ni vos jetons.
 | `M` | Tout marquer comme lu sur la page |
 | `L` | Ouvrir *À lire plus tard* |
 | `1` à `9` | Aller à la page de ce rang |
-| `←` `→` | Page précédente ou suivante |
+| `←` `→` | Page précédente ou suivante (sauf quand on se déplace au clavier dans un article ou une carte) |
 | `?` | Afficher la liste des raccourcis |
 | `Cmd`/`Ctrl`+`,` | Ouvrir les réglages |
 | `Échap` | Fermer une fenêtre, annuler un glissement, quitter le mode affichage |
+
+Les raccourcis à une seule touche se désactivent dans *Réglages → Général*, par exemple s'ils gênent la saisie vocale ;
+`Cmd`/`Ctrl`+`K`, `Cmd`/`Ctrl`+`,` et `Échap` restent actifs.
+
+**Au clavier.** `Tab` passe d'une commande à l'autre, dans l'ordre de la page. Un menu s'ouvre avec `Entrée` et se parcourt
+avec les flèches, `Début`, `Fin` ou la première lettre d'un choix. Une fenêtre ou un menu ouvert garde le focus ; à la
+fermeture, il revient où il était. Il reste aussi en place quand une carte se met à jour.
 
 ## Sur iPhone et iPad
 

@@ -233,6 +233,9 @@ export const LEAGUES = {
     ['Football américain', 'american-football'], ['Rugby', 'rugby'], ['Handball', 'handball'], ['Volleyball', 'volleyball']],
 };
 
+/** Longueur minimale d'un nouveau mot de passe (ceux déjà choisis restent valables). */
+export const MIN_PASSWORD = 8;
+
 /** Ce que le navigateur reçoit à la place d'une clé enregistrée (voir lib/secrets.js). */
 export const SECRET_MASK = '••••••••';
 
@@ -248,31 +251,57 @@ export const KIND_REFRESH = { feed: 0, weather: 0, api: 0, commute: 5, sports: 5
 export const PROVIDER_LABELS = { espn: 'ESPN', hockeytech: 'HockeyTech', apisports: 'API-Sports' };
 
 const GENERAL = { displayName: '', showGreeting: true, showGlance: true, appearance: 'system', accentHex: '#3B82F6',
-  tintedBackdrop: true, language: 'auto', columns: 0, density: 'comfortable', refreshMinutes: 30, openLinksInBackground: false,
+  tintedBackdrop: true, language: 'auto', columns: 0, density: 'comfortable', refreshMinutes: 30,
   dimReadArticles: true, units: 'metric',
+  singleKeys: true,       // raccourcis à une seule touche (R, E, M…) ; on les désactive quand ils gênent la saisie vocale
   unreadFirst: true,      // les articles nouveaux, puis non lus, passent devant ceux déjà lus
-  dedupeArticles: true,
-  groupTopics: true,      // les articles de sources différentes sur le même sujet sont réunis sous un seul   // une même nouvelle n'apparaît qu'une fois par page
+  dedupeArticles: true,   // une même nouvelle n'apparaît qu'une fois par page
+  groupTopics: true,      // les articles de sources différentes sur le même sujet sont réunis sous un seul
   readerDefault: false,   // un clic sur un article l'ouvre dans le lecteur intégré plutôt que dans un nouvel onglet
   muteKeywords: '', highlightKeywords: '',   // filtres appliqués à tous les fils
-  displaySeconds: 30,
-  notifyAlerts: true, notifyGameStart: true, notifyGameEnd: false,
+  displaySeconds: 30,     // mode affichage : durée de chaque page (0 = ne pas changer de page)
+  notifyAlerts: true, notifyGameStart: true, notifyGameEnd: false,   // ce qui déclenche une notification
   notifyKeywords: false,   // notification quand un article contient un mot-clé suivi (highlightKeywords)
   quietHours: false, quietStart: '22:00', quietEnd: '07:00', quietAllowAlerts: true,   // heures calmes : aucune notification, sauf les alertes météo si on le veut
   morningBrief: false, morningTime: '07:00',   // résumé du matin envoyé en notification
-  onboarded: true };   // faux pour un profil tout neuf : il est accueilli par quelques questions à sa première visite   // ce qui déclenche une notification                      // mode affichage : durée de chaque page (0 = ne pas changer de page)
+  onboarded: true };   // faux pour un profil tout neuf : il est accueilli par quelques questions à sa première visite
 const FEED = { sources: [], layout: 'list', ordering: 'balanced', showImages: true, showSummary: false, showSource: true,
   showTime: true, maxAgeHours: 48, includeKeywords: '', excludeKeywords: '', highlightKeywords: '',
   notify: false,     // notification à chaque nouvel article (sur les appareils abonnés)
   youtube: false,    // section YouTube : les sources sont des chaînes
-  playInline: true,
-  youtubeSync: false, youtubeSyncedAt: 0 };   // chaînes tenues à jour d'après les abonnements du compte Google relié  // un clic sur une vidéo YouTube l'ouvre dans Lookout plutôt que sur youtube.com
+  playInline: true,  // un clic sur une vidéo YouTube l'ouvre dans Lookout plutôt que sur youtube.com
+  youtubeSync: false, youtubeSyncedAt: 0 };   // chaînes tenues à jour d'après les abonnements du compte Google relié
 const WEATHER = { locationName: 'Montréal, Québec', latitude: 45.5019, longitude: -73.5674, showDetails: true,
   showHourly: true, hourlyCount: 12, showDaily: true, dailyCount: 7, showAlerts: true };
 const COMMUTE = { routes: [], provider: 'osrm', showAlternates: true, tomtomKey: '', hassURL: '', hassToken: '' };
 const SPORTS = { leagues: [], showYesterday: true, showUpcoming: true, showLogos: true, apiSportsKey: '',
   showStandings: true, liveRefresh: true };
 const API = { url: '', headers: '', itemsPath: '', titlePath: 'title', subtitlePath: '', linkPath: 'url', datePath: '', imagePath: '' };
+
+// Paramètres ajoutés aux liens pour mesurer d'où vient le lecteur : ils ne changent pas la page.
+const TRACKING = /^(utm_\w+|at_(medium|campaign|custom\d?|link_\w+|format|ptr_\w+|bbc_team)|fbclid|gclid|dclid|msclkid|igshid|yclid|mc_[ce]id|_hs(enc|mi)|xtor|cmp(id)?|ns_\w+|ito|smid|guccounter|guce_\w+|spm|wt_mc|ref_(src|url)|traffic_source|partner|rss)$/i;
+/**
+ * Adresse d'un article sous une forme qui permet de le reconnaître d'un fil à l'autre : sans « www », sans paramètres de
+ * suivi, sans ancre. Les autres paramètres comptent (« article.php?id=12 »). Null si l'adresse est invalide.
+ */
+export function articleAddress(link) {
+  const video = youtubeVideoID(link);
+  if (video) return `youtube:${video}`;
+  let u;
+  try { u = new URL(link); } catch { return null; }
+  const kept = [...u.searchParams].filter(([key, value]) => !TRACKING.test(key) && !(/^(source|src|ref|from|feed)$/i.test(key) && /rss|feed|flux/i.test(value)))
+    .map(([key, value]) => `${key}=${value}`).sort();
+  return `${u.hostname.replace(/^(www|m|amp)\./, '')}${u.pathname.replace(/\/+$/, '')}${kept.length ? `?${kept.join('&')}` : ''}`;
+}
+
+/** Ce qui identifie une même nouvelle d'une section à l'autre : son adresse (sans paramètres de suivi), et son titre. */
+export function articleKeys(article) {
+  const keys = [], title = String(article.title ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const address = article.link && articleAddress(article.link);
+  if (address) keys.push(`u:${address}`);
+  if (title.length >= 25) keys.push(`t:${title}`);   // un titre court (« Météo », « En direct ») n'identifie rien
+  return keys;
+}
 
 /** Mots-clés d'un réglage : séparés par des virgules, comparés sans tenir compte de la casse. */
 export const keywords = (s) => String(s ?? '').split(',').map((k) => k.trim().toLowerCase()).filter(Boolean);
@@ -292,8 +321,8 @@ export function articleFilter(options, general = {}, now = Date.now()) {
   };
 }
 
-/** Filtre, trie et limite les articles selon les réglages d'affichage de la section. */
 /**
+ * Filtre, trie et limite les articles selon les réglages d'affichage de la section.
  * `rank` (facultatif) donne le rang d'un article : 0 = nouveau, 1 = non lu, 2 = déjà lu. Les rangs sont servis l'un
  * après l'autre : tant qu'il reste des nouveaux ou des non lus, ils passent devant les articles lus, même plus récents.
  */
@@ -400,7 +429,7 @@ export const HASS_ACTIONS = { light: 'toggle', switch: 'toggle', input_boolean: 
 const STOCKS = { symbols: [], showChange: true };
 export const stockSymbol = (symbol = '', name = '') => ({ id: uuid(), symbol, name, enabled: true });
 /** Heure « HH:MM » valide, sinon la valeur de repli. */
-export const clockTime = (value, fallback) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(value)) ? String(value) : fallback);
+const clockTime = (value, fallback) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(value)) ? String(value) : fallback);
 /** Libellés des codes météo de l'OMM (clés françaises, traduites à l'affichage). */
 export const WMO_LABELS = { 0: 'Dégagé', 1: 'Généralement dégagé', 2: 'Partiellement nuageux', 3: 'Couvert', 45: 'Brouillard', 48: 'Brouillard',
   51: 'Bruine', 53: 'Bruine', 55: 'Bruine', 56: 'Bruine verglaçante', 57: 'Bruine verglaçante', 61: 'Pluie faible', 63: 'Pluie',
@@ -408,6 +437,8 @@ export const WMO_LABELS = { 0: 'Dégagé', 1: 'Généralement dégagé', 2: 'Par
   77: 'Grains de neige', 80: 'Averses', 81: 'Averses', 82: 'Averses fortes', 85: 'Averses de neige', 86: 'Averses de neige',
   95: 'Orage', 96: 'Orage et grêle', 99: 'Orage et grêle' };
 const RELEASES = { country: 'CA', days: 7, showMovies: true, showSeries: true, tmdbKey: '' };
+/** « claude-opus-5-5 » -> « Claude Opus 5.5 ». */
+export const modelName = (id) => String(id ?? '').replace(/^claude-([a-z]+)-(\d+)-(\d+).*$/, (m, family, major, minor) => `Claude ${family[0].toUpperCase()}${family.slice(1)} ${major}.${minor}`);
 /** Modèles offerts pour le résumé, du plus capable au plus économique. */
 export const SUMMARY_MODELS = [['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5'], ['claude-haiku-5-5', 'Claude Haiku 5.5']];
 /**
@@ -421,7 +452,7 @@ export const digestRole = (s) => (s.kind === 'feed' ? (s.feed.youtube ? 'videos'
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 export const feedSource = (name, url) => ({ id: uuid(), name, url, enabled: true });
-export const catalogSource = (name) => feedSource(name, FEED_CATALOG.flatMap((c) => c.feeds).find((f) => f[0] === name)[1]);
+const catalogSource = (name) => feedSource(name, FEED_CATALOG.flatMap((c) => c.feeds).find((f) => f[0] === name)[1]);
 export const league = (name, path, provider = 'espn', key = '') => ({ id: uuid(), name, path, enabled: true, provider, key, teams: [] });
 export const commuteRoute = (name = '', from = '', to = '') => ({ id: uuid(), name, from, to, mode: 'driving', enabled: true, entity: '' });
 
@@ -519,6 +550,7 @@ export const newPage = (name) => ({ id: uuid(), name });
 export function normalize(input) {
   if (!input || typeof input !== 'object' || !Array.isArray(input.sections)) throw new Error(t("Ce fichier n'est pas une configuration Lookout valide."));
   const config = { version: 1, general: { ...GENERAL, ...(input.general ?? {}) }, pages: [], sections: [] };
+  delete config.general.openLinksInBackground;   // ancien réglage, sans effet
   // Pages : au moins une, chacune avec un identifiant et un nom.
   for (const p of Array.isArray(input.pages) ? input.pages : []) {
     if (p && typeof p.id === 'string' && p.id && !config.pages.some((x) => x.id === p.id)) config.pages.push({ id: p.id, name: String(p.name ?? '').slice(0, 40) });

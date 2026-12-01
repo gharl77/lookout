@@ -46,6 +46,8 @@ Proxy Manager, Caddy, Traefik). HTTPS is needed for:
 
 The proxy must forward the `X-Forwarded-Proto` and `X-Forwarded-Host` headers, which these tools do by default.
 Proxies that cache static files are not a problem: the address of the interface files changes with every version.
+The `X-Forwarded-For` header is only used to limit sign-in attempts: the last address of the list, the one the proxy
+saw for itself, is what counts.
 
 ## Profiles
 
@@ -54,16 +56,16 @@ Proxies that cache static files are not a problem: the address of the interface 
 ![The Profiles pane](../images/en/reglages-profils.jpg)
 
 - **Create a profile**: name, temporary password, role, and starting settings (the defaults, or a copy of
-  another profile, keys included). The person chooses their own password at first sign-in.
+  another profile, keys included). The first name and the email summary (address, activation, key) are never copied. The person chooses their own password at first sign-in.
 - **Roles**: *User* or *Administrator*. At least one administrator must always remain.
 - **A profile's `⋯` menu**:
 
 | Entry | Effect |
 |---|---|
 | View their dashboard | Opens the profile's dashboard **read-only** |
-| Signed-in devices… | Lists devices, signs all of them out |
+| Signed-in devices… | Lists devices; sign out one, or all of them |
 | Change password… | The new password is temporary; the profile's devices are signed out |
-| Replace their settings with those of… | Full copy of another profile |
+| Replace their settings with those of… | Copy of another profile; their first name and email summary do not change |
 | Delete… | The profile folder is set aside (`profiles/supprime-<id>`), not destroyed |
 
 - **Presence**: a green dot marks a profile that is online, with the number of devices and the last visit.
@@ -71,6 +73,18 @@ Proxies that cache static files are not a problem: the address of the interface 
   and its keys stay masked.
 - **Send a section**: from the `⋯` menu of one of your cards, *Send to a profile…* drops an independent copy
   into one or more profiles. It appears the next time they load the page.
+
+### Forgotten password
+
+An administrator gives someone else a new temporary password (*Change password…*). If it is the **only administrator**
+who forgot theirs, it is reset on the server, next to the running Lookout:
+
+```bash
+docker exec lookout node server.js reset-password "Profile name"
+```
+
+The command prints a temporary password. Sign in with it within the hour: Lookout immediately asks for a new one, and
+that profile's devices are signed out. Without a name, it lists the profiles. Settings do not change.
 
 ## Shared keys
 
@@ -152,7 +166,7 @@ Four ways, from simplest to most complete.
 |---|---|---|
 | *My data → Export* | One profile's configuration | No |
 | *Backup → Download* | Every account, profile, “read later” list and the shared keys | Yes |
-| Automatic backups (`data/backups/`) | The same content, every night, fourteen days kept | Yes |
+| Automatic backups (`data/backups/`, and a second folder if you provide one) | The same content, every night, fourteen days kept | Yes |
 | Copy of the `/data` folder | Everything, including notification subscriptions and Google tokens | Yes |
 
 ![The Backup pane](../images/en/reglages-sauvegarde.jpg)
@@ -171,8 +185,26 @@ Four ways, from simplest to most complete.
   it is made at the next start.
 - *Settings → Backup* lists them: each can be downloaded or restored, with your password. *Back up now* makes
   one on the spot, for example before an update.
-- These files contain the API keys: they are readable only by the container's user. They live on the same disk
-  as everything else; to guard against a server failure, copy `data/backups/` elsewhere from time to time.
+- These files contain the API keys: they are readable only by the container's user.
+- **Second folder**: the backups live on the same disk as everything else. To guard against a failure, give the container
+  a folder on another disk or on a network share, and name it in `LOOKOUT_BACKUP_DIR`: each backup is copied there,
+  fourteen are kept, and those missed while the folder was away are caught up. The container's user (`1000`) must be able
+  to write to it, and each installation needs its own.
+
+  ```yaml
+      environment:
+        LOOKOUT_BACKUP_DIR: /backup
+      volumes:
+        - ./data:/data
+        - /mnt/other-disk/lookout:/backup
+  ```
+
+- A failure, of the backup or of its copy, is announced on screen to an administrator and stays visible under
+  *Settings → Backup* for as long as it lasts.
+- They also act as a safety net: if an accounts, settings or shared-keys file is damaged, Lookout sets it aside
+  (`…-illisible-<date>.json`), takes its content from the latest backup and says so on screen. An unreadable or missing
+  list of accounts is never mistaken for a new installation: with no backup to restore it from, the server refuses to
+  start and says why in its log.
 
 ## Updating
 
@@ -186,7 +218,7 @@ by itself, or offers to if you are in the middle of something.
 | Image tag | Content |
 |---|---|
 | `latest` | Latest official release |
-| `2026.11.15` | A specific release |
+| `2026.11.16` | A specific release |
 | `test` | Development branch, to try things before a release |
 
 ## What the data folder holds
@@ -201,7 +233,10 @@ by itself, or offers to if you are in the middle of something.
 | `push-keys.json` | The server's keys for notifications |
 | `geocode.json` | Cache of route addresses |
 | `profiles/<id>/config.json` | The profile's settings, keys included |
-| `profiles/<id>/read.json` | Read articles |
+| `seen.json` | When each article was received (*New* label) |
+| `bindings.json` | Servers each token was used with (hashes only) |
+| `profiles/<id>/read-state.json` | Read articles (`read.json`: previous format, left as is) |
+| `profiles/<id>/digest.json`, `notify.json` | Last deliveries of the email summary and the morning summary |
 | `profiles/<id>/saved.json` | Articles saved for later |
 | `profiles/<id>/push.json` | Devices subscribed to notifications |
 | `profiles/<id>/google.json` | Token of the linked Google account |
@@ -213,13 +248,22 @@ The last three are never cleaned up automatically: delete them when you no longe
 
 ## Security
 
-- **Passwords**: hashed with scrypt, never stored in clear text. Six characters at least.
-- **Sessions**: `HttpOnly`, `SameSite=Lax` cookie, valid for 400 days. They end at sign-out or when the
-  password changes.
-- **Sign-in attempts**: after five failures in ten minutes, the source is held off for five minutes.
+- **Passwords**: hashed with scrypt, never stored in clear text. Eight characters at least for a new password; those
+  already chosen remain valid.
+- **Sessions**: `HttpOnly`, `SameSite=Lax` cookie, renewed every week while the device is in use. They end at sign-out,
+  when the password changes, or after six months without a visit. Everyone sees their devices and can sign them out one
+  by one (*Settings → My account*).
+- **Sign-in attempts**: after five failures in ten minutes from one address, it is held off for five minutes. Each
+  profile also has its own limit (thirty failures), whatever the address; it does not apply to addresses the profile is
+  already signed in from.
+- **Data files**: readable only by the container's user, and written in one go: an interruption never leaves a
+  truncated file.
 - **Requests from another site**: any request that changes something must carry a header only Lookout adds.
 - **Keys and tokens**: write-only. The server never sends them back to the browser; they are absent from
-  profile exports. They are stored in clear text on disk: protect `/data`.
+  profile exports. They are hidden while being typed, and the page keeps nothing of them once saved. They are stored in
+  clear text on disk: protect `/data`. A token (Home Assistant, a JSON API header)
+  is only ever sent to the server that already accepted it; for another address, it must be entered again.
+- **Article reader**: it never opens an address on the local network, even when reached through a redirect.
 - **Notifications**: delivery addresses are limited to the services of Apple, Google, Mozilla and Microsoft.
   A subscription is tied to the device's session and disappears with it.
 - **Extra gate**: `LOOKOUT_PASSWORD` adds HTTP Basic authentication in front of everything else.
@@ -231,6 +275,11 @@ Do not publish Lookout directly on the Internet without HTTPS.
 | Symptom | Likely cause | Remedy |
 |---|---|---|
 | The container stops: “cannot write to /data” | Folder created by Docker as `root` | `sudo chown 1000:1000 /path/data` |
+| The container stops: “cannot read or write these files” | Folder restored or copied under another account | `sudo chown -R 1000:1000 /path/data`; nothing was changed |
+| The container stops: “The accounts cannot be read” | `users.json` damaged or missing, with no backup | Put a copy of the file back; to start over, empty `profiles/` as well |
+| The only administrator's password is forgotten | — | `docker exec lookout node server.js reset-password "Name"` (see [Forgotten password](#forgotten-password)) |
+| “Copying the backups to the second folder failed” | Folder missing, full or not writable | Check the mount and `sudo chown 1000:1000 /path/to/folder` |
+| “The server address has changed: enter the token again” | Address changed in a Home Assistant or JSON API section | Enter the token again, or put the previous address back |
 | Many sources failing at once | The container's DNS | Check Docker's DNS (`/etc/docker/daemon.json`) |
 | The notifications switch is greyed out | No HTTPS, or app not opened from the Home Screen (iPhone) | See the sentence under the switch |
 | Test notification “sent”, nothing appears | The browser's notifications are blocked by the system | System settings → Notifications |

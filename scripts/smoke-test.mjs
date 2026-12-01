@@ -102,7 +102,7 @@ await check('la configuration de départ ne contient ni nom ni clé', async () =
   }
 });
 await check("la configuration s'enregistre (dossier de données accessible en écriture)", async () => {
-  const response = await request('/api/config', { method: 'PUT', ...json(config) });
+  const response = await request('/api/config?replace=1', { method: 'PUT', ...json(config) });
   expect(response.status === 200, `PUT /api/config → ${response.status}`);
   expect((await request('/api/read', { method: 'POST', ...json({ add: ['smoke'], remove: ['smoke'] }) })).status === 200, 'POST /api/read refusé');
 });
@@ -116,7 +116,7 @@ await check('les clés enregistrées ne sont jamais renvoyées au navigateur', a
   Object.assign(s.commute, { tomtomKey: secret, hassToken: secret });
   Object.assign(s.hass, { url: 'http://127.0.0.1:9', token: secret });
   s.api.headers = `Authorization: Bearer ${secret}\nAccept: application/json`;
-  const saved = await request('/api/config', { method: 'PUT', ...json(withKeys) });
+  const saved = await request('/api/config?replace=1', { method: 'PUT', ...json(withKeys) });
   expect(!(await saved.text()).includes(secret), 'la réponse à l\'enregistrement contient la clé');
   const body = await (await request('/api/config')).text();
   expect(!body.includes(secret), 'GET /api/config contient la clé');
@@ -124,8 +124,33 @@ await check('les clés enregistrées ne sont jamais renvoyées au navigateur', a
   expect(masked.sports.apiSportsKey && masked.commute.tomtomKey && masked.commute.hassToken && masked.hass.token, 'le masque est absent : la clé semble perdue');
   expect(masked.api.headers.includes('Authorization:') && masked.api.headers.includes('Accept:'), 'les noms des en-têtes ont disparu');
   // Remet la configuration de départ (champs vidés explicitement).
-  expect((await request('/api/config', { method: 'PUT', ...json(config) })).status === 200, 'remise en état refusée');
+  expect((await request('/api/config?replace=1', { method: 'PUT', ...json(config) })).status === 200, 'remise en état refusée');
   expect(!(await (await request('/api/config')).text()).includes('••'), 'un masque subsiste après avoir vidé les champs');
+});
+
+// Deux appareils ouverts en même temps : le second à enregistrer n'efface pas ce que le premier vient de faire.
+await check('deux appareils : un enregistrement parti d\'une version périmée est refusé, et la version en place renvoyée', async () => {
+  const phone = await (await request('/api/config')).json(), mac = structuredClone(phone);
+  expect(typeof phone.revision === 'string' && phone.revision.length > 8, 'empreinte de version absente');
+  // Le Mac n'envoie que la section changée, et l'ordre de toutes.
+  mac.sections[0].title = 'Changé sur le Mac';
+  const part = { general: mac.general, pages: mac.pages, digest: mac.digest, revision: mac.revision, order: mac.sections.map((s) => s.id), sections: [mac.sections[0]] };
+  const done = await (await request('/api/config', { method: 'PUT', ...json(part) })).json();
+  expect(done.sections.length === phone.sections.length && done.sections[0].title === 'Changé sur le Mac' && done.revision !== phone.revision, 'enregistrement partiel infidèle');
+  phone.general.appearance = 'dark';
+  const refused = await request('/api/config', { method: 'PUT', ...json(phone) });
+  expect(refused.status === 409, `une version périmée a été acceptée (${refused.status})`);
+  const { config: current } = await refused.json();
+  expect(current.sections[0].title === 'Changé sur le Mac' && current.revision === done.revision, 'la version en place n\'est pas renvoyée');
+  expect((await request('/api/config', { method: 'PUT', ...json({ ...phone, revision: undefined }) })).status === 409, 'un enregistrement sans version a été accepté');
+  // Synchronisation : rien de neuf, puis les réglages et les articles lus changés ailleurs.
+  const idle = await (await request(`/api/sync?config=${done.revision}&read=&saved=`)).json();
+  expect(!idle.config && idle.changes === null && Array.isArray(idle.saved), `synchronisation inattendue : ${JSON.stringify(idle).slice(0, 200)}`);
+  expect((await (await request(`/api/sync?config=ancienne&read=${idle.read}&saved=${idle.savedStamp}`)).json()).config?.revision === done.revision, 'les réglages changés ailleurs ne sont pas renvoyés');
+  await request('/api/read', { method: 'POST', ...json({ add: ['a', 'b'], remove: ['a'] }) });
+  const after = await (await request(`/api/sync?config=${done.revision}&read=${idle.read}&saved=${idle.savedStamp}`)).json();
+  expect(JSON.stringify(after.changes) === JSON.stringify([['a', 1], ['b', 1], ['a', 0]]) && !after.saved && !after.config, `changements inattendus : ${JSON.stringify(after.changes)}`);
+  expect((await request('/api/config?replace=1', { method: 'PUT', ...json(config) })).status === 200, 'remise en état refusée');
 });
 
 // --- Profils : chacun ses réglages, seul l'administrateur les gère ---
@@ -133,7 +158,7 @@ await check('profils : copie des réglages, indépendance, droits et mots de pas
   const me = (await (await request('/api/auth/state')).json()).user;
   const marked = structuredClone(config);
   marked.sections[0].title = 'Marque du profil admin';
-  await request('/api/config', { method: 'PUT', ...json(marked) });
+  await request('/api/config?replace=1', { method: 'PUT', ...json(marked) });
 
   const created = await request('/api/users', { method: 'POST', ...json({ name: 'Invitée', password: 'invitee-123', copyFrom: me.id }) });
   expect(created.status === 200, `création refusée (${created.status})`);
@@ -175,7 +200,7 @@ await check('profils : copie des réglages, indépendance, droits et mots de pas
   const copy = await (await request('/api/config', {}, guestCookie)).json();
   expect(copy.sections[0].title === 'Marque du profil admin', 'les réglages ne sont pas une copie du profil choisi');
   copy.sections[0].title = 'Modifié par le profil invité';
-  await request('/api/config', { method: 'PUT', ...json(copy) }, guestCookie);
+  await request('/api/config?replace=1', { method: 'PUT', ...json(copy) }, guestCookie);
   expect((await (await request('/api/config')).json()).sections[0].title === 'Marque du profil admin', "un profil a modifié les réglages d'un autre");
 
   // Consultation en lecture seule : un administrateur lit le tableau de bord d'un autre profil, sans rien pouvoir y changer.
@@ -198,7 +223,8 @@ await check('profils : copie des réglages, indépendance, droits et mots de pas
   expect((await request(`/api/section/${firstID}/send`, { method: 'POST', ...json({ to: [me.id] }) }, guestCookie)).status === 403, 'un simple utilisateur a envoyé une section');
   expect((await request(`/api/section/${firstID}/send`, { method: 'POST', ...json({ to: [] }) })).status === 400, 'envoi sans destinataire accepté');
   expect((await request(`/api/section/${firstID}/send`, { method: 'POST', ...json({ to: [guest.id] }) })).status === 200, 'envoi de section refusé');
-  expect((await (await request('/api/config', { method: 'PUT', ...json(stale) }, guestCookie)).json()).sections.length === stale.sections.length + 1, "la section reçue a été effacée par une page ouverte avant l'envoi");
+  const refused = await request('/api/config', { method: 'PUT', ...json(stale) }, guestCookie);
+  expect(refused.status === 409 && (await refused.json()).config.sections.length === stale.sections.length + 1, "la section reçue a été effacée par une page ouverte avant l'envoi");
   const received = await (await request('/api/config', {}, guestCookie)).json();
   expect(received.sections.at(-1).title === 'Marque du profil admin' && received.sections.at(-1).id !== firstID, 'la section reçue est inattendue');
   received.sections.pop();   // une fois la page rechargée, l'invitée peut la supprimer pour de bon
@@ -222,7 +248,7 @@ await check('profils : copie des réglages, indépendance, droits et mots de pas
   expect((await request(`/api/users/${guest.id}`, { method: 'DELETE' })).status === 200, 'suppression du profil refusée');
   expect((await request('/api/auth/login', { method: 'POST', ...json({ name: 'Invitée', password: 'nouveau-12345' }) }, '')).status === 401, 'un profil supprimé peut encore se connecter');
 
-  await request('/api/config', { method: 'PUT', ...json(config) });   // remise en état
+  await request('/api/config?replace=1', { method: 'PUT', ...json(config) });   // remise en état
 });
 
 // Les requêtes malformées doivent être refusées proprement (4xx), jamais faire tomber le serveur.
@@ -251,6 +277,18 @@ await check('déconnexion : la session ne donne plus accès à rien', async () =
   const login = await request('/api/auth/login', { method: 'POST', ...json(ADMIN) }, '');
   expect(login.status === 200, 'reconnexion refusée');
   cookie = sessionFrom(login);
+});
+await check('appareils connectés : listés sans leur jeton, déconnectés un à un', async () => {
+  const other = sessionFrom(await request('/api/auth/login', { method: 'POST', ...json(ADMIN) }, ''));
+  const devices = await (await request('/api/auth/sessions')).json(), mine = devices.filter((d) => d.current);
+  expect(mine.length === 1 && devices.length >= 2, 'appareils mal listés');
+  expect(!JSON.stringify(devices).includes(cookie.split('=')[1]) && !JSON.stringify(devices).includes(other.split('=')[1]), 'un jeton de session est visible');
+  const target = devices.find((d) => !d.current);
+  const left = await (await request('/api/auth/sessions/end', { method: 'POST', ...json({ id: target.id }) })).json();
+  expect(left.length === devices.length - 1 && !left.some((d) => d.id === target.id), 'appareil non déconnecté');
+  await request('/api/auth/sessions/end', { method: 'POST', ...json({ others: true }) });
+  expect((await request('/api/config', {}, other)).status === 401, 'les autres appareils restent connectés');
+  expect((await request('/api/config')).status === 200, 'cet appareil a été déconnecté aussi');
 });
 await check('à lire plus tard : la liste est propre au profil, bornée aux liens web', async () => {
   const article = { id: 'article-1', title: 'Un article', link: 'https://exemple.test/a', source: 'Source', date: 1 };
@@ -297,13 +335,13 @@ await check('courriel : essai refusé tant que le serveur d\'envoi n\'est pas co
 await check('résumé par courriel : clé jamais renvoyée, envoi refusé proprement tant que rien n\'est configuré', async () => {
   const withDigest = structuredClone(config);
   Object.assign(withDigest.digest, { anthropicKey: 'SECRET-RESUME-123', emailTo: 'lecteur@exemple.test', sections: withDigest.sections.map((s) => s.id) });
-  const saved = await (await request('/api/config', { method: 'PUT', ...json(withDigest) })).text();
+  const saved = await (await request('/api/config?replace=1', { method: 'PUT', ...json(withDigest) })).text();
   expect(!saved.includes('SECRET-RESUME-123') && JSON.parse(saved).digest.anthropicKey, 'la clé du résumé est renvoyée ou perdue');
   const status = await (await request('/api/digest')).json();
   expect(status.keyReady === true && status.mailReady === false && status.lastSentAt === null, 'état du résumé inattendu');
   const refused = await request('/api/digest/send', { method: 'POST', ...json({}) });
   expect(refused.status === 400 && !(await refused.text()).includes('SECRET-RESUME-123'), 'envoi accepté sans serveur de courriel');
-  expect((await request('/api/config', { method: 'PUT', ...json(config) })).status === 200, 'remise en état refusée');
+  expect((await request('/api/config?replace=1', { method: 'PUT', ...json(config) })).status === 200, 'remise en état refusée');
 });
 await check('Home Assistant : seules les entités de la section peuvent être actionnées', async () => {
   expect((await request('/api/hass/call', { method: 'POST', ...json({ section: 'inconnue', entity: 'light.x' }) })).status === 400, 'section inconnue acceptée');

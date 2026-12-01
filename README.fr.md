@@ -1,7 +1,7 @@
 # Lookout
 
 [![Image Docker](https://github.com/gharl77/lookout/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/lookout/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.11.15-blue)
+![Version](https://img.shields.io/badge/version-2026.11.16-blue)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 ![Plateformes](https://img.shields.io/badge/plateformes-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
@@ -103,6 +103,7 @@ questions d'accueil ou cliquez sur l'engrenage pour configurer vos sections.
 | `LOOKOUT_PASSWORD` | *(aucun)* | Barrière supplémentaire facultative devant tout le reste (authentification HTTP Basic), en plus des comptes |
 | `LOOKOUT_USER` | `lookout` | Nom d'utilisateur associé à `LOOKOUT_PASSWORD` |
 | `LOOKOUT_CONTACT` | adresse du projet | Contact (adresse `mailto:` ou `https:`) annoncé aux services de notifications lors d'un envoi |
+| `LOOKOUT_BACKUP_DIR` | *(aucun)* | Second dossier où chaque sauvegarde de la nuit est recopiée (autre disque, partage réseau) ; à monter comme volume |
 | `PORT` | `8080` | Port d'écoute du serveur dans le conteneur |
 
 ## Comptes et profils
@@ -114,7 +115,8 @@ mot de passe). Par la suite, seuls les administrateurs peuvent créer des compte
   ou en copie d'un autre profil. Il peut aussi réinitialiser un mot de passe, remplacer les réglages d'un profil
   par une copie de ceux d'un autre, ou le supprimer. Chacun modifie ses propres sections, sources et préférences.
 - **Rester connecté** : une fois connecté sur un appareil, on le reste — malgré les redémarrages et les mises à
-  jour — jusqu'à ce qu'on se déconnecte ou que le mot de passe change. Les formulaires sont standards : le
+  jour — jusqu'à ce qu'on déconnecte cet appareil, qu'il ne serve plus depuis six mois, ou que le mot de passe change.
+  Chacun voit ses appareils et peut les déconnecter un à un. Les formulaires sont standards : le
   navigateur ou le gestionnaire de mots de passe peut enregistrer le mot de passe.
 - **Les mots de passe** sont enregistrés hachés (scrypt), jamais en clair. Les sessions utilisent un témoin `HttpOnly`.
   Un mot de passe donné par un administrateur est provisoire : la personne choisit le sien à sa connexion suivante.
@@ -126,7 +128,7 @@ mot de passe). Par la suite, seuls les administrateurs peuvent créer des compte
 - **Sauvegarde complète** (Réglages → Sauvegarde) : un seul fichier avec tous les comptes, les réglages de chaque
   profil et les clés d'API, à restaurer sur le même serveur ou sur une installation neuve. Gardez-le en lieu sûr :
   il contient les clés. Une sauvegarde automatique est aussi écrite chaque nuit dans `data/backups/` (quatorze
-  jours gardés).
+  jours gardés), et recopiée dans un second dossier si vous en donnez un (`LOOKOUT_BACKUP_DIR`).
 - **Créez l'administrateur dès l'installation.** Tant qu'il n'existe pas, la première personne qui ouvre la page
   peut le créer.
 
@@ -143,7 +145,7 @@ Le conteneur tourne avec l'UID/GID `1000:1000` et doit pouvoir écrire dans `/da
 | Étiquette | Description |
 |---|---|
 | `latest` | Dernière construction de la branche `main` |
-| `2026.11.15` | Une version précise |
+| `2026.11.16` | Une version précise |
 | `test` | Branche de développement, pour essayer avant une version |
 
 Les images sont construites pour `linux/amd64` et `linux/arm64`.
@@ -216,9 +218,11 @@ docker build -t lookout .       # ou construire l'image
 
 Les textes de l'interface sont en français dans le code ; `public/i18n.js` contient leur traduction anglaise.
 
-Chaque construction est testée avant la publication de l'image : installation neuve avec les réglages par
-défaut, installation renforcée en lecture seule, et dossier de données inaccessible. Les mêmes vérifications
-se lancent sur n'importe quelle instance avec `node scripts/smoke-test.mjs http://localhost:8080`.
+Chaque construction est testée avant la publication de l'image : tests unitaires (`npm test`), interface dans un vrai
+navigateur (`node scripts/ui-test.mjs`, avec Chrome), installation neuve avec les réglages par défaut, installation
+renforcée en lecture seule, et dossier de données inaccessible. Les vérifications d'une installation se lancent sur
+n'importe quelle instance neuve avec `node scripts/smoke-test.mjs http://localhost:8080`. L'image `latest` est
+reconstruite chaque semaine sur une base à jour.
 
 ## Licence
 

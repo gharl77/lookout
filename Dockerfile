@@ -1,4 +1,4 @@
-FROM node:22-alpine
+FROM node:26-alpine
 LABEL org.opencontainers.image.title="Lookout" \
       org.opencontainers.image.description="Self-hosted personal dashboard: news, weather, commute, sports scores" \
       org.opencontainers.image.source="https://github.com/gharl77/lookout" \

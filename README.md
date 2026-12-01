@@ -1,7 +1,7 @@
 # Lookout
 
 [![Docker image](https://github.com/gharl77/lookout/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/lookout/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.11.15-blue)
+![Version](https://img.shields.io/badge/version-2026.11.16-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platforms](https://img.shields.io/badge/platforms-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
@@ -103,6 +103,7 @@ questions or click the gear icon to set up your sections.
 | `LOOKOUT_PASSWORD` | *(none)* | Optional extra gate in front of everything (HTTP Basic authentication), on top of accounts |
 | `LOOKOUT_USER` | `lookout` | User name that goes with `LOOKOUT_PASSWORD` |
 | `LOOKOUT_CONTACT` | project URL | Contact (`mailto:` or `https:` address) announced to push services when sending notifications |
+| `LOOKOUT_BACKUP_DIR` | *(none)* | Second folder each nightly backup is copied to (another disk, a network share); mount it as a volume |
 | `PORT` | `8080` | Port the server listens on inside the container |
 
 ## Accounts and profiles
@@ -113,9 +114,9 @@ and password). From then on, only administrators can create accounts.
 - **Profiles**: the administrator creates one per person (Settings → Profiles), either from the default
   settings or as a copy of another profile, and can reset passwords, replace a profile's settings with a copy
   of another's, or delete it. Everyone edits their own sections, sources and preferences.
-- **Staying signed in**: once signed in on a device you stay signed in — across restarts and updates — until
-  you sign out or your password changes. Sign-in forms are standard, so browsers and password managers can
-  save the password.
+- **Staying signed in**: once signed in on a device you stay signed in — across restarts and updates — until that
+  device is signed out, has not been used for six months, or your password changes. Everyone sees their devices and can
+  sign them out one by one. Sign-in forms are standard, so browsers and password managers can save the password.
 - **Passwords** are stored hashed (scrypt), never in plain text. Sessions use an `HttpOnly` cookie. A password set
   by an administrator is temporary: the person chooses their own at their next sign-in.
 - **Administrators** can also see who is online, open another profile's dashboard read-only, send a copy of one
@@ -124,7 +125,8 @@ and password). From then on, only administrators can create accounts.
   profiles they choose, with a model ceiling and per-profile spending. A pane lists the failing sources of every profile.
 - **Full backup** (Settings → Backup): one file with every account, each profile's settings and the API keys, which
   can be restored on the same server or on a fresh installation. Keep it somewhere safe: it contains the keys.
-  An automatic backup is also written every night to `data/backups/` (fourteen days kept).
+  An automatic backup is also written every night to `data/backups/` (fourteen days kept), and copied to a second folder
+  if you provide one (`LOOKOUT_BACKUP_DIR`).
 - **Create the administrator right after installing.** Until it exists, whoever opens the page first can create it.
 
 ## User and permissions
@@ -140,7 +142,7 @@ The container runs as UID/GID `1000:1000` and must be able to write to `/data`.
 | Tag | Description |
 |---|---|
 | `latest` | Latest build of the `main` branch |
-| `2026.11.15` | A specific release |
+| `2026.11.16` | A specific release |
 | `test` | Development branch, to try things before a release |
 
 Images are built for `linux/amd64` and `linux/arm64`.
@@ -213,9 +215,10 @@ docker build -t lookout .       # or build the image
 
 Interface strings are written in French in the code; `public/i18n.js` holds their English translation.
 
-Every build is tested before the image is published: a fresh install with default settings, a hardened
-read-only install, and an unwritable data folder. Run the same checks against any instance with
-`node scripts/smoke-test.mjs http://localhost:8080`.
+Every build is tested before the image is published: unit tests (`npm test`), the interface in a real browser
+(`node scripts/ui-test.mjs`, with Chrome), a fresh install with default settings, a hardened read-only install, and an
+unwritable data folder. Run the installation checks against any fresh instance with
+`node scripts/smoke-test.mjs http://localhost:8080`. The `latest` image is rebuilt every week on an up-to-date base.
 
 ## License
 

@@ -1,16 +1,18 @@
 // Petites briques d'interface : éléments DOM, icônes, formats, menus et dialogues.
 import { ICONS } from './icons.js';
-import { t, tr, getLang } from './i18n.js';
-export { t };
+import { t, tn, tr, getLang } from './i18n.js';
+export { t, tn };
 
 const TRANSLATED_ATTRIBUTES = new Set(['title', 'aria-label', 'placeholder', 'alt']);
+/** Texte qui ne vient pas de l'interface (titre d'article, nom d'une source, d'une équipe…) : montré tel quel, jamais traduit. */
+export const raw = (text) => document.createTextNode(String(text ?? ''));
 
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
   for (const [key, value] of Object.entries(props ?? {})) {
     if (value == null || value === false) continue;
     // Les textes statiques connus sont traduits automatiquement (voir i18n.js).
-    if (TRANSLATED_ATTRIBUTES.has(key)) el.setAttribute(key, tr(value));
+    if (TRANSLATED_ATTRIBUTES.has(key)) el.setAttribute(key, value instanceof Node ? value.textContent : tr(value));
     else if (key === 'class') el.className = value;
     else if (key === 'style' && typeof value === 'object') for (const [k, v] of Object.entries(value)) (k.startsWith('--') ? el.style.setProperty(k, v) : (el.style[k] = v));
     else if (key.startsWith('on')) el.addEventListener(key.slice(2).toLowerCase(), value);
@@ -47,6 +49,8 @@ export const fmt = {
   },
   /** Nombre dans la langue de l'interface, avec au plus `digits` décimales. */
   number(value, digits = 1) { return new Intl.NumberFormat(locale(), { maximumFractionDigits: digits }).format(value); },
+  /** « 42 % » en français (espace insécable), « 42% » en anglais. */
+  percent(value) { return getLang() === 'en' ? `${value}%` : `${value}\u00a0%`; },
   duration(seconds) {
     const minutes = Math.max(1, Math.round(seconds / 60));
     return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`;
@@ -57,8 +61,10 @@ export const fmt = {
     return value < 10 ? `${getLang() === 'en' ? short : short.replace('.', ',')} ${unit}` : `${Math.round(value)} ${unit}`;
   },
   time(ms, timeZone) {
-    const text = new Intl.DateTimeFormat(locale(), { hour: 'numeric', minute: '2-digit', timeZone }).format(ms);
-    return getLang() === 'en' ? text : text.replace(/\s?h\s?/, ' h ');
+    if (getLang() === 'en') return new Intl.DateTimeFormat('en-CA', { hour: 'numeric', minute: '2-digit', timeZone }).format(ms);
+    // « 19 h 26 » partout : pour la même langue, Safari écrit « 19:26 ».
+    const parts = new Intl.DateTimeFormat('en-GB', { hour: 'numeric', minute: '2-digit', hourCycle: 'h23', timeZone }).formatToParts(ms), part = (type) => parts.find((p) => p.type === type).value;
+    return `${Number(part('hour'))} h ${part('minute')}`;
   },
   hour(ms, timeZone) {
     if (getLang() === 'en') return new Intl.DateTimeFormat('en-CA', { hour: 'numeric', timeZone }).format(ms);
@@ -78,27 +84,82 @@ export const fmt = {
   },
 };
 
-// --- Couche flottante : menus, panneaux, dialogues ---
-const layer = () => document.getElementById('layer');
-const stack = [];
+// --- Focus ---
+// Une partie de la page est redessinée dès que ses données changent. Qui se déplace au clavier doit retrouver sa place :
+// l'élément qui avait le focus est reconnu dans ce qui l'a remplacé.
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
+const focusables = (root) => [...root.querySelectorAll(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
+const REGIONS = '.card[data-id], .settings, #pages, #edit-banner, #empty';
+/** Ce qui fait reconnaître une commande : son rôle (`data-act`), sa page, sinon son nom. */
+const focusKey = (el) => el.dataset.act ?? el.dataset.page ?? `${el.tagName}|${el.getAttribute('aria-label') ?? el.textContent.trim().slice(0, 60)}`;
 
+/** Repère de l'élément qui a le focus, pour le retrouver une fois sa région redessinée ; null hors de ces régions. */
+function focusMark(el = document.activeElement) {
+  const region = el?.closest?.(REGIONS);
+  if (!region) return null;
+  const row = el.closest('[data-article]'), list = focusables(row ?? region), key = focusKey(el);
+  return { region: region.dataset.id ? `.card[data-id="${CSS.escape(region.dataset.id)}"]` : region.id ? `#${region.id}` : '.settings', itself: el === region,
+    article: row?.dataset.article ?? null, rowAt: row ? [...region.querySelectorAll('[data-article]')].indexOf(row) : -1,
+    key, nth: list.filter((x) => focusKey(x) === key).indexOf(el), at: list.indexOf(el) };
+}
+function restoreFocus(mark) {
+  const region = mark && document.querySelector(mark.region);
+  if (!region) return;
+  if (mark.itself) return region.focus({ preventScroll: true });
+  // L'article n'est plus là (lu, remplacé par un autre) : celui qui a pris sa place.
+  const rows = mark.article === null ? [] : [...region.querySelectorAll('[data-article]')];
+  const row = rows.find((x) => x.dataset.article === mark.article) ?? rows[Math.min(mark.rowAt, rows.length - 1)];
+  const list = focusables(row ?? region), same = list.filter((x) => focusKey(x) === mark.key);
+  (same[Math.min(mark.nth, same.length - 1)] ?? list[Math.min(mark.at, list.length - 1)])?.focus({ preventScroll: true });
+}
+/** Redessine quelque chose en gardant le focus là où il était. */
+export function keepFocus(draw) {
+  const mark = focusMark();
+  draw();
+  if (mark && (!document.activeElement || document.activeElement === document.body)) restoreFocus(mark);
+}
+
+// --- Couche flottante : menus, panneaux, dialogues ---
+// Tant qu'une couche est ouverte, ce qui est derrière ne répond plus, ni à la souris ni au clavier ni au lecteur d'écran.
+const layer = () => document.getElementById('layer');
+const stack = [];   // { wrap, close }, la plus récente à la fin
+const BEHIND = ['topbar', 'main', 'display-exit'];
+function updateInert() {
+  for (const id of BEHIND) { const el = document.getElementById(id); if (el) el.inert = stack.length > 0; }
+  stack.forEach((entry, i) => { entry.wrap.inert = i < stack.length - 1; });
+}
+
+/** Ajoute une couche. Une fois son contenu en place, `focusIn` y amène le focus ; à la fermeture, il revient d'où il venait. */
 function mount(panel, { dim = false, anchor = null, onClose } = {}) {
   const wrap = h('div', { style: { position: 'absolute', inset: '0' } });
-  const previous = document.activeElement;
-  const close = () => {
-    const i = stack.indexOf(close);
+  const previous = document.activeElement, mark = focusMark(previous);
+  const entry = { wrap, close: () => {
+    const i = stack.indexOf(entry);
     if (i < 0) return;
+    const top = i === stack.length - 1;
     stack.splice(i, 1);
     wrap.remove();
+    updateInert();
     onClose?.();
-    if (previous?.isConnected) previous.focus({ preventScroll: true });
-  };
-  wrap.append(h('div', { class: `scrim${dim ? ' dim' : ''}`, onClick: close }), panel);
+    if (!top || (document.activeElement && document.activeElement !== document.body)) return;
+    if (previous?.isConnected && previous !== document.body) previous.focus({ preventScroll: true }); else restoreFocus(mark);
+  } };
+  wrap.append(h('div', { class: `scrim${dim ? ' dim' : ''}`, onClick: () => entry.close() }), panel);
   layer().append(wrap);
-  stack.push(close);
+  stack.push(entry);
+  updateInert();
   if (anchor) place(panel, anchor);
-  (panel.querySelector('[autofocus]') ?? panel.querySelector('button, input, select, textarea') ?? panel).focus?.({ preventScroll: true });
-  return close;
+  return entry.close;
+}
+/** Amène le focus dans une couche : à l'élément prévu pour, sinon au premier qui s'y prête. */
+function focusIn(panel) {
+  (panel.querySelector('[data-focus], [autofocus]') ?? focusables(panel)[0] ?? panel).focus?.({ preventScroll: true });
+}
+/** Nom d'une fenêtre pour un lecteur d'écran : celui donné, sinon son titre. */
+let named = 0;
+function nameDialog(panel, label) {
+  const title = !label && panel.querySelector('h2, h3');
+  if (title) { title.id ||= `dialogue-${++named}`; panel.setAttribute('aria-labelledby', title.id); } else if (label) panel.setAttribute('aria-label', tr(label));
 }
 
 function place(panel, anchor) {
@@ -113,38 +174,63 @@ function place(panel, anchor) {
 }
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && stack.length) { e.preventDefault(); stack.at(-1)(); }
+  if (e.key === 'Escape' && stack.length) { e.preventDefault(); stack.at(-1).close(); }
 });
 export const hasOverlay = () => stack.length > 0;
 
+/** Dit si ce qu'un bouton ouvre est ouvert. (Un menu contextuel s'ouvre sur une rangée, qui n'est pas un bouton.) */
+const expanded = (anchor, open) => { if (anchor?.matches?.('button')) anchor.setAttribute('aria-expanded', String(open)); };
+
 /** items : { label, detail?, icon?, checked?, disabled?, action } | '-' | { heading } */
 export function openMenu(anchor, items) {
-  const menu = h('div', { class: 'menu', role: 'menu' });
-  const close = mount(menu, { anchor });
+  const menu = h('div', { class: 'menu', role: 'menu', tabindex: '-1', 'aria-label': raw(anchor?.getAttribute?.('aria-label') ?? '') });
+  const close = mount(menu, { anchor, onClose: () => expanded(anchor, false) });
+  expanded(anchor, true);
   for (const item of items.filter(Boolean)) {
     if (item === '-') menu.append(h('hr'));
-    else if (item.heading) menu.append(h('h4', {}, item.heading));
+    else if (item.heading) menu.append(h('h4', { role: 'presentation' }, item.heading));
     else {
-      menu.append(h('button', { role: 'menuitem', disabled: item.disabled, onClick: () => { close(); item.action?.(); } },
+      const choice = item.checked !== undefined;
+      menu.append(h('button', { role: choice ? 'menuitemradio' : 'menuitem', 'aria-checked': choice ? String(Boolean(item.checked)) : null, tabindex: '-1', disabled: item.disabled, onClick: () => { close(); item.action?.(); } },
         item.icon, h('span', {}, item.label, item.detail && h('small', {}, item.detail)), item.checked && icon('check', 'check')));
     }
   }
+  // Flèches, début et fin, première lettre ; Tab referme le menu.
+  menu.addEventListener('keydown', (e) => {
+    const list = [...menu.querySelectorAll('button:not(:disabled)')], at = list.indexOf(document.activeElement);
+    const step = { ArrowDown: at + 1, ArrowUp: at < 0 ? -1 : at - 1, Home: 0, End: -1 }[e.key];
+    if (step !== undefined) { e.preventDefault(); list.at(step % list.length)?.focus(); }
+    else if (e.key === 'Tab') { e.preventDefault(); close(); }
+    else if (e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      const letter = e.key.toLocaleLowerCase(), order = [...list.slice(at + 1), ...list.slice(0, at + 1)];
+      order.find((x) => x.textContent.trim().toLocaleLowerCase().startsWith(letter))?.focus();
+    }
+  });
   place(menu, anchor);
+  const first = menu.querySelector('button:not(:disabled)');
+  first?.setAttribute('tabindex', '0');   // le point d'entrée du menu ; les flèches font le reste
+  first?.focus({ preventScroll: true });
   return close;
 }
 
 export function openPopover(anchor, build, { width = 300 } = {}) {
-  const panel = h('div', { class: 'popover', style: { width: `min(${width}px, calc(100vw - 16px))` } });
-  const close = mount(panel, { anchor });
+  const panel = h('div', { class: 'popover', role: 'dialog', tabindex: '-1', 'aria-label': raw(anchor.getAttribute('aria-label') ?? anchor.title ?? ''), style: { width: `min(${width}px, calc(100vw - 16px))` } });
+  const close = mount(panel, { anchor, onClose: () => expanded(anchor, false) });
+  expanded(anchor, true);
   panel.append(...[build(close, () => place(panel, anchor))].flat());
   place(panel, anchor);
+  focusIn(panel);
   return close;
 }
 
-export function openDialog(build, { cls = 'dialog', onClose } = {}) {
+/** `label` : nom de la fenêtre, si elle n'a pas de titre. */
+export function openDialog(build, { cls = 'dialog', onClose, label } = {}) {
   const panel = h('div', { class: cls, role: 'dialog', 'aria-modal': 'true', tabindex: '-1' });
   const close = mount(panel, { dim: true, onClose });
   panel.append(...[build(close)].flat());
+  nameDialog(panel, label);
+  focusIn(panel);
   return close;
 }
 
@@ -179,17 +265,22 @@ export function viewProfile(id) { viewedProfile = id; }
 /** Ce qu'il faut faire quand le serveur répond que la session n'est plus valide. */
 export function whenSignedOut(handler) { onSignedOut = handler; }
 
-export async function api(path, { method = 'GET', body, asViewed = true } = {}) {
+/**
+ * `keepalive` : la requête se termine même si la page se ferme. Les navigateurs limitent alors sa taille à 64 ko ;
+ * au-delà, elle part comme les autres.
+ */
+export async function api(path, { method = 'GET', body, asViewed = true, keepalive = false } = {}) {
   let response;
+  const text = body ? JSON.stringify(body) : undefined;
   try {
-    response = await fetch(path, { method, headers: { 'X-Lang': getLang(), 'X-Requested-With': 'lookout', ...(viewedProfile && asViewed ? { 'X-View-As': viewedProfile } : {}),
-        ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
-  } catch { throw new Error(t('Serveur Lookout injoignable')); }
+    response = await fetch(path, { method, keepalive: keepalive && (text?.length ?? 0) < 30000, headers: { 'X-Lang': getLang(), 'X-Requested-With': 'lookout', ...(viewedProfile && asViewed ? { 'X-View-As': viewedProfile } : {}),
+        ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: text });
+  } catch { throw Object.assign(new Error(t('Serveur Lookout injoignable')), { offline: true }); }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     // Session terminée ailleurs (mot de passe changé, profil supprimé) : retour à l'écran de connexion.
     if (response.status === 401 && onSignedOut && !path.startsWith('/api/auth/')) onSignedOut();
-    throw Object.assign(new Error(data.error ?? t('Erreur {0}', response.status)), { status: response.status });
+    throw Object.assign(new Error(data.error ?? t('Erreur {0}', response.status)), { status: response.status, data });
   }
   return data;
 }

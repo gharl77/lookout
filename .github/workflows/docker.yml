@@ -9,16 +9,51 @@ on:
     paths-ignore: ['**.md', 'compose.yaml']
   pull_request:
   workflow_dispatch:
+  # Chaque lundi, l'image publiée est reconstruite sur une base à jour : correctifs de Node et d'Alpine.
+  schedule:
+    - cron: '23 6 * * 1'
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
-  build:
+  # Sans dépendance, avec le lanceur de tests de Node : de la plus ancienne version acceptée à celle de l'image.
+  tests:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24, 26]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Syntaxe
+        run: find server.js lib public scripts tests -name '*.js' -o -name '*.mjs' | xargs -n 1 node --check
+      - name: Tests unitaires
+        run: node --test "tests/*.test.mjs"
+      # L'interface dans un vrai navigateur (celui de la machine) : connexion, articles, clavier, réglages, téléphone.
+      - name: Interface
+        if: matrix.node == 26
+        run: node scripts/ui-test.mjs
+        env:
+          LOOKOUT_SHOT: ${{ runner.temp }}
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: interface-node-${{ matrix.node }}
+          path: ${{ runner.temp }}/lookout-interface.png
+          if-no-files-found: ignore
+
+  build:
+    needs: tests
+    runs-on: ubuntu-latest
+    # Seul ce travail publie l'image.
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
 
       # Aucune donnée personnelle ne doit se retrouver dans le dépôt ni dans l'image.
       - name: Vérifier qu'aucune donnée n'est suivie par git
@@ -28,20 +63,18 @@ jobs:
             exit 1
           fi
 
-      # Tests unitaires (agenda, lecteur, secrets) : sans dépendance, avec le lanceur de tests de Node.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
-      - name: Tests unitaires
-        run: node --test "tests/*.test.mjs"
+          node-version: 26
 
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
 
       - name: Construire l'image de test
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
+          pull: true
           load: true
           tags: lookout:test
 
@@ -84,14 +117,14 @@ jobs:
           grep -q "cannot write to /data" locked.log
           ! grep -q "at Object.writeFileSync" locked.log
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         if: github.event_name != 'pull_request'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
@@ -100,9 +133,10 @@ jobs:
             type=ref,event=tag
       - name: Publier l'image (amd64 et arm64)
         if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
+          pull: true
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}

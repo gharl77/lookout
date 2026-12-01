@@ -2,7 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extract } from '../lib/reader.js';
-import { isPrivateAddress, assertPublicHost, Cache } from '../lib/util.js';
+import http from 'node:http';
+import zlib from 'node:zlib';
+import { fetchPublic } from '../lib/public-fetch.js';
+import { isPrivateAddress, Cache } from '../lib/util.js';
 
 const para = (n) => `Paragraphe numéro ${n} avec assez de mots pour compter comme du vrai texte d'article, pas comme un menu. `.repeat(4).trim();
 const page = `<!doctype html><html><head><title>Titre de la page | Site</title>
@@ -33,12 +36,65 @@ test("texte principal, sans menus, scripts ni pied de page", () => {
   assert.ok(out.blocks.every((b) => !/[<>]/.test(b.text ?? '')), 'aucun bloc ne contient de HTML');
 });
 
+test('page sans <article> : les listes de texte sont gardées, pas les menus ; commentaires et encadrés ne coupent rien', () => {
+  const sentence = 'Une phrase assez longue pour compter comme un point de résumé, avec un <a href="/x">lien</a> au milieu.';
+  const out = extract(`<html><body><ul><li>${sentence}</li><li><a href="/a">Un titre d'article entièrement cliquable, proposé à la suite de la page</a></li>
+    <li>Rubriques du site<ul><li>Politique et société, culture et communications, sports et loisirs</li></ul></li></ul>
+    <p>${para(1)} <!-- mesure d'audience --> suite<div class="encadre">Encadré</div> et fin du paragraphe.</p></body></html>`, 'https://s.test/a');
+  const texts = out.blocks.map((b) => b.text);
+  assert.equal(texts.filter((x) => x.startsWith('Une phrase')).length, 1);
+  assert.ok(!texts.some((x) => /entièrement cliquable|Rubriques/.test(x)));
+  assert.ok(texts.some((x) => x.includes('suite Encadré et fin du paragraphe.')), texts.join('\n'));
+  assert.ok(!texts.some((x) => x.includes('mesure')), 'un commentaire n’est pas du texte');
+});
+
+test('balises facultatives omises ou jamais refermées : rien n’est avalé ni perdu', () => {
+  const kinds = (html) => extract(`<html><body><article>${html}</article></body></html>`, 'https://s.test/').blocks.map((b) => `${b.type} ${(b.text ?? b.src).match(/^Intertitre|numéro (\w+)/)?.[1] ?? b.text?.slice(0, 10)}`);
+  const all = ['p 1', 'li 2', 'li 3', 'p 4', 'p 5'];
+  assert.deepEqual(kinds(`<p>${para(1)}</p><ul><li>${para(2)}</li><li>${para(3)}</li></ul><p>${para(4)}</p><p>${para(5)}</p>`), all);
+  assert.deepEqual(kinds(`<p>${para(1)}<ul><li>${para(2)}<li>${para(3)}</ul><p>${para(4)}<p>${para(5)}`), all, '</p> et </li> omis');
+  assert.deepEqual(kinds(`<p>${para(1)}</p><ul><li>${para(2)}<ul><li>${para(7)}<li>${para(8)}</ul><li>${para(3)}</ul><p>${para(4)}</p><p>${para(5)}</p>`), all, 'liste imbriquée');
+  assert.deepEqual(kinds(`<div><p>${para(1)}</div><p>${para(4)}</p>`), ['p 1', 'p 4'], 'le parent se ferme');
+  assert.deepEqual(kinds(`<p>${para(1)}</p><blockquote><p>${para(4)}</p><p>${para(5)}</p>`), ['p 1', 'p 4', 'p 5'], 'citation jamais refermée');
+  assert.deepEqual(kinds(`<p>${para(1)}</p><h2>Intertitre<p>${para(4)}</p>`), ['p 1', 'h Intertitre', 'p 4'], 'titre jamais refermé');
+  assert.deepEqual(kinds(`<p>${para(1)}</p><pre>code<p>${para(4)}</p>`), ['p 1', 'p 4']);
+});
+
+test('page mal formée ou piégée : lue sans figer le serveur', () => {
+  for (const unit of ['<nav>', '<p>', '<!--', '<script>', '<article>', '<', '<meta ', '<img>', '<li><ul>', '<p><article>']) {
+    const start = Date.now();
+    extract(unit.repeat(1.5e6 / unit.length), 'https://s.test/');
+    assert.ok(Date.now() - start < 1500, unit);
+  }
+});
+
 test('adresses locales reconnues et refusées', async () => {
-  for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.1.1', '172.16.0.1', '169.254.1.1', '100.64.0.1', '::1', 'fd00::1', 'fe80::1', '::ffff:192.168.1.1']) assert.ok(isPrivateAddress(ip), ip);
-  for (const ip of ['8.8.8.8', '172.32.0.1', '100.128.0.1', '2606:4700::1111']) assert.ok(!isPrivateAddress(ip), ip);
-  await assert.rejects(assertPublicHost('http://127.0.0.1:8080/'));
-  await assert.rejects(assertPublicHost('http://[::1]/'));
-  await assert.rejects(assertPublicHost('http://localhost/'));
+  for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.1.1', '172.16.0.1', '169.254.1.1', '100.64.0.1', '::1', 'fd00::1', 'fe80::1', '::ffff:192.168.1.1', '::ffff:c0a8:101', '[::ffff:7f00:1]', '64:ff9b::7f00:1', '2002:7f00:1::', '::7f00:1', 'fec0::1', 'fe80::1%en0', 'pas une adresse']) assert.ok(isPrivateAddress(ip), ip);
+  for (const ip of ['8.8.8.8', '172.32.0.1', '100.128.0.1', '2606:4700::1111', '::ffff:8.8.8.8']) assert.ok(!isPrivateAddress(ip), ip);
+  for (const url of ['http://127.0.0.1:8080/', 'http://[::1]/', 'http://localhost/', 'http://[::ffff:127.0.0.1]/', 'http://2130706433/', 'http://0x7f.1/']) await assert.rejects(fetchPublic(url), /réseau local/, url);
+  await assert.rejects(fetchPublic('ftp://exemple.test/'), /invalide/);
+});
+
+test('une redirection est vérifiée avant d’être suivie ; compression et taille contrôlées', async (t) => {
+  let reached = 0;
+  const server = http.createServer((q, r) => {
+    if (q.url === '/vers-local') { r.writeHead(302, { Location: '/secret' }); return r.end(); }
+    if (q.url === '/secret') { reached++; return r.end('secret'); }
+    if (q.url === '/boucle') { r.writeHead(301, { Location: '/boucle' }); return r.end(); }
+    if (q.url === '/gzip') { r.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Encoding': 'gzip' }); return r.end(zlib.gzipSync('<p>été</p>')); }
+    if (q.url === '/bombe') { r.writeHead(200, { 'Content-Encoding': 'gzip' }); return r.end(zlib.gzipSync(Buffer.alloc(8e6))); }
+    r.writeHead(403); r.end();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`, inside = { allowPrivate: true };
+  await assert.rejects(fetchPublic(`${base}/vers-local`), /réseau local/);
+  assert.equal(reached, 0, 'la requête vers le réseau local n’est pas partie');
+  assert.equal((await fetchPublic(`${base}/vers-local`, {}, inside)).url, `${base}/secret`);
+  assert.equal((await fetchPublic(`${base}/gzip`, {}, inside)).bytes.toString(), '<p>été</p>');
+  await assert.rejects(fetchPublic(`${base}/boucle`, {}, inside), /redirections/);
+  await assert.rejects(fetchPublic(`${base}/bombe`, {}, inside), /trop volumineuse/);
+  await assert.rejects(fetchPublic(`${base}/interdit`, {}, inside), (e) => e.status === 403);
 });
 
 test('cache borné : les plus anciennes entrées sortent', () => {

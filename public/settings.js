@@ -1,16 +1,18 @@
-// Briefing — réglages : sections (liste + éditeur), général, données.
-import { h, icon, sfIcon, badge, fmt, SF_NAMES, t, api, openMenu, openPopover, openDialog, confirmDialog } from './ui.js';
+// Lookout — réglages : sections (liste + éditeur), général, données.
+import { h, raw, icon, sfIcon, badge, fmt, SF_NAMES, t, tn, api, openMenu, openPopover, openDialog, confirmDialog, keepFocus } from './ui.js';
 import { signOut } from './auth.js';
-import { KINDS, SWATCHES, FEED_CATALOG, LEAGUES, PROVIDER_LABELS, REFRESH_CHOICES, template, feedSource, league as newLeague, commuteRoute, calendarSource, hassEntity, stockSymbol, YOUTUBE_REFRESH, newPage, uuid, SECRET_MASK, digestRole,
+import { KINDS, SWATCHES, FEED_CATALOG, LEAGUES, PROVIDER_LABELS, REFRESH_CHOICES, template, feedSource, league as newLeague, commuteRoute, calendarSource, hassEntity, stockSymbol, YOUTUBE_REFRESH, newPage, uuid, SECRET_MASK, MIN_PASSWORD, digestRole,
   categorySection, youtubeSection, youtubeFeedURL, youtubeChannelID, parseSubscriptions, SUMMARY_MODELS } from './shared.js';
 
-let closeCurrent = null;
+let closeCurrent = null, renderCurrent = null;
+/** Réglages changés par un autre appareil : la fenêtre ouverte les montre, sauf si l'on est en train d'y écrire. */
+export function refreshSettings() { renderCurrent?.(); }
 
 /**
  * Menu « Ajouter une section » : les types de section, YouTube, puis les catégories de fils prêtes à l'emploi.
  * `add(section)` reçoit la section créée (titre déjà dans la langue de l'interface).
  */
-export function addSectionMenu(anchor, add) {
+function addSectionMenu(anchor, add) {
   const lang = document.documentElement.lang;
   const ready = (s) => { s.title = t(s.title); add(s); };
   openMenu(anchor, [
@@ -40,6 +42,33 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     h('input', { class: `field${bare ? ' bare' : ''}${mono ? ' mono' : ''}`, type, value: obj[key] ?? '', placeholder, 'aria-label': label ?? placeholder,
       autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
       onInput: (e) => { obj[key] = e.target.value; commit(); onInput?.(); } });
+  // Clés, jetons et mots de passe d'un service : cachés pendant la saisie, avec un bouton pour les montrer. Ce ne sont pas
+  // des champs « password » : le navigateur proposerait d'enregistrer la clé comme mot de passe de Lookout.
+  const CAN_HIDE = CSS.supports('-webkit-text-security', 'disc');
+  function secretField(props, { hidden = true } = {}) {
+    const input = h('input', { class: `field bare mono${hidden ? ' secret' : ''}`, type: hidden && !CAN_HIDE ? 'password' : 'text', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false',
+      'data-1p-ignore': '', 'data-lpignore': 'true', 'data-bwignore': '', 'data-form-type': 'other', ...props,
+      onFocus: (e) => { if (e.target.value === SECRET_MASK) e.target.select(); } });
+    const label = t(props['aria-label'] ?? props.placeholder ?? '');
+    const eye = h('button', { class: 'icon-btn', type: 'button', 'aria-pressed': 'false', title: 'Afficher', 'aria-label': t('Afficher : {0}', label), onClick: () => {
+      const show = eye.getAttribute('aria-pressed') !== 'true';
+      eye.setAttribute('aria-pressed', String(show));
+      input.classList.toggle('secret', !show);
+      if (!CAN_HIDE) input.type = show ? 'text' : 'password';
+      eye.replaceChildren(icon(show ? 'hide' : 'show'));
+    } }, icon('show'));
+    const refresh = () => { eye.hidden = !hidden || !input.value || input.value === SECRET_MASK; };   // le masque n'a rien à montrer
+    input.addEventListener('input', refresh);
+    refresh();
+    return { input, refresh, box: [input, eye] };
+  }
+  /** Secret d'une section. Une fois enregistré, il ne reste ici que le masque : le champ le montre dès qu'on le quitte. */
+  const secret = (obj, key, { placeholder = '', label, hidden = true, ...props } = {}) => {
+    const { input, refresh, box } = secretField({ value: obj[key] ?? '', placeholder, 'aria-label': label ?? placeholder, ...props,
+      onInput: (e) => { obj[key] = e.target.value.trim(); commit(); },
+      onBlur: async () => { await app.saveNow(); if (document.activeElement !== input) { input.value = obj[key] ?? ''; refresh(); } } }, { hidden });
+    return box;
+  };
   const toggle = (obj, key, { label, rerender = false } = {}) =>
     h('input', { class: 'switch', type: 'checkbox', role: 'switch', checked: Boolean(obj[key]), 'aria-label': label,
       onChange: (e) => { obj[key] = e.target.checked; commit(); if (rerender) render(); else refreshList(); } });
@@ -90,13 +119,15 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   function iconPicker(s) {
     return h('button', { class: 'btn', 'aria-label': 'Choisir une icône', onClick: (e) => openPopover(e.currentTarget, (close) =>
       h('div', { class: 'icon-grid', style: { '--c': s.colorHex } }, SF_NAMES.map((name) =>
-        h('button', { 'aria-label': name, 'aria-pressed': String(name === s.icon), onClick: () => { s.icon = name; commit(); close(); render(); } }, sfIcon(name)))),
+        h('button', { 'aria-label': name, 'aria-pressed': String(name === s.icon), 'data-focus': name === s.icon ? '' : null, onClick: () => { s.icon = name; commit(); close(); render(); } }, sfIcon(name)))),
     { width: 348 }) }, badge(s, true), icon('down'));
   }
 
   function commonGroup(s) {
+    const title = text(s, 'title', { label: 'Titre', onInput: refreshList });
+    title.value = t(s.title);   // un titre d'origine (« Météo ») suit la langue de l'interface, comme sur la carte
     return group(KINDS[s.kind].label, [
-      line('Titre', text(s, 'title', { label: 'Titre', onInput: refreshList })),
+      line('Titre', title),
       line('Icône', iconPicker(s)),
       line('Couleur', swatches(s, 'colorHex')),
       line('Afficher dans le tableau de bord', toggle(s, 'enabled', { label: 'Afficher dans le tableau de bord' })),
@@ -170,13 +201,13 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       await app.saveNow();
       const done = await api('/api/youtube/sync', { method: 'POST', body: { section: s.id } });
       await app.replaceConfig(done.config);
-      googleNote = { text: t('Abonnements à jour : {0} chaînes ({1} ajoutées, {2} retirées).', done.total, done.added, done.removed), ok: true };
+      googleNote = { text: t('Abonnements à jour. Chaînes : {0} ; ajoutées : {1} ; retirées : {2}.', done.total, done.added, done.removed), ok: true };
     });
     const note = noteView(googleNote);
     googleNote = null;
     return group('Mes abonnements', [
       line('Liste des chaînes', h('span', {}, synced ? 'Tenue à jour par mon compte Google' : 'Tenue à la main')),
-      h('div', { class: 'line' },
+      (googleStatus.configured || note) && h('div', { class: 'line wrap' },
         h('div', {}, note ?? h('span', { class: 'sub-line' }, synced ? t('Synchronisé {0}', fmt.ago(o.youtubeSyncedAt)) : googleStatus.connected ? t('Compte Google relié.') : '')),
         !googleStatus.configured ? null
           : !googleStatus.connected ? h('button', { class: 'btn', onClick: async () => { await app.saveNow(); location.href = `api/google/connect?section=${encodeURIComponent(s.id)}`; } }, icon('link'), 'Relier mon compte Google')
@@ -211,7 +242,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       if (!channels.length) return say(t("Aucune nouvelle chaîne trouvée dans ce fichier. Il faut le fichier « abonnements.csv » de Google Takeout."));
       for (const c of channels) list.push(feedSource(c.name, youtubeFeedURL(c.id, videosOnly)));
       commit();
-      say(t('{0} chaînes ajoutées.', channels.length), true);
+      say(tn(channels.length, '{0} chaîne ajoutée.', '{0} chaînes ajoutées.'), true);
     } });
     const note = noteView(youtube.note);
     youtube.note = null;
@@ -221,7 +252,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         h('div', { class: 'fields' }, text(src, 'name', { placeholder: 'Nom de la chaîne' })),
         statusDot(s, src.id, src.enabled), rowControls(list, src))),
       h('form', { class: 'line', novalidate: true, onSubmit: addChannel }, input, h('button', { class: 'btn', type: 'submit' }, icon('plus'), 'Ajouter')),
-      h('div', { class: 'line' }, h('div', {}, note),
+      h('div', { class: 'line wrap' }, h('div', { class: 'grow' }, note),
         h('button', { class: 'info-btn', title: "Comment obtenir le fichier de mes abonnements", 'aria-label': "Comment obtenir le fichier de mes abonnements", onClick: takeoutHelp }, 'i'),
         h('button', { class: 'btn', onClick: () => fileInput.click() }, icon('upload'), 'Importer mes abonnements…'), fileInput),
     ], "Collez l'adresse d'une chaîne (youtube.com/@nom) ou son @nom. Pour reprendre tous vos abonnements d'un coup : sur takeout.google.com, exportez seulement « YouTube » → « abonnements », puis importez ici le fichier abonnements.csv. Aucune clé ni connexion à votre compte Google n'est nécessaire ; la liste ne suit pas vos futurs abonnements."),
@@ -241,7 +272,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
           h('input', { class: 'sub mono', value: src.url, placeholder: 'https://exemple.com/rss', 'aria-label': 'Adresse du fil', inputmode: 'url',
             autocapitalize: 'off', spellcheck: 'false', onInput: (e) => { src.url = e.target.value; commit(); } })),
         statusDot(s, src.id, src.enabled), rowControls(list, src))),
-      h('div', { class: 'line' },
+      h('div', { class: 'line wrap' },
         h('button', { class: 'btn', onClick: () => { list.push(feedSource('', '')); commit(); render(); } }, icon('plus'), 'Ajouter un fil RSS'),
         // Catalogue en deux temps : la catégorie, puis ses fils (dans la langue de l'interface d'abord).
         h('button', { class: 'btn', onClick: (e) => {
@@ -328,9 +359,9 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         : 'Entrez des adresses complètes ou des noms de lieux. Le temps de parcours est calculé pour un départ immédiat.'),
       group('Calcul', [
         line('Service', select(o, 'provider', [['osrm', 'OSRM (sans circulation)'], ['tomtom', 'TomTom (avec circulation)'], ['hass', 'Home Assistant (Waze)']], { rerender: true, label: 'Service' })),
-        o.provider === 'tomtom' && line('Clé TomTom', text(o, 'tomtomKey', { placeholder: app.sharedKeys?.tomtomKey ? "Fournie par l'administrateur" : 'Clé gratuite de developer.tomtom.com', mono: true })),
+        o.provider === 'tomtom' && line('Clé TomTom', secret(o, 'tomtomKey', { placeholder: app.sharedKeys?.tomtomKey ? "Fournie par l'administrateur" : 'Clé gratuite de developer.tomtom.com', label: 'Clé TomTom' })),
         hass && line('Adresse', text(o, 'hassURL', { placeholder: 'http://homeassistant.local:8123', mono: true })),
-        hass && line('Jeton', text(o, 'hassToken', { placeholder: "Jeton d'accès longue durée", mono: true })),
+        hass && line('Jeton', secret(o, 'hassToken', { placeholder: "Jeton d'accès longue durée", label: "Jeton d'accès" })),
         !hass && line('Afficher les itinéraires de rechange', toggle(o, 'showAlternates', { label: 'Itinéraires de rechange' })),
       ], o.provider === 'osrm' ? 'OSRM est un service libre, sans données de circulation en direct.'
         : o.provider === 'tomtom' ? 'TomTom tient compte de la circulation en direct. Une fois enregistrée, la clé reste sur le serveur et n\'est plus affichée.'
@@ -407,7 +438,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     const add = (lg) => { list.push(lg); commit(); render(); };
     return [
       group('Ligues et équipes', [
-        list.map((lg) => h('div', { class: 'item' },
+        list.map((lg) => h('div', { class: 'item league' },
           toggle(lg, 'enabled', { label: t('Activer {0}', lg.name), rerender: true }),
           h('div', { class: 'fields' }, text(lg, 'name', { placeholder: 'Nom de la ligue' }),
             h('div', { class: 'sub-line' }, h('span', {}, PROVIDER_LABELS[lg.provider] ?? 'ESPN'),
@@ -425,8 +456,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         ]) }, icon('plus'), 'Ajouter une ligue')),
       ], 'Pour chaque ligue, choisissez « Toutes les équipes » ou seulement celles que vous suivez. Chemin ESPN : sport/ligue (ex. hockey/nhl, soccer/ita.1).'),
       group('API-Sports', [
-        line('Clé API-Sports', text(o, 'apiSportsKey', { placeholder: app.sharedKeys?.apiSportsKey ? "Fournie par l'administrateur" : 'Facultatif', mono: true, onInput: () => {} })),
-        h('div', { class: 'line' }, h('a', { href: 'https://dashboard.api-football.com/register', target: '_blank', rel: 'noopener noreferrer', style: { color: 'var(--accent)' } },
+        line('Clé API-Sports', secret(o, 'apiSportsKey', { placeholder: app.sharedKeys?.apiSportsKey ? "Fournie par l'administrateur" : 'Facultatif', label: 'Clé API-Sports' })),
+        h('div', { class: 'line' }, h('a', { href: 'https://dashboard.api-football.com/register', target: '_blank', rel: 'noopener noreferrer', class: 'link' },
           'Obtenir une clé gratuite sur api-sports.io')),
       ], 'Nécessaire seulement pour les ligues API-Sports. Le forfait gratuit permet 100 requêtes par jour et par sport ; Lookout met les réponses en cache pour le respecter. Une fois enregistrée, la clé reste sur le serveur et n\'est plus affichée.'),
       group('Affichage', [
@@ -445,7 +476,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       group('Requête', [
         h('div', { class: 'line stack' }, h('label', {}, 'Adresse'), text(o, 'url', { placeholder: 'https://api.exemple.com/v1/articles', mono: true, bare: false, label: 'Adresse' })),
         h('div', { class: 'line stack' }, h('label', {}, 'En-têtes HTTP'),
-          h('textarea', { class: 'field mono', 'aria-label': 'En-têtes HTTP', spellcheck: 'false', onInput: (e) => { o.headers = e.target.value; commit(); } }, o.headers)),
+          h('textarea', { class: 'field mono', 'aria-label': 'En-têtes HTTP', spellcheck: 'false', onInput: (e) => { o.headers = e.target.value; commit(); },
+            onBlur: async (e) => { const area = e.target; await app.saveNow(); if (document.activeElement !== area) area.value = o.headers; } }, document.createTextNode(o.headers))),
       ], 'Un en-tête par ligne, au format « Nom: valeur » (ex. Authorization: Bearer …). Une fois enregistrées, les valeurs restent sur le serveur et sont masquées.'),
       group('Correspondance des champs', [
         line('Liste des éléments', text(o, 'itemsPath', { placeholder: 'ex. data.items (vide = racine)', mono: true })),
@@ -466,8 +498,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       line('Période', select(o, 'days', [[3, '3 jours'], [7, '7 jours'], [14, '14 jours'], [30, '30 jours']], { label: 'Période' })),
       line('Nouvelles saisons de séries', toggle(o, 'showSeries', { label: 'Nouvelles saisons de séries' })),
       line('Films en salle et à venir', toggle(o, 'showMovies', { label: 'Films en salle et à venir', rerender: true })),
-      o.showMovies && line('Clé TMDB', text(o, 'tmdbKey', { placeholder: shared ? "Fournie par l'administrateur" : 'Clé gratuite de themoviedb.org', mono: true })),
-      o.showMovies && !shared && h('div', { class: 'line' }, h('a', { href: 'https://www.themoviedb.org/settings/api', target: '_blank', rel: 'noopener noreferrer', style: { color: 'var(--accent)' } },
+      o.showMovies && line('Clé TMDB', secret(o, 'tmdbKey', { placeholder: shared ? "Fournie par l'administrateur" : 'Clé gratuite de themoviedb.org', label: 'Clé TMDB' })),
+      o.showMovies && !shared && h('div', { class: 'line' }, h('a', { href: 'https://www.themoviedb.org/settings/api', target: '_blank', rel: 'noopener noreferrer', class: 'link' },
         'Obtenir une clé gratuite sur themoviedb.org')),
     ], "Les séries viennent de TVmaze, sans clé : premier épisode de chaque nouvelle saison, à la télé du pays choisi et sur les grands services en ligne. Les films viennent de TMDB et demandent une clé gratuite. Ce produit utilise l'API de TMDB mais n'est ni approuvé ni certifié par TMDB.")];
   }
@@ -490,12 +522,12 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       list.map((c) => h('div', { class: 'item' },
         toggle(c, 'enabled', { label: t('Activer {0}', c.name), rerender: true }),
         h('div', { class: 'fields' }, text(c, 'name', { placeholder: 'Nom du calendrier' }),
-          h('input', { class: 'sub mono', value: c.url, placeholder: 'https://… ou webcal://… (.ics)', 'aria-label': 'Adresse du calendrier', inputmode: 'url',
-            autocapitalize: 'off', spellcheck: 'false', onFocus: (e) => e.target.select(), onInput: (e) => { c.url = e.target.value.trim(); commit(); } })),
+          // L'adresse donne accès à tout l'agenda. On la voit pendant qu'on la colle, plus une fois enregistrée.
+          secret(c, 'url', { placeholder: 'https://… ou webcal://… (.ics)', label: 'Adresse du calendrier', hidden: false, class: 'sub mono', inputmode: 'url' })[0]),
         h('input', { class: 'cal-color', type: 'color', value: /^#[0-9a-f]{6}$/i.test(c.colorHex) ? c.colorHex : s.colorHex, title: 'Couleur', 'aria-label': 'Couleur',
           onInput: (e) => { c.colorHex = e.target.value.toUpperCase(); commit(); } }),
         statusDot(s, c.id, c.enabled), rowControls(list, c))),
-      h('div', { class: 'line' },
+      h('div', { class: 'line wrap' },
         h('button', { class: 'btn', onClick: () => { list.push(calendarSource()); commit(); render(); } }, icon('plus'), 'Ajouter un calendrier'),
         h('button', { class: 'info-btn', title: "Où trouver l'adresse de mon calendrier", 'aria-label': "Où trouver l'adresse de mon calendrier", onClick: calendarHelp }, 'i')),
     ], "Collez l'adresse iCal de chaque calendrier (Google, iCloud, Outlook…). Aucune clé ni connexion : Lookout lit le calendrier, sans jamais le modifier. L'adresse n'est plus affichée une fois enregistrée."),
@@ -513,7 +545,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     const add = (lg) => { list.push(lg); commit(); render(); };
     return [
       group('Ligues', [
-        list.map((lg) => h('div', { class: 'item' },
+        list.map((lg) => h('div', { class: 'item league' },
           toggle(lg, 'enabled', { label: t('Activer {0}', lg.name), rerender: true }),
           h('div', { class: 'fields' }, text(lg, 'name', { placeholder: 'Nom de la ligue' }),
             h('div', { class: 'sub-line' }, h('span', {}, PROVIDER_LABELS[lg.provider] ?? 'ESPN'),
@@ -577,19 +609,21 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   }
   function hassEditor(s) {
     const o = s.hass, list = o.entities, ready = Boolean(String(o.url).trim() && String(o.token).trim());
+    /** Nom donné par Home Assistant : celui qui est affiché si l'on n'en saisit pas. */
+    const known = (e) => { const name = app.state.data.get(s.id)?.entities?.find((x) => x.id === e.id)?.name; return name ? raw(name) : 'Nom affiché (facultatif)'; };
     return [
       group('Connexion', [
         line('Adresse', text(o, 'url', { placeholder: 'http://homeassistant.local:8123', mono: true, label: 'Adresse de Home Assistant' })),
-        line('Jeton', text(o, 'token', { placeholder: "Jeton d'accès longue durée", mono: true, label: "Jeton d'accès" })),
+        line('Jeton', secret(o, 'token', { placeholder: "Jeton d'accès longue durée", label: "Jeton d'accès" })),
       ], "Dans Home Assistant : votre profil (en bas à gauche) → Sécurité → « Jetons d'accès de longue durée » → Créer un jeton. Une fois enregistré, le jeton reste sur le serveur de Lookout et n'est plus affiché."),
       group('Entités', [
         list.map((e) => h('div', { class: 'item' },
           toggle(e, 'enabled', { label: t('Activer {0}', e.name || e.entity), rerender: true }),
-          h('div', { class: 'fields' }, text(e, 'name', { placeholder: app.state.data.get(s.id)?.entities?.find((x) => x.id === e.id)?.name ?? 'Nom affiché (facultatif)' }),
+          h('div', { class: 'fields' }, text(e, 'name', { placeholder: known(e) }),
             h('input', { class: 'sub mono', value: e.entity, placeholder: 'ex. sensor.temperature_salon', 'aria-label': "Identifiant de l'entité", autocapitalize: 'off', spellcheck: 'false',
               onInput: (ev) => { e.entity = ev.target.value.trim(); commit(); } })),
           statusDot(s, e.id, e.enabled), rowControls(list, e))),
-        h('div', { class: 'line' },
+        h('div', { class: 'line wrap' },
           h('button', { class: 'btn', disabled: !ready, title: ready ? null : "Indiquez d'abord l'adresse et le jeton", onClick: () => hassPicker(s) }, icon('search'), 'Choisir des entités…'),
           h('button', { class: 'btn', onClick: () => { list.push(hassEntity()); commit(); render(); } }, icon('plus'), 'Ajouter par identifiant')),
       ], "Lookout ne lit que les entités listées ici, dans cet ordre. Sans nom affiché, celui de Home Assistant est utilisé."),
@@ -636,7 +670,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
           h('input', { class: 'sub mono', value: x.symbol, placeholder: 'ex. SHOP.TO, AAPL, USDCAD=X', 'aria-label': 'Symbole', autocapitalize: 'characters', spellcheck: 'false',
             onInput: (e) => { x.symbol = e.target.value.trim().toUpperCase(); commit(); } })),
         statusDot(s, x.id, x.enabled), rowControls(list, x))),
-      h('div', { class: 'line' },
+      h('div', { class: 'line wrap' },
         h('button', { class: 'btn', onClick: () => stockSearch(s) }, icon('search'), 'Rechercher un titre…'),
         h('button', { class: 'btn', onClick: (e) => openMenu(e.currentTarget, STOCK_IDEAS.map(([name, symbol]) => (symbol
           ? { label: name, disabled: list.some((x) => x.symbol === symbol), action: () => { list.push(stockSymbol(symbol, t(name))); commit(); render(); } } : { heading: name }))) }, 'Suggestions', icon('down'))),
@@ -765,7 +799,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
 
   function sectionItem(s) {
     const handle = h('span', { class: 's-grip', title: 'Glisser pour déplacer', 'aria-hidden': 'true' }, icon('drag'));
-    const item = h('button', { class: `s-item${s.enabled ? '' : ' off'}`, role: 'option', 'aria-selected': String(s.id === ui.selected),
+    const item = h('button', { class: `s-item${s.enabled ? '' : ' off'}`, 'aria-current': s.id === ui.selected ? 'true' : null,
       onClick: () => { if (skipClick) return; ui.selected = s.id; ui.detail = true; render(); } },
     badge(s, true), h('span', { class: 'names' }, h('span', {}, s.title || 'Sans titre'), h('small', {}, t(KINDS[s.kind].label))),
     !s.enabled && h('span', { title: 'Section masquée' }, icon('hide')), handle);
@@ -786,7 +820,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       '-',
       { label: 'Supprimer la page', icon: icon('trash'), disabled: pages.length < 2, action: async () => {
         const count = sections.filter((x) => x.page === p.id).length;
-        if (count && !await confirmDialog('Supprimer cette page ?', t('Ses {0} sections seront déplacées vers une autre page, pas supprimées.', count), 'Supprimer')) return;
+        if (count && !await confirmDialog('Supprimer cette page ?', tn(count, 'Sa section sera déplacée vers une autre page, pas supprimée.', 'Ses {0} sections seront déplacées vers une autre page, pas supprimées.'), 'Supprimer')) return;
         pages.splice(pages.indexOf(p), 1);
         for (const x of sections) if (x.page === p.id) { x.page = pages[0].id; x.column = -1; }
         commit(); render();
@@ -795,12 +829,12 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   }
   /** Champ qui remplace le nom d'une page pendant qu'on la renomme. Entrée ou un clic ailleurs valide, Échap annule. */
   function pageNameField(p) {
-    const input = h('input', { class: 'field s-page-name', value: p.name, maxlength: '40', placeholder: t('Nom de la page'), 'aria-label': 'Nom de la page' });
+    const shown = t(p.name), input = h('input', { class: 'field s-page-name', value: shown, maxlength: '40', placeholder: t('Nom de la page'), 'aria-label': 'Nom de la page' });
     const done = (save) => {
       if (renamingPage !== p.id) return;
       renamingPage = null;
       const name = input.value.trim().slice(0, 40);
-      if (save && name && name !== p.name) { p.name = name; commit(); }
+      if (save && name && name !== shown) { p.name = name; commit(); }
       refreshList();
     };
     input.addEventListener('blur', () => done(true));
@@ -813,7 +847,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   function sectionItems() {
     const pages = config().pages, sections = config().sections;
     const groups = pages.map((p) => {
-      const mine = sections.filter((s) => s.page === p.id), open = !collapsed.has(p.id), name = p.name || t('Sans titre');
+      const mine = sections.filter((s) => s.page === p.id), open = !collapsed.has(p.id), name = t(p.name || 'Sans titre');
       const head = renamingPage === p.id ? h('div', { class: 's-page-row' }, pageNameField(p)) : h('div', { class: 's-page-row' },
         h('button', { class: 's-page', 'aria-expanded': String(open), title: open ? 'Replier la page' : 'Déplier la page',
           onClick: () => { if (open) collapsed.add(p.id); else collapsed.delete(p.id); refreshList(); },
@@ -821,7 +855,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         icon(open ? 'down' : 'right'), h('span', { class: 'grow' }, document.createTextNode(name)), h('small', {}, String(mine.length))),
         h('button', { class: 'icon-btn s-page-more', title: 'Options de la page', 'aria-label': t('Options de la page {0}', name), onClick: (e) => pageMenu(e.currentTarget, p) }, icon('more')));
       const group = h('li', { class: 's-group' }, head,
-        open && h('ul', { role: 'group', 'aria-label': name }, mine.map(sectionItem),
+        open && h('ul', { role: 'list', 'aria-label': name }, mine.map(sectionItem),
           !mine.length && h('li', { class: 's-empty' }, 'Glissez une section ici')));
       group.dataset.page = p.id;   // sur l'en-tête, ou dans le vide de la page : la section se range à la fin
       return group;
@@ -861,9 +895,10 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     copy.id = uuid();
     copy.title += t(' (copie)');
     copy.column = -1;
-    // Une adresse de calendrier masquée ne se copie pas : le serveur ne la retrouverait pas sous un nouvel identifiant.
-    for (const c of copy.calendar.calendars) if (c.url === SECRET_MASK) c.url = '';
-    for (const x of [...copy.feed.sources, ...copy.commute.routes, ...copy.sports.leagues, ...copy.calendar.calendars]) x.id = uuid();
+    // Les clés et jetons sont masqués ici : le serveur les reprend de la section d'origine (voir lib/secrets.js).
+    copy.copyOf = s.id;
+    for (const c of copy.calendar.calendars) c.copyOf = c.id;
+    for (const x of [...copy.feed.sources, ...copy.commute.routes, ...copy.sports.leagues, ...copy.calendar.calendars, ...copy.standings.leagues, ...copy.hass.entities, ...copy.stocks.symbols]) x.id = uuid();
     list.splice(list.indexOf(s) + 1, 0, copy);
     ui.selected = copy.id;
     commit(); render();
@@ -876,7 +911,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
 
   function sectionsTab() {
     const list = config().sections, selected = list.find((s) => s.id === ui.selected);
-    listEl = h('ul', { class: 's-tree', role: 'listbox', 'aria-label': 'Sections' }, sectionItems());
+    listEl = h('ul', { class: 's-tree', role: 'list', 'aria-label': 'Sections' }, sectionItems());   // rôle redit : sans puces, VoiceOver n'y voit plus une liste
     const foot = h('div', { class: 's-list-foot' },
       // La nouvelle section rejoint la page de celle qui est sélectionnée, sinon la page affichée.
       h('button', { class: 'btn small', title: 'Ajouter une section', onClick: (e) => addSectionMenu(e.currentTarget, (s) => {
@@ -899,7 +934,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     return pane("La langue, les unités et le rythme auquel Lookout interroge vos sources.",
       group('Langue', [
         line('Langue', h('span', { onChange: () => { app.renderAll(); render(); } }, select(g, 'language', [['auto', 'Automatique'], ['fr', 'Français'], ['en', 'English']], { label: 'Langue' }))),
-      ], "Automatique suit la langue de l'appareil. Les titres de vos sections et le contenu des sources ne sont pas traduits."),
+      ], "Automatique suit la langue de l'appareil. Les titres que vous avez choisis et le contenu des sources ne sont pas traduits."),
       group('Unités', [
         line('Unités', select(g, 'units', [['metric', 'Métrique (°C, km)'], ['imperial', 'Impérial (°F, mi)']], { label: 'Unités' })),
       ]),
@@ -908,6 +943,9 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         line('Votre prénom', text(g, 'displayName', { placeholder: 'Facultatif', label: 'Votre prénom' })),
         line("Afficher le coup d'œil (météo et premier trajet)", toggle(g, 'showGlance', { label: "Coup d'œil" })),
       ]),
+      group('Clavier', [
+        line('Raccourcis à une seule touche', toggle(g, 'singleKeys', { label: 'Raccourcis à une seule touche' })),
+      ], "R actualise, E organise, M marque tout comme lu… (touche « ? » pour la liste). Désactivez-les si une touche les déclenche malgré vous, par exemple avec la saisie vocale. ⌘K, ⌘, et Échap restent actifs."),
       group('Mise à jour des sources', [
         // Après le changement, on redemande les sections : le serveur applique tout de suite le nouvel intervalle.
         line('Intervalle par défaut', h('span', { onChange: () => app.saveNow().then(() => app.refreshAll()) }, select(g, 'refreshMinutes',
@@ -933,7 +971,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       group('Lecture', [
         line('Atténuer les articles déjà lus', toggle(g, 'dimReadArticles', { label: 'Atténuer les articles lus' })),
         line("Afficher d'abord les articles nouveaux et non lus", toggle(g, 'unreadFirst', { label: "Afficher d'abord les articles nouveaux et non lus" })),
-      ], "L'état « lu » est enregistré sur le serveur : il est partagé entre tous vos appareils. Avec la seconde option, chaque carte montre d'abord les articles parus depuis votre dernière visite, puis les autres non lus ; un article déjà lu ne revient que s'il reste de la place. Un article que vous venez d'ouvrir garde sa place jusqu'à la prochaine mise à jour de la section."),
+      ], "L'état « lu » est enregistré sur le serveur : il est partagé entre tous vos appareils. Avec la seconde option, chaque carte montre d'abord les articles arrivés depuis votre dernière visite, puis les autres non lus ; un article déjà lu ne revient que s'il reste de la place. Un article que vous venez d'ouvrir garde sa place jusqu'à la prochaine mise à jour de la section."),
       group('Doublons', [
         line('Afficher chaque nouvelle une seule fois par page', toggle(g, 'dedupeArticles', { label: 'Afficher chaque nouvelle une seule fois par page', rerender: true })),
         g.dedupeArticles && line('Regrouper les articles sur le même sujet', toggle(g, 'groupTopics', { label: 'Regrouper les articles sur le même sujet' })),
@@ -951,10 +989,13 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   }
   // --- Résumé par courriel ---
   // Un résumé quotidien des pages et sections choisies, envoyé à l'heure dite. Il n'a pas de carte.
-  let digestStatus = null, digestNote = null, digestBusy = false;
+  let digestStatus = null, digestNote = null, digestBusy = false, digestTimer = null;
   function digestPane() {
     const d = config().digest, pagesList = config().pages, all = config().sections;
-    if (!digestStatus) { digestStatus = {}; api('/api/digest').then((status) => { digestStatus = status; if (ui.tab === 'digest') render(); }).catch(() => {}); }
+    const loadStatus = () => api('/api/digest').then((status) => { digestStatus = status; if (ui.tab === 'digest') refreshSettings(); }).catch(() => {});
+    if (!digestStatus) { digestStatus = {}; loadStatus(); }
+    // Heure, adresse ou activation changées : l'heure du prochain envoi se recalcule, une fois la saisie terminée.
+    const reschedule = () => { clearTimeout(digestTimer); digestTimer = setTimeout(() => app.saveNow().then(loadStatus), 900); };
     const shared = app.sharedKeys?.anthropicKey, chosen = new Set(d.sections);
     const ROLE = { points: 'Points du résumé', videos: 'Nouvelles vidéos, 24 h', glance: "Coup d'œil" };
     const setMany = (ids, on) => { for (const id of ids) on ? chosen.add(id) : chosen.delete(id); d.sections = all.filter((x) => chosen.has(x.id)).map((x) => x.id); commit(); render(); };
@@ -966,8 +1007,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       return [
         h('label', { class: 'line dg-page' }, box(picked === eligible.length, picked > 0 && picked < eligible.length, p.name || t('Sans titre'), (on) => setMany(eligible.map((x) => x.id), on)),
           h('span', { class: 'lbl grow' }, p.name || t('Sans titre')), h('small', { class: 'sub-line' }, t('{0} sur {1}', picked, eligible.length))),
-        eligible.map((x) => h('label', { class: 'line dg-section' }, box(chosen.has(x.id), false, x.title, (on) => setMany([x.id], on)),
-          badge(x, true), h('span', { class: 'lbl grow' }, document.createTextNode(x.title), !x.enabled && h('small', { class: 'sub-line' }, 'Masquée du tableau de bord')),
+        eligible.map((x) => h('label', { class: 'line dg-section' }, box(chosen.has(x.id), false, t(x.title), (on) => setMany([x.id], on)),
+          badge(x, true), h('span', { class: 'lbl grow' }, x.title, !x.enabled && h('small', { class: 'sub-line' }, 'Masquée du tableau de bord')),
           h('span', { class: 'dg-role' }, ROLE[digestRole(x)])))];
     }).filter(Boolean);
     const sendNow = async () => {
@@ -985,15 +1026,16 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     const note = digestNote; digestNote = null;
     const ready = digestStatus.mailReady !== false, last = digestStatus.lastSentAt;
     const status = digestStatus.lastError && (!last || digestStatus.lastErrorAt > last) ? h('span', { class: 'form-note error' }, icon('warning'), ' ', t('Dernier essai : {0}', digestStatus.lastError))
-      : h('span', { class: 'sub-line' }, last ? t('Dernier envoi : {0}', fmt.ago(last)) : 'Aucun envoi pour le moment');
+      : h('span', { class: 'sub-line' }, [last ? t('Dernier envoi : {0}', fmt.ago(last)) : t('Aucun envoi pour le moment'),
+        digestStatus.nextAt && d.enabled && t('prochain : {0}', `${new Intl.DateTimeFormat(document.documentElement.lang, { weekday: 'long' }).format(digestStatus.nextAt)} ${fmt.time(digestStatus.nextAt)}`)].filter(Boolean).join(' · '));
     return pane("Un résumé de vos pages et sections, écrit par Claude et envoyé chaque jour par courriel. Il ne prend aucune place sur le tableau de bord.",
       group('Envoi', [
-        line('Recevoir un résumé chaque jour', toggle(d, 'enabled', { label: 'Recevoir un résumé chaque jour' })),
-        line('Heure', text(d, 'time', { type: 'time', bare: false, label: "Heure d'envoi" })),
-        line('Adresse', text(d, 'emailTo', { type: 'email', bare: false, placeholder: 'vous@exemple.com', label: 'Adresse de courriel' })),
+        line('Recevoir un résumé chaque jour', h('span', { onChange: reschedule }, toggle(d, 'enabled', { label: 'Recevoir un résumé chaque jour' }))),
+        line('Heure', text(d, 'time', { type: 'time', bare: false, label: "Heure d'envoi", onInput: reschedule })),
+        line('Adresse', text(d, 'emailTo', { type: 'email', bare: false, placeholder: 'vous@exemple.com', label: 'Adresse de courriel', onInput: reschedule })),
         h('div', { class: 'line' }, h('div', { class: 'grow' }, note ? noteView(note) : status),
           h('button', { class: 'btn', disabled: digestBusy || !ready, onClick: sendNow }, digestBusy ? h('span', { class: 'spinner' }) : sfIcon('bolt.fill'), 'Envoyer maintenant')),
-      ], ready ? "L'heure est celle du serveur. « Envoyer maintenant » produit un résumé à jour et l'envoie tout de suite, en plus de l'envoi planifié ; chaque envoi est un appel à Claude, facturé quelques cents."
+      ], ready ? "L'heure est celle du serveur. Si elle est déjà passée quand vous activez le résumé, le premier envoi a lieu le lendemain. « Envoyer maintenant » produit un résumé à jour et l'envoie tout de suite, en plus de l'envoi planifié ; chaque envoi est un appel à Claude, facturé quelques cents."
         : "L'envoi de courriels n'est pas encore configuré sur ce serveur : un administrateur doit indiquer le serveur d'envoi dans Réglages → Clés partagées."),
       group('Contenu : pages et sections', [
         tree.length ? tree : h('div', { class: 'line' }, 'Aucune section à résumer pour le moment.'),
@@ -1002,8 +1044,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         line('Modèle', select(d, 'model', SUMMARY_MODELS, { label: 'Modèle' })),
         line('Points par page', stepper(d, 'points', 3, 10)),
         line('Accent particulier', text(d, 'focus', { placeholder: 'ex. le Québec et la techno d’abord', label: 'Accent particulier' })),
-        line('Clé Anthropic', text(d, 'anthropicKey', { placeholder: shared ? "Fournie par l'administrateur" : 'sk-ant-…', mono: true, label: 'Clé Anthropic' })),
-        !shared && h('div', { class: 'line' }, h('a', { href: 'https://platform.claude.com/settings/keys', target: '_blank', rel: 'noopener noreferrer', style: { color: 'var(--accent)' } },
+        line('Clé Anthropic', secret(d, 'anthropicKey', { placeholder: shared ? "Fournie par l'administrateur" : 'sk-ant-…', label: 'Clé Anthropic' })),
+        !shared && h('div', { class: 'line' }, h('a', { href: 'https://platform.claude.com/settings/keys', target: '_blank', rel: 'noopener noreferrer', class: 'link' },
           'Créer une clé sur platform.claude.com')),
       ], "Chaque résumé envoie à Anthropic les titres et les chapeaux récents des fils cochés (jamais vos réglages, vos clés, votre agenda ni vos données de maison). Un point que Claude ne peut pas rattacher à un article n'est jamais envoyé. Cette clé sert aussi au bouton « Résumer » du lecteur d'article."));
   }
@@ -1019,11 +1061,10 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     return pane("Ce que vous fournissez une fois pour toute l'installation. Un profil qui saisit sa propre clé dans une section garde la sienne.", sharedKeysForm());
   }
   function backupPane() {
-    const note = h('p', {});
-    return pane("Toute l'installation dans un seul fichier, pour la reconstruire sur ce serveur ou sur un autre.", autoBackups(note), fullBackup(note), note);
+    return pane("Toute l'installation dans un seul fichier, pour la reconstruire sur ce serveur ou sur un autre.", autoBackups(), fullBackup());
   }
   function aboutPane() {
-    const link = (label, href) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', style: { color: 'var(--accent)' } }, label);
+    const link = (label, href) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', class: 'link' }, label);
     return pane(null,
       h('div', { class: 'about-head' }, h('img', { src: new URL('logo.svg', import.meta.url).href, alt: '', width: '56', height: '56' }),
         h('div', {}, h('strong', {}, 'Lookout'), h('span', {}, t('Version {0}', app.version ?? '?')))),
@@ -1140,8 +1181,11 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   }
 
   // --- Données ---
+  let dataNote = null;   // { text, ok } : l'onglet est redessiné après une importation, le message doit lui survivre
   function dataTab() {
-    const note = h('p', {});
+    const note = noteView(dataNote);
+    dataNote = null;
+    const say = (text, ok = false) => { dataNote = { text, ok }; render(); };
     const fileInput = h('input', { type: 'file', accept: 'application/json,.json', hidden: true, onChange: async (e) => {
       const file = e.target.files[0];
       e.target.value = '';
@@ -1150,20 +1194,19 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         const parsed = JSON.parse(await file.text());
         if (!Array.isArray(parsed?.sections)) throw new Error(t("Ce fichier n'est pas une configuration Lookout valide."));
         if (!await confirmDialog('Importer cette configuration ?', 'La configuration actuelle sera remplacée.', 'Importer', false)) return;
-        await app.replaceConfig(await api('/api/config', { method: 'PUT', body: parsed }));
+        await app.replaceConfig(await api('/api/config?replace=1', { method: 'PUT', body: parsed }));
         ui.selected = config().sections[0]?.id ?? null;
-        render();
-        note.textContent = t('Configuration importée.');
-      } catch (error) { note.textContent = error instanceof SyntaxError ? t("Ce fichier n'est pas du JSON valide.") : error.message; }
+        say(t('Configuration importée.'), true);
+      } catch (error) { say(error instanceof SyntaxError ? t("Ce fichier n'est pas du JSON valide.") : error.message); }
     } });
-    return h('div', { class: 'settings-body' }, h('div', { class: 's-pane' }, h('div', { class: 's-col' }, heading("Vos sections, vos sources et vos préférences dans un fichier, pour les garder ou les reprendre ailleurs."),
+    return h('div', { class: 'settings-body' }, h('div', { class: 's-pane' }, h('div', { class: 's-col' }, heading("Vos sections, vos sources et vos préférences dans un fichier, pour les garder ou les reprendre ailleurs."), note,
       group('Exporter et importer', [
         line('Exporter la configuration', h('button', { class: 'btn', onClick: () => {
           const blob = new Blob([JSON.stringify(config(), null, 2)], { type: 'application/json' });
           const a = h('a', { href: URL.createObjectURL(blob), download: 'Lookout-configuration.json' });
           a.click();
           setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-          note.textContent = t('Configuration exportée.');
+          say(t('Configuration exportée.'), true);
         } }, icon('download'), 'Exporter…')),
         line('Importer une configuration', h('button', { class: 'btn', onClick: () => fileInput.click() }, icon('upload'), 'Importer…'), fileInput),
       ], 'Le fichier JSON contient toutes vos sections, sources et préférences, mais pas vos clés ni vos jetons.'),
@@ -1172,76 +1215,86 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
           if (!await confirmDialog('Réinitialiser toute la configuration ?', "Toutes vos sections et sources seront remplacées par celles de départ. Exportez d'abord votre configuration si vous voulez la conserver.", 'Réinitialiser')) return;
           await app.replaceConfig(await api('/api/config/reset', { method: 'POST' }));
           ui.selected = config().sections[0]?.id ?? null;
-          render();
-          note.textContent = t('Configuration réinitialisée.');
+          say(t('Configuration réinitialisée.'), true);
         } }, icon('reset'), 'Réinitialiser…')),
-      ]), note)));
+      ]))));
   }
 
   // --- Sauvegarde complète (administrateur) ---
-  /** Redemande le mot de passe de l'administrateur avant une opération sensible. Renvoie le mot de passe, ou null. */
-  const askPassword = (title, message, actionLabel) => new Promise((resolve) => {
-    let answer = null;
-    openDialog((close) => {
-      const input = h('input', { class: 'field', type: 'password', placeholder: t('Votre mot de passe'), 'aria-label': 'Votre mot de passe', autocomplete: 'current-password', autofocus: true });
-      return h('form', { style: { display: 'contents' }, novalidate: true, onSubmit: (e) => { e.preventDefault(); if (!input.value) return input.focus(); answer = input.value; close(); } },
-        h('h3', {}, title), h('p', {}, message),
-        h('input', { type: 'text', name: 'username', autocomplete: 'username', value: app.user.name, hidden: true }), input,
-        h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onClick: close }, 'Annuler'), h('button', { class: 'btn primary', type: 'submit' }, actionLabel)));
-    }, { onClose: () => resolve(answer) });
+  /** Redemande le mot de passe de l'administrateur, puis fait `action(motDePasse)`. Un échec est dit dans la fenêtre, qui reste ouverte. */
+  const withPassword = (title, message, actionLabel, action) => openDialog((close) => {
+    const input = h('input', { class: 'field', type: 'password', placeholder: t('Votre mot de passe'), 'aria-label': 'Votre mot de passe', autocomplete: 'current-password', autofocus: true });
+    const error = h('div', {}), go = h('button', { class: 'btn primary', type: 'submit' }, actionLabel);
+    const submit = async (e) => {
+      e.preventDefault();
+      if (!input.value || go.disabled) return input.focus();
+      go.disabled = true;
+      try { await action(input.value); close(); } catch (problem) {
+        error.replaceChildren(noteView({ text: problem.message, ok: false }));
+        input.select();
+        input.focus();
+      } finally { go.disabled = false; }
+    };
+    return h('form', { style: { display: 'contents' }, novalidate: true, onSubmit: submit },
+      h('h3', {}, title), h('p', {}, message),
+      h('input', { type: 'text', name: 'username', autocomplete: 'username', value: app.user.name, hidden: true }), input, error,
+      h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onClick: close }, 'Annuler'), go));
   });
+  const saveBackup = (backup, name) => {
+    const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' })), download: `Lookout-sauvegarde-${name}.json` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  };
+  /** Rangée cachée, qui dit comment une action s'est terminée juste sous le bouton qui l'a lancée. */
+  function outcome() {
+    const row = h('div', { class: 'line', hidden: true });
+    return { row, say: (text, ok = false) => { row.replaceChildren(noteView({ text, ok })); row.hidden = false; } };
+  }
 
   /** Sauvegardes automatiques gardées sur le serveur : la liste se charge d'elle-même. */
-  function autoBackups(note) {
-    const box = h('div', {}, h('div', { class: 'line' }, h('span', { class: 'spinner' })));
+  function autoBackups() {
+    const box = h('div', {}, h('div', { class: 'line' }, h('span', { class: 'spinner' }))), done = outcome();
     const lang = document.documentElement.lang;
-    const size = (bytes) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1000))} ko` : `${fmt.number(bytes / 1e6, 1)} Mo`);
-    const save = (backup, name) => {
-      const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' })), download: `Lookout-sauvegarde-${name}.json` });
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    };
-    const download = async (file) => {
-      const password = await askPassword('Télécharger cette sauvegarde', "Le fichier contient tous les profils, leurs réglages, leurs clés d'API et les clés partagées. Gardez-le en lieu sûr.", 'Télécharger');
-      if (!password) return;
-      try { save(await api('/api/backup', { method: 'POST', body: { password, name: file.name } }), file.day); } catch (error) { note.textContent = error.message; }
-    };
-    const restore = async (file, day) => {
-      const password = await askPassword(t('Restaurer la sauvegarde du {0} ?', day),
-        "Tous les profils actuels seront remplacés par ceux de cette sauvegarde. Tout le monde devra se reconnecter, avec le mot de passe qu'il avait à ce moment-là. Les données actuelles sont mises de côté sur le serveur.", 'Restaurer');
-      if (!password) return;
-      try { await api('/api/restore', { method: 'POST', body: { password, name: file.name } }); location.reload(); } catch (error) { note.textContent = error.message; }
-    };
-    const draw = ({ files, keep }) => {
-      const dayLabel = (file) => new Intl.DateTimeFormat(lang, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${file.day}T12:00:00Z`));
-      box.replaceChildren(group('Sauvegardes automatiques', [
+    const size = (bytes) => new Intl.NumberFormat(lang, { style: 'unit', unit: bytes < 1e6 ? 'kilobyte' : 'megabyte', maximumFractionDigits: bytes < 1e6 ? 0 : 1 }).format(Math.max(1, bytes < 1e6 ? bytes / 1000 : bytes / 1e6));
+    const download = (file) => withPassword('Télécharger cette sauvegarde', "Le fichier contient tous les profils, leurs réglages, leurs clés d'API et les clés partagées. Gardez-le en lieu sûr.", 'Télécharger',
+      async (password) => saveBackup(await api('/api/backup', { method: 'POST', body: { password, name: file.name } }), file.day));
+    const restore = (file, day) => withPassword(t('Restaurer la sauvegarde du {0} ?', day),
+      "Tous les profils actuels seront remplacés par ceux de cette sauvegarde. Tout le monde devra se reconnecter, avec le mot de passe qu'il avait à ce moment-là. Les données actuelles sont mises de côté sur le serveur.", 'Restaurer',
+      async (password) => { await api('/api/restore', { method: 'POST', body: { password, name: file.name } }); location.reload(); });
+    const draw = ({ files, keep, error, copy }) => {
+      const dayLabel = ({ day }) => new Intl.DateTimeFormat(lang, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`));
+      keepFocus(() => box.replaceChildren(group('Sauvegardes automatiques', [
+        error && h('div', { class: 'line' }, noteView({ text: t('La sauvegarde automatique a échoué : {0}', error), ok: false })),
         files.map((file) => h('div', { class: 'line' },
-          h('span', { class: 'lbl' }, dayLabel(file), h('small', { class: 'sub-line' }, [file.users != null && (file.users > 1 ? t('{0} profils', file.users) : t('1 profil')), size(file.size)].filter(Boolean).join(' · '))),
+          h('span', { class: 'lbl' }, dayLabel(file), h('small', { class: 'sub-line' }, [file.users != null && tn(file.users, '{0} profil', '{0} profils'), size(file.size)].filter(Boolean).join(' · '))),
           h('div', { class: 'ctl' },
             h('button', { class: 'btn', onClick: () => download(file) }, icon('download'), 'Télécharger…'),
             h('button', { class: 'btn danger', onClick: () => restore(file, dayLabel(file)) }, icon('reset'), 'Restaurer…')))),
         !files.length && h('div', { class: 'line' }, 'Aucune sauvegarde pour le moment : la première sera faite cette nuit.'),
         h('div', { class: 'line' }, h('button', { class: 'btn', onClick: async () => {
-          try { draw(await api('/api/backups', { method: 'POST', body: {} })); note.textContent = t('Sauvegarde faite.'); } catch (error) { note.textContent = error.message; }
+          try { draw(await api('/api/backups', { method: 'POST', body: {} })); done.say(t('Sauvegarde faite.'), true); } catch (failure) { done.say(failure.message); }
         } }, icon('plus'), 'Sauvegarder maintenant')),
-      ], t("Chaque nuit, vers 3 h, Lookout écrit toute l'installation dans le dossier « backups » de ses données, et garde les {0} dernières. Ces fichiers contiennent les clés d'API : le dossier de données ne doit être lisible que par vous. Pour vous protéger d'une panne du serveur lui-même, copiez-les de temps à autre ailleurs.", keep)));
+        done.row,
+      ], t("Chaque nuit, vers 3 h, Lookout écrit toute l'installation dans le dossier « backups » de ses données, et garde les {0} dernières. Ces fichiers contiennent les clés d'API : le dossier de données ne doit être lisible que par vous.", keep)),
+      group('Second dossier', copy ? [
+        h('div', { class: 'line' }, h('span', { class: 'lbl' }, h('span', { class: 'mono' }, copy.dir),
+          h('small', { class: 'sub-line' }, !copy.day ? t('Aucune copie pour le moment.') : copy.count > 1 ? t('{0} sauvegardes, la dernière du {1}', copy.count, dayLabel(copy)) : t('1 sauvegarde, du {0}', dayLabel(copy))))),
+        copy.error && h('div', { class: 'line' }, noteView({ text: t('La copie a échoué : {0}', copy.error), ok: false })),
+      ] : [h('div', { class: 'line' }, "Aucun. Une panne de disque emporterait les données et leurs sauvegardes.")],
+      copy ? "Chaque sauvegarde y est recopiée. Placez-le sur un autre disque ou sur un partage réseau."
+        : "Pour recopier chaque sauvegarde sur un autre disque ou un partage réseau, donnez ce dossier au conteneur et indiquez-le dans la variable LOOKOUT_BACKUP_DIR (voir la documentation).")));
     };
     api('/api/backups').then(draw).catch((error) => box.replaceChildren(h('p', {}, error.message)));
     return box;
   }
 
-  function fullBackup(note) {
-    const download = async () => {
-      const password = await askPassword('Télécharger la sauvegarde complète', "Le fichier contient tous les profils, leurs réglages, leurs clés d'API et les clés partagées. Gardez-le en lieu sûr.", 'Télécharger');
-      if (!password) return;
-      try {
-        const backup = await api('/api/backup', { method: 'POST', body: { password } });
-        const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' })), download: `Lookout-sauvegarde-${backup.createdAt.slice(0, 10)}.json` });
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-        note.textContent = t('Sauvegarde complète téléchargée ({0} profils).', backup.users.length);
-      } catch (error) { note.textContent = error.message; }
-    };
+  function fullBackup() {
+    const done = outcome();
+    const download = () => withPassword('Télécharger la sauvegarde complète', "Le fichier contient tous les profils, leurs réglages, leurs clés d'API et les clés partagées. Gardez-le en lieu sûr.", 'Télécharger', async (password) => {
+      const backup = await api('/api/backup', { method: 'POST', body: { password } });
+      saveBackup(backup, backup.createdAt.slice(0, 10));
+      done.say(t('Sauvegarde complète téléchargée ({0}).', tn(backup.users.length, '{0} profil', '{0} profils')), true);
+    });
     const fileInput = h('input', { type: 'file', accept: 'application/json,.json', hidden: true, onChange: async (e) => {
       const file = e.target.files[0];
       e.target.value = '';
@@ -1249,22 +1302,43 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       try {
         const backup = JSON.parse(await file.text());
         if (backup?.format !== 'lookout-backup' || !Array.isArray(backup.users)) throw new Error(t("Ce fichier n'est pas une sauvegarde Lookout valide"));
-        const password = await askPassword(t('Restaurer la sauvegarde du {0} ?', new Date(backup.createdAt).toLocaleDateString(document.documentElement.lang)),
-          t("Tous les profils actuels seront remplacés par les {0} profils de la sauvegarde ({1}). Tout le monde devra se reconnecter, avec le mot de passe qu'il avait à ce moment-là. Les données actuelles sont mises de côté sur le serveur.",
-            backup.users.length, backup.users.map((u) => u.name).join(', ')), 'Restaurer');
-        if (!password) return;
-        await api('/api/restore', { method: 'POST', body: { password, backup } });
-        location.reload();
-      } catch (error) { note.textContent = error instanceof SyntaxError ? t("Ce fichier n'est pas du JSON valide.") : error.message; }
+        withPassword(t('Restaurer la sauvegarde du {0} ?', new Date(backup.createdAt).toLocaleDateString(document.documentElement.lang)),
+          t("Tous les profils actuels seront remplacés par ceux de la sauvegarde ({0}). Tout le monde devra se reconnecter, avec le mot de passe qu'il avait à ce moment-là. Les données actuelles sont mises de côté sur le serveur.",
+            backup.users.map((u) => u.name).join(', ')), 'Restaurer',
+          async (password) => { await api('/api/restore', { method: 'POST', body: { password, backup } }); location.reload(); });
+      } catch (error) { done.say(error instanceof SyntaxError ? t("Ce fichier n'est pas du JSON valide.") : error.message); }
     } });
     return group('Sauvegarde manuelle', [
       line('Télécharger tous les profils', h('button', { class: 'btn', onClick: download }, icon('download'), 'Télécharger…')),
       line('Restaurer une sauvegarde', h('button', { class: 'btn danger', onClick: () => fileInput.click() }, icon('upload'), 'Restaurer…'), fileInput),
+      done.row,
     ], "Réservé aux administrateurs. Contrairement à l'export de « Mes données », ce fichier contient tout : les comptes, les réglages de chaque profil et les clés d'API. Il permet de reconstruire l'installation sur un autre serveur.");
   }
 
+  // --- Appareils connectés ---
+  const longDay = (ms) => new Intl.DateTimeFormat(document.documentElement.lang, { day: 'numeric', month: 'long' }).format(ms);
+  /** Une rangée par appareil. `end(appareil)` le déconnecte ; l'appareil dont on se sert a son propre bouton ailleurs. */
+  const deviceRows = (devices, end) => devices.map((d) => h('div', { class: 'pick' },
+    h('span', { class: `status-dot${d.online ? ' online' : ''}` }),
+    h('span', {}, d.label, h('small', {}, d.current ? t('Cet appareil') : d.online ? t('En ligne') : t('Vu {0}', ago(d.lastSeen)), ' · ', t('connecté depuis le {0}', longDay(d.since)))),
+    !d.current && h('button', { class: 'icon-btn', title: 'Déconnecter cet appareil', 'aria-label': t('Déconnecter {0}', d.label), onClick: () => end(d) }, icon('signout'))));
+
+  /** Les appareils connectés à son propre compte. Se charge à part : le reste de l'onglet (mot de passe en cours de saisie) ne bouge pas. */
+  function ownDevices() {
+    const box = h('div', { class: 'line stack' }, h('span', { class: 'spinner' }));
+    const show = async (request) => {
+      let devices;
+      try { devices = await request; } catch (error) { return box.replaceChildren(noteView({ text: error.message, ok: false })); }
+      const end = (body) => show(api('/api/auth/sessions/end', { method: 'POST', body }));
+      box.replaceChildren(h('div', { class: 'pick-list' }, deviceRows(devices, (d) => end({ id: d.id }))),
+        ...(devices.filter((d) => !d.current).length > 1 ? [h('div', { class: 'line-end' }, h('button', { class: 'btn', onClick: () => end({ others: true }) }, icon('signout'), 'Déconnecter mes autres appareils'))] : []));
+    };
+    show(api('/api/auth/sessions'));
+    return box;
+  }
+
   // --- Compte ---
-  const passwordField = (placeholder, autocomplete) => h('input', { class: 'field', type: 'password', placeholder, 'aria-label': placeholder, autocomplete, minlength: '6' });
+  const passwordField = (placeholder, autocomplete) => h('input', { class: 'field', type: 'password', placeholder, 'aria-label': placeholder, autocomplete, minlength: String(MIN_PASSWORD) });
 
   function accountTab() {
     const current = passwordField('Mot de passe actuel', 'current-password'), next = passwordField('Nouveau mot de passe', 'new-password'),
@@ -1273,7 +1347,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     const say = (text, ok = false) => note.replaceChildren(noteView({ text, ok }));
     const change = async (e) => {
       e.preventDefault();
-      if (next.value.length < 6) return say(t('Le mot de passe doit compter au moins 6 caractères'));
+      if (next.value.length < MIN_PASSWORD) return say(t('Le mot de passe doit compter au moins {0} caractères', MIN_PASSWORD));
       if (next.value !== confirm.value) return say(t('Les deux mots de passe ne sont pas identiques'));
       try {
         await api('/api/auth/password', { method: 'POST', body: { current: current.value, next: next.value } });
@@ -1294,7 +1368,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       ])),
       group('Session', [
         line('Se déconnecter de cet appareil', h('button', { class: 'btn', onClick: signOut }, icon('signout'), 'Se déconnecter')),
-      ], "Vous restez connecté sur cet appareil tant que vous ne vous déconnectez pas, même après une mise à jour de Lookout."))));
+      ], "Vous restez connecté sur cet appareil tant que vous ne vous déconnectez pas, même après une mise à jour de Lookout."),
+      group('Appareils connectés', [ownDevices()], "Un appareil dont vous ne vous servez plus depuis six mois est déconnecté de lui-même."))));
   }
 
   // --- Profils (administrateur) ---
@@ -1321,14 +1396,14 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   };
   const presenceSummary = () => {
     const online = users.filter((u) => u.online).length;
-    return t('{0} profils · {1} en ligne', users.length, online);
+    return tn(users.length, '{0} profil · {1} en ligne', '{0} profils · {1} en ligne', online);
   };
   /** « ● En ligne · 2 appareils · 8 sections · vous » */
   function presenceLine(u) {
     const status = u.online ? h('span', { class: 'online-text' }, 'En ligne')
       : h('span', {}, u.lastSeen ? t('Vu {0}', ago(u.lastSeen)) : t('Jamais connecté'));
-    const parts = [u.devices.length ? t(u.devices.length > 1 ? '{0} appareils' : '{0} appareil', u.devices.length) : null,
-      t('{0} sections', u.sections), u.id === app.user.id ? t('vous') : null].filter(Boolean);
+    const parts = [u.devices.length ? tn(u.devices.length, '{0} appareil', '{0} appareils') : null,
+      tn(u.sections, '{0} section', '{0} sections'), u.id === app.user.id ? t('vous') : null].filter(Boolean);
     return [status, ` · ${parts.join(' · ')}`];
   }
   /** Met à jour l'état « en ligne » sans redessiner l'onglet (ce qui effacerait un formulaire en cours de saisie). */
@@ -1350,10 +1425,12 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   function devicesDialog(user) {
     openDialog((close) => [
       h('h3', {}, t('Appareils de {0}', user.name)),
-      user.devices.length ? h('div', { class: 'pick-list' }, user.devices.map((d) => h('div', { class: 'pick' },
-        h('span', { class: `status-dot${d.online ? ' online' : ''}` }),
-        h('span', {}, d.label, h('small', {}, d.online ? t('En ligne') : t('Vu {0}', ago(d.lastSeen)), ' · ', t('connecté depuis le {0}', new Intl.DateTimeFormat(document.documentElement.lang, { day: 'numeric', month: 'long' }).format(d.since)))))))
-        : h('p', {}, "Aucun appareil connecté."),
+      user.devices.length ? h('div', { class: 'pick-list' }, deviceRows(user.devices, async (d) => {
+        close();
+        await usersAction(() => api(`/api/users/${encodeURIComponent(user.id)}/signout`, { method: 'POST', body: { session: d.id } }), t('Appareil déconnecté : {0}.', d.label));
+        const fresh = users.find((u) => u.id === user.id);
+        if (fresh?.devices.length) devicesDialog(fresh);
+      })) : h('p', {}, "Aucun appareil connecté."),
       h('div', { class: 'actions' },
         user.devices.length > 0 && h('button', { class: 'btn danger', onClick: async () => {
           close();
@@ -1370,12 +1447,12 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       const error = h('div', {});
       return h('form', { style: { display: 'contents' }, novalidate: true, onSubmit: async (e) => {
         e.preventDefault();
-        if (input.value.length < 6) return error.replaceChildren(noteView({ text: t('Le mot de passe doit compter au moins 6 caractères'), ok: false }));
+        if (input.value.length < MIN_PASSWORD) return error.replaceChildren(noteView({ text: t('Le mot de passe doit compter au moins {0} caractères', MIN_PASSWORD), ok: false }));
         try {
           await api(`/api/users/${encodeURIComponent(user.id)}`, { method: 'PATCH', body: { password: input.value } });
           close();
           usersNote = { text: user.id === app.user.id ? t('Mot de passe modifié. Vos autres appareils devront se reconnecter.')
-            : t('Mot de passe provisoire de {0} enregistré. Il devra choisir le sien à sa prochaine connexion.', user.name), ok: true };
+            : t('Mot de passe provisoire de {0} enregistré. Un nouveau mot de passe sera demandé à la prochaine connexion.', user.name), ok: true };
           render();
         } catch (err) { error.replaceChildren(noteView({ text: err.message, ok: false })); }
       } },
@@ -1415,7 +1492,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     const money = (value) => new Intl.NumberFormat(document.documentElement.lang, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
     const monthName = (month) => new Intl.DateTimeFormat(document.documentElement.lang, { month: 'long', year: 'numeric' }).format(new Date(`${month}-15T12:00:00`));
     const total = (rows) => rows.reduce((sum, row) => sum + row.cost, 0), calls = (rows) => rows.reduce((sum, row) => sum + row.calls, 0);
-    const detail = (row) => h('span', { class: 'usage' }, h('span', { class: 'sub-line' }, t('{0} résumés', row.calls)), h('b', {}, money(row.cost)));
+    const detail = (row) => h('span', { class: 'usage' }, h('span', { class: 'sub-line' }, tn(row.calls, '{0} résumé', '{0} résumés')), h('b', {}, money(row.cost)));
     return group('Dépense de la clé Anthropic partagée', [
       !report.current.length && h('div', { class: 'line' }, h('span', { class: 'lbl sub-line' }, t('Aucun résumé généré en {0}.', monthName(report.month)))),
       report.current.map((row) => line(row.name ?? t('Profil supprimé'), detail(row))),
@@ -1445,15 +1522,14 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       render();
     };
     const testAddress = h('input', { class: 'field', type: 'email', placeholder: 'vous@exemple.com', 'aria-label': "Adresse pour l'essai", autocomplete: 'email' });
-    const inputs = new Map(KEYS.map(([key, label, use]) => [key, h('input', { class: 'field bare mono', name: `shared-${key}`, value: app.sharedKeys?.[key] ? SECRET_MASK : '',
-      placeholder: t(use), 'aria-label': label, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
-      onFocus: (e) => { if (e.target.value === SECRET_MASK) e.target.select(); } })]));
+    const OPEN = new Set(['googleClientId', 'smtpHost', 'smtpPort', 'smtpUser', 'smtpFrom']);   // à revoir en les saisissant : ce ne sont pas des secrets
+    const inputs = new Map(KEYS.map(([key, label, use]) => [key, secretField({ name: `shared-${key}`, value: app.sharedKeys?.[key] ? SECRET_MASK : '', placeholder: t(use), 'aria-label': label }, { hidden: !OPEN.has(key) })]));
     policyDraft ??= structuredClone(app.sharedKeys?.policy ?? { anthropicUsers: [], anthropicMaxModel: SUMMARY_MODELS[0][0] });
     const others = users.filter((u) => u.role !== 'admin');
     const save = async (e) => {
       e.preventDefault();
       try {
-        app.sharedKeys = await api('/api/shared-keys', { method: 'PUT', body: { ...Object.fromEntries(KEYS.map(([key]) => [key, inputs.get(key).value])), smtpSecurity: security.value, policy: policyDraft } });
+        app.sharedKeys = await api('/api/shared-keys', { method: 'PUT', body: { ...Object.fromEntries(KEYS.map(([key]) => [key, inputs.get(key).input.value])), smtpSecurity: security.value, policy: policyDraft } });
         policyDraft = null;
         mailSecurity = null;
         sharedNote = { text: t('Clés partagées enregistrées.'), ok: true };
@@ -1462,7 +1538,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     };
     const note = noteView(sharedNote);
     sharedNote = null;   // affiché une seule fois
-    const rows = (list) => list.map(([key, label]) => line(label, inputs.get(key)));
+    const rows = (list) => list.map(([key, label]) => line(label, inputs.get(key).box));
     return h('form', { novalidate: true, onSubmit: save },
       group("Clés d'API", rows(API_KEYS),
         "Elles servent aux profils qui n'ont pas saisi la leur. Aucune ne donne accès à vos données : TomTom, API-Sports et TMDB puisent seulement dans votre quota gratuit. Une fois enregistrées, elles ne sont plus affichées à personne. Videz un champ pour retirer la clé."),
@@ -1483,7 +1559,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         line('Chiffrement', h('select', { class: 'field', 'aria-label': 'Chiffrement', onChange: (e) => { security.value = e.target.value; mailSecurity = e.target.value; } },
           [['starttls', 'STARTTLS (port 587)'], ['tls', 'TLS (port 465)'], ['none', 'Aucun (serveur local sans mot de passe)']].map(([value, name]) => h('option', { value, selected: security.value === value }, name)))),
         app.sharedKeys?.smtpHost && h('div', { class: 'line' }, testAddress, h('button', { class: 'btn', type: 'button', onClick: testMail }, "Envoyer un courriel d'essai")),
-      ], "Le serveur SMTP par lequel Lookout envoie l'édition du matin : celui de votre fournisseur de courriel ou d'un service d'envoi. Avec Gmail, iCloud ou Outlook, créez un « mot de passe d'application » réservé à Lookout plutôt que d'utiliser le vôtre. Le mot de passe reste sur le serveur et n'est plus affiché. Enregistrez d'abord, puis faites l'essai."),
+      ], "Le serveur SMTP par lequel Lookout envoie le résumé du jour : celui de votre fournisseur de courriel ou d'un service d'envoi. Avec Gmail, iCloud ou Outlook, créez un « mot de passe d'application » réservé à Lookout plutôt que d'utiliser le vôtre. Le mot de passe reste sur le serveur et n'est plus affiché. Enregistrez d'abord, puis faites l'essai."),
       h('div', { class: 'form-actions' }, h('div', {}, note), h('button', { class: 'btn primary', type: 'submit' }, icon('key'), 'Enregistrer')));
   }
 
@@ -1493,7 +1569,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     const path = (u) => `/api/users/${encodeURIComponent(u.id)}`;
     const draft = { role: 'user', copyFrom: '' };
     const nameInput = h('input', { class: 'field', name: 'new-profile-name', placeholder: t('Nom'), 'aria-label': 'Nom', maxlength: '32', autocomplete: 'off', required: true });
-    const passInput = h('input', { class: 'field', name: 'new-profile-password', type: 'password', placeholder: t('Mot de passe provisoire (6 caractères ou plus)'), 'aria-label': 'Mot de passe', autocomplete: 'new-password', required: true });
+    const passInput = h('input', { class: 'field', name: 'new-profile-password', type: 'password', placeholder: t('Mot de passe provisoire, {0} caractères min.', MIN_PASSWORD), 'aria-label': 'Mot de passe', autocomplete: 'new-password', required: true });
     const createNote = h('div', {});
     const createFail = (message, input) => {
       // Un échec efface le message de réussite précédent, pour ne pas afficher les deux à la fois.
@@ -1507,7 +1583,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       const name = nameInput.value.trim(), password = passInput.value;
       // Vérifié ici d'abord, pour répondre tout de suite ; le serveur revérifie de toute façon.
       if (!name) return createFail(t('Entrez un nom pour le profil'), nameInput);
-      if (password.length < 6) return createFail(t('Le mot de passe doit compter au moins 6 caractères'), passInput);
+      if (password.length < MIN_PASSWORD) return createFail(t('Le mot de passe doit compter au moins {0} caractères', MIN_PASSWORD), passInput);
       try {
         await api('/api/users', { method: 'POST', body: { name, password, role: draft.role, copyFrom: draft.copyFrom || null } });
       } catch (error) {
@@ -1520,7 +1596,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     return h('div', { class: 'settings-body' }, h('div', { class: 's-pane' }, h('div', { class: 's-col' }, heading("Chaque personne a son profil, avec ses propres sections et préférences."),
       noteView(usersNote),
       h('p', { class: 'presence-summary', 'data-summary': '' }, presenceSummary()),
-      group('Profils', users.map((u) => h('div', { class: 'item' },
+      group('Profils', users.map((u) => h('div', { class: 'item profile' },
         h('span', { class: `avatar-dot${u.online ? ' online' : ''}`, 'data-dot': u.id }, u.name.charAt(0).toUpperCase()),
         h('div', { class: 'fields' },
           h('input', { value: u.name, 'aria-label': 'Nom', maxlength: '32', onChange: (e) => usersAction(() => api(path(u), { method: 'PATCH', body: { name: e.target.value } })) }),
@@ -1533,7 +1609,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
           { label: 'Changer le mot de passe…', icon: icon('key'), action: () => passwordDialog(u) },
           users.length > 1 && { heading: 'Remplacer ses réglages par ceux de' },
           ...users.filter((o) => o.id !== u.id).map((o) => ({ label: o.name, action: async () => {
-            if (!await confirmDialog(t('Remplacer les réglages de {0} ?', u.name), t('Toutes ses sections et préférences seront remplacées par une copie de celles de {0}. Cette opération ne peut pas être annulée.', o.name), 'Remplacer')) return;
+            if (!await confirmDialog(t('Remplacer les réglages de {0} ?', u.name), t('Toutes ses sections et préférences seront remplacées par une copie de celles de {0}. Son prénom et son résumé par courriel ne changent pas. Cette opération ne peut pas être annulée.', o.name), 'Remplacer')) return;
             await usersAction(() => api(`${path(u)}/copy`, { method: 'POST', body: { from: o.id } }), 'Réglages copiés.');
             if (u.id === app.user.id) location.reload();   // mes propres réglages viennent de changer
           } })),
@@ -1549,7 +1625,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         line('Rôle', select(draft, 'role', ROLES, { label: 'Rôle' })),
         line('Réglages de départ', select(draft, 'copyFrom', [['', 'Réglages par défaut'], ...users.map((u) => [u.id, t('Copie de {0}', u.name)])], { label: 'Réglages de départ' })),
         h('div', { class: 'line' }, createNote, h('button', { class: 'btn primary', type: 'submit' }, icon('plus'), 'Créer le profil')),
-      ], "Une copie reprend les sections, les sources et les clés d'API de l'autre profil. Chacun évolue ensuite de son côté.")),
+      ], "Une copie reprend les sections, les sources et les clés d'API de l'autre profil, mais pas son résumé par courriel. Chacun évolue ensuite de son côté.")),
       )));
   }
 
@@ -1568,7 +1644,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     return h('div', { class: 'settings-body' }, h('div', { class: 's-pane' }, h('div', { class: 's-col' }, heading("Les sources qui ne répondent plus, tous profils confondus."),
       healthData.error && noteView({ text: healthData.error, ok: false }),
       group(failing.length === 1 ? 'Une source en panne' : failing.length ? t('{0} sources en panne', failing.length) : null, [
-        !failing.length && h('div', { class: 'line' }, h('span', { class: 'lbl' }, icon('check-on'), ' ', t('Aucune source en panne parmi les {0} sources suivies.', watched))),
+        !failing.length && h('div', { class: 'line' }, h('span', { class: 'lbl' }, icon('check-on'), ' ', t('Aucune source en panne (sources suivies : {0}).', watched))),
         failing.map((f) => h('div', { class: 'item' },
           h('span', { class: `health-dot${days(f.since) >= 3 ? ' old' : ''}` }),
           h('div', { class: 'fields' },
@@ -1589,7 +1665,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       ['appearance', 'Apparence', () => icon('sliders'), 'thème sombre clair couleur accent densité colonnes arrière-plan theme dark light color density columns'],
       ['display', 'Mode affichage', () => sfIcon('desktopcomputer'), 'écran mural télé plein écran wall screen tv kiosk'] ] },
     { title: 'Préférences', items: [
-      ['general', 'Général', () => icon('gear'), 'langue unités prénom accueil intervalle mise à jour language units greeting refresh'],
+      ['general', 'Général', () => icon('gear'), 'langue unités prénom accueil intervalle mise à jour clavier raccourcis touches language units greeting refresh keyboard shortcuts keys'],
       ['reading', 'Lecture et filtres', () => sfIcon('newspaper.fill'), 'articles lus lecteur mots masquer évidence mots-clés suivis doublons read reader words hide highlight keywords duplicates'],
       ['digest', 'Résumé par courriel', () => sfIcon('bolt.fill'), 'résumé du jour matin courriel email claude anthropic quotidien digest daily summary morning'],
       ['notifications', 'Notifications', () => sfIcon('bell.fill'), 'alertes matchs articles iphone appareil heures calmes ne pas déranger résumé du matin mots-clés alerts games device quiet hours do not disturb morning summary keywords'] ] },
@@ -1616,12 +1692,13 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     const groups = NAV.map((g) => ({ ...g, items: g.items.filter(match) })).filter((g) => g.items.length);
     if (!groups.length) return [h('p', { class: 's-nav-empty' }, 'Aucun réglage ne correspond.')];
     return groups.map((g) => h('div', { class: 's-nav-group', role: 'group', 'aria-label': g.title },
-      g.title && h('h4', {}, g.title),
+      g.title && h('h3', {}, g.title),
       g.items.map(([id, label, glyph]) => h('button', { class: 's-nav-item', 'aria-current': ui.tab === id && !ui.nav ? 'page' : null, onClick: () => go(id) },
         h('span', { class: 's-nav-icon' }, glyph()), h('span', { class: 'grow' }, label), h('span', { class: 's-nav-chevron' }, icon('right'))))));
   }
 
-  function render() {
+  const render = () => keepFocus(draw);
+  function draw() {
     const pane = root.querySelector('.s-pane'), scroll = pane?.scrollTop ?? 0, sameView = root.dataset.view === `${ui.tab}/${ui.selected}`;
     const body = PANES[ui.tab]();
     const detail = ui.tab === 'sections' && ui.detail && config().sections.some((s) => s.id === ui.selected);
@@ -1630,7 +1707,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     // Sur un petit écran : rubriques -> rubrique -> (pour les sections) réglages d'une section. « Retour » remonte d'un cran.
     const back = () => { if (detail) ui.detail = false; else ui.nav = true; render(); };
     const title = detail ? config().sections.find((s) => s.id === ui.selected).title : labelOf(ui.tab);
-    root.replaceChildren(h('div', { class: `settings${detail ? ' detail' : ''}${ui.nav ? ' at-nav' : ''}` },
+    root.replaceChildren(h('div', { class: `settings${detail ? ' detail' : ''}${ui.nav ? ' at-nav' : ''}`, tabindex: '-1', 'data-focus': '' },
       h('nav', { class: 's-nav', 'aria-label': 'Réglages' },
         h('div', { class: 's-nav-head' }, h('h2', {}, 'Réglages'), done()),
         h('input', { class: 'field s-nav-search', type: 'search', placeholder: t('Rechercher un réglage'), 'aria-label': 'Rechercher un réglage', value: ui.query,
@@ -1647,6 +1724,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     if (sameView) root.querySelector('.s-pane').scrollTop = scroll;   // garde la position après un ajout ou un retrait
   }
 
-  const close = openDialog(() => { render(); return root; }, { cls: 'settings-host', onClose: () => { closeCurrent = null; clearInterval(presenceTimer); app.saveNow(); app.renderAll(); } });
+  const close = openDialog(() => { draw(); return root; }, { cls: 'settings-host', label: 'Réglages', onClose: () => { closeCurrent = renderCurrent = null; clearInterval(presenceTimer); app.saveNow(); app.renderAll(); } });
   closeCurrent = close;
+  renderCurrent = () => { if (!root.contains(document.activeElement) || !document.activeElement.matches('input:not([type="checkbox"]):not([type="radio"]), textarea, select')) render(); };
 }

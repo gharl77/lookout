@@ -7,15 +7,20 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setLangProvider, t } from './public/i18n.js';
-import { defaultConfig, normalize, fetchSignature } from './public/shared.js';
-import { BriefingError, checkURL } from './lib/util.js';
+import { defaultConfig, normalize, fetchSignature, youtubeFeedURL, youtubeChannelID, YOUTUBE_REFRESH } from './public/shared.js';
+import { UserError, checkURL, isPrivateAddress } from './lib/util.js';
+import { readJSON, writeJSON, inaccessible, restrict, UnreadableFile, DamagedFile } from './lib/files.js';
 import { fetchFeeds, fetchJSONAPI } from './lib/feeds.js';
 import { fetchWeather, searchPlaces } from './lib/weather.js';
 import { fetchSports, fetchTeams, searchAPISportsLeagues } from './lib/sports.js';
 import { fetchCommute, initGeocodeCache } from './lib/commute.js';
 import { installDnsCache, dnsStats } from './lib/dns-cache.js';
-import { redact, restoreSecrets } from './lib/secrets.js';
+import { redact, restoreSecrets, addressedSecrets } from './lib/secrets.js';
+import { Bindings } from './lib/bindings.js';
+import { Seen } from './lib/seen.js';
+import { dayNumber } from './lib/read-state.js';
 import { Accounts, SESSION_COOKIE, SESSION_MAX_AGE } from './lib/accounts.js';
+import { resetPassword } from './lib/reset.js';
 import { Push, cleanSubscription } from './lib/push.js';
 import { startWatcher } from './lib/notify.js';
 import { resolveChannel } from './lib/youtube.js';
@@ -31,7 +36,6 @@ import { Backups } from './lib/backups.js';
 import { fetchStandings } from './lib/standings.js';
 import { trimArticles } from './lib/trim.js';
 import * as google from './lib/google.js';
-import { youtubeFeedURL, youtubeChannelID, YOUTUBE_REFRESH } from './public/shared.js';
 
 installDnsCache();
 
@@ -64,17 +68,40 @@ try {
   console.error(`→ Sur l'hôte / On the host: sudo chown -R ${who} <dossier monté sur ${DATA} / folder mounted at ${DATA}>`);
   process.exit(1);
 }
+// Des fichiers présents mais illisibles (dossier restauré sous un autre compte, par exemple) ne doivent surtout pas
+// passer pour absents : Lookout se croirait neuf. On s'arrête en disant lesquels.
+const blocked = inaccessible(DATA);
+if (blocked.length) {
+  const who = typeof process.getuid === 'function' ? `${process.getuid()}:${process.getgid()}` : '?';
+  console.error(`Lookout ne peut pas lire ou réécrire ces fichiers (utilisateur ${who}) / Lookout cannot read or write these files (running as ${who}):`);
+  for (const file of blocked.slice(0, 20)) console.error(`  ${file}`);
+  console.error(`→ Sur l'hôte / On the host: sudo chown -R ${who} <dossier monté sur ${DATA} / folder mounted at ${DATA}>`);
+  process.exit(1);
+}
+// Mot de passe oublié : « node server.js reset-password "Nom" », lancé à côté du serveur en marche (docker exec).
+if (process.argv[2] === 'reset-password') process.exit(resetPassword(DATA, process.argv.slice(3).join(' ')));
+restrict(DATA);
 initGeocodeCache(DATA);
 
 // --- Comptes et profils ---
 // Chaque utilisateur a ses propres réglages et son propre état de lecture (voir lib/accounts.js).
 // Le compte administrateur se crée à la première ouverture de la page ; ensuite, seuls les administrateurs
 // peuvent créer des comptes.
-const accounts = new Accounts(DATA);
-// Notifications : le service du fabricant exige une adresse de contact pour l'exploitant du serveur.
-// Sauvegarde automatique de toute l'installation, chaque nuit (data/backups/, quatorze jours gardés).
-const backups = new Backups(DATA, accounts);
+const accounts = (() => {
+  try { return new Accounts(DATA); } catch (error) {
+    if (!(error instanceof DamagedFile) && !(error instanceof UnreadableFile)) throw error;
+    console.error(`Les comptes ne peuvent pas être lus : ${error.message}`);
+    console.error(`The accounts cannot be read: ${error.message}`);
+    console.error(`→ Remettez en place une copie de ce fichier. Pour repartir à neuf, videz aussi le dossier « profiles ».`);
+    console.error(`→ Put a copy of this file back in place. To start over, empty the "profiles" folder as well.`);
+    process.exit(1);
+  }
+})();
+// Sauvegarde automatique de toute l'installation, chaque nuit (data/backups/, quatorze jours gardés), recopiée dans un
+// second dossier si on en donne un : un autre disque ou un partage réseau, au cas où celui-ci tomberait en panne.
+const backups = new Backups(DATA, accounts, 14, process.env.LOOKOUT_BACKUP_DIR || '');
 backups.start();
+// Notifications : le service du fabricant exige une adresse de contact pour l'exploitant du serveur.
 const push = new Push(DATA, process.env.LOOKOUT_CONTACT || 'https://github.com/gharl77/lookout');
 
 // --- Données des sections ---
@@ -94,18 +121,34 @@ const cache = new Map();   // clé -> { time, payload }
 // Les entrées dont plus personne ne se sert (sources modifiées, profil supprimé) sont retirées après un jour.
 setInterval(() => { for (const [key, entry] of cache) if (Date.now() - entry.time > 24 * 3600e3) cache.delete(key); }, 3600e3).unref();
 const pending = new Map();
-// Sections déposées par un administrateur dans le profil d'un autre. Une page ouverte avant le dépôt ne les
-// connaît pas : tant qu'elle n'a pas rechargé ses réglages, ses enregistrements ne doivent pas les effacer.
-const delivered = new Map();    // profil -> Map(section -> moment du dépôt)
-const configSeen = new Map();   // session -> dernier chargement des réglages
-setInterval(() => {
-  for (const [id, sections] of delivered) {
-    for (const [section, time] of sections) if (Date.now() - time > 7 * 24 * 3600e3) sections.delete(section);
-    if (!sections.size) delivered.delete(id);
-  }
-}, 3600e3).unref();
+// Moment où chaque article a été reçu pour la première fois (étiquette « Nouveau »), et serveurs à qui chaque jeton a servi.
+const seen = new Seen(path.join(DATA, 'seen.json'));
+const bindings = new Bindings(path.join(DATA, 'bindings.json'));
+const addressed = (sections) => sections.flatMap(addressedSecrets);
+/** Jetons de tous les profils, à l'adresse où ils se trouvent : première mise en service de ce contrôle, ou restauration. */
+const trustAll = () => bindings.trust(accounts.list().flatMap(({ id }) => addressed(accounts.profile(id).config.sections)));
+if (bindings.fresh) trustAll();
+setInterval(() => { try { seen.flush(); } catch (error) { console.error('Articles reçus non enregistrés :', error.message); } }, 5 * 60e3).unref();
 
-// Le résumé appelle un service payant : jamais plus d'une fois par heure, quel que soit l'intervalle choisi.
+// --- Versions des réglages ---
+// Les réglages s'enregistrent depuis plusieurs appareils. Chaque version a une empreinte ; un enregistrement dit de
+// laquelle il part. Si un autre appareil en a enregistré une autre entre-temps, il est refusé (409) : la page reçoit la
+// version en place, y reporte ses propres changements et recommence. Rien n'est donc écrasé sans qu'on l'ait vu.
+const revisions = new WeakMap();
+function revisionOf(config) {
+  let revision = revisions.get(config);
+  if (!revision) revisions.set(config, revision = crypto.createHash('sha1').update(JSON.stringify(config)).digest('base64url').slice(0, 16));
+  return revision;
+}
+/** Réglages tels que le navigateur les reçoit : clés masquées, et empreinte de cette version. */
+const publicConfig = (config) => ({ ...redact(config), revision: revisionOf(config) });
+/** Réglages reçus de la page. Elle n'envoie que les sections changées, et l'ordre de toutes ; les autres sont reprises ici. */
+function assemble(body, current) {
+  if (!Array.isArray(body.order)) return body;
+  const sent = new Map(body.sections.map((s) => [s?.id, s])), stored = new Map(current.sections.map((s) => [s.id, s]));
+  return { general: current.general, pages: current.pages, digest: current.digest, ...body, sections: body.order.map((id) => sent.get(id) ?? stored.get(id)).filter(Boolean) };
+}
+
 // Une section YouTube laissée à l'intervalle « par défaut » est interrogée une fois l'heure : chaque mise à jour
 // demande le fil de chacune des chaînes, et une chaîne publie rarement plus souvent.
 const intervalMs = (section, config) => Math.max(1,
@@ -129,8 +172,7 @@ function hasLiveGame(payload, section) {
 /** Moment à partir duquel les sources d'une section pourront être réinterrogées. */
 function nextUpdate(entry, section, config) {
   let wait = intervalMs(section, config);
-  // Après un échec, on réessaie vite — sauf pour le résumé, dont chaque essai peut être un appel payant.
-  // Une source qui échoue encore après deux essais rapprochés (chaîne supprimée, fil fermé) ne fait plus redemander
+  // Après un échec, on réessaie vite. Une source qui échoue encore après deux essais rapprochés (chaîne supprimée, fil fermé) ne fait plus redemander
   // toute la section toutes les deux minutes : elle sera réessayée au rythme normal.
   if (hasErrors(entry.payload) && (entry.retries ?? 0) <= FAST_RETRIES) wait = Math.min(wait, RETRY_MS);
   if (hasLiveGame(entry.payload, section)) wait = Math.min(wait, LIVE_MS);   // pendant un match : chaque minute
@@ -149,12 +191,27 @@ function logSourceErrors(section, sourceErrors = {}) {
 // 24 heures réunis par événement, choix des nouvelles par Claude, coup d'œil et vidéos mis en forme par le code.
 // Il n'a pas de carte : tout se règle dans les réglages, et l'état du dernier envoi est gardé sur disque.
 const digestFile = (userID) => path.join(DATA, 'profiles', String(userID).replace(/[^A-Za-z0-9-]/g, ''), 'digest.json');
-function digestState(userID) {
-  try { const saved = JSON.parse(fs.readFileSync(digestFile(userID), 'utf8')); return saved && typeof saved === 'object' ? saved : {}; } catch { return {}; }
+const digestState = (userID) => readJSON(digestFile(userID), { fallback: {} }) ?? {};
+const saveDigestState = (userID, state) => writeJSON(digestFile(userID), state);
+/** Heure de l'envoi quotidien, en minutes depuis minuit (heure du serveur), et moment présent. */
+const digestMinutes = (digest) => { const [h, m] = digest.time.split(':').map(Number); return h * 60 + m; };
+const minutesNow = (now = new Date()) => now.getHours() * 60 + now.getMinutes();
+const digestReady = (digest) => Boolean(digest?.enabled && String(digest.emailTo).trim() && digest.sections.length);
+/** Prochain envoi planifié d'un profil, ou null si le résumé n'est pas activé ou complet. */
+function nextDigest(digest, state, now = new Date()) {
+  if (!digestReady(digest)) return null;
+  const at = digestMinutes(digest), sentToday = [state.scheduledDay, state.heldDay].includes(dayKey(now)), day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (sentToday ? 1 : 0));
+  return Math.max(now.getTime(), new Date(day.getFullYear(), day.getMonth(), day.getDate(), Math.floor(at / 60), at % 60).getTime());
 }
-function saveDigestState(userID, state) {
-  fs.mkdirSync(path.dirname(digestFile(userID)), { recursive: true });
-  fs.writeFileSync(digestFile(userID), JSON.stringify(state), { mode: 0o600 });
+/**
+ * Résumé activé, complété ou remis à une heure déjà passée aujourd'hui : le premier envoi attend demain. Sans cela, il
+ * partirait (et serait facturé) dans la minute, pendant qu'on règle encore l'heure ou l'adresse.
+ */
+function holdDigest(userID, before, after) {
+  if (!digestReady(after) || (digestReady(before) && before.time === after.time)) return;
+  const { heldDay, ...state } = digestState(userID), past = minutesNow() >= digestMinutes(after);
+  // L'heure remise plus tard dans la journée lève l'attente : l'envoi d'aujourd'hui aura lieu.
+  if (past || heldDay) saveDigestState(userID, past ? { ...state, heldDay: dayKey() } : state);
 }
 // Logo joint aux courriels (affiché en tête du résumé). Absent, le courriel part simplement sans image.
 let MAIL_LOGO = null;
@@ -164,6 +221,8 @@ function mailConfig() {
   const host = accounts.sharedKey('smtpHost'), from = accounts.sharedKey('smtpFrom');
   return host && from ? { host, from, port: accounts.sharedKey('smtpPort'), security: accounts.sharedKey('smtpSecurity') || 'starttls', user: accounts.sharedKey('smtpUser'), password: accounts.sharedKey('smtpPassword') } : null;
 }
+/** Après une restauration, on ne sait plus si le résumé d'aujourd'hui est parti : ceux dont l'heure est passée attendent demain. */
+const holdDigests = () => { for (const { id } of accounts.list()) holdDigest(id, null, accounts.profile(id).config.digest); };
 
 /**
  * Produit le résumé d'un profil et l'envoie par courriel. Tout est vérifié avant d'appeler le modèle (adresse,
@@ -171,22 +230,34 @@ function mailConfig() {
  */
 async function sendDigest(owner, config) {
   const digest = config.digest, to = checkAddress(digest.emailTo), mail = mailConfig();
-  if (!mail) throw new BriefingError("L'envoi de courriels n'est pas configuré sur ce serveur");
-  if (!digest.sections.length) throw new BriefingError('Aucune section cochée : le résumé serait vide.');
+  if (!mail) throw new UserError("L'envoi de courriels n'est pas configuré sur ce serveur");
+  if (!digest.sections.length) throw new UserError('Aucune section cochée : le résumé serait vide.');
+  // Un résumé déjà produit, donc payé, mais que le serveur d'envoi n'a pas pris : on le remet tel quel plutôt que de le refaire.
+  const wanted = JSON.stringify([digest.sections, digest.points, digest.focus, digest.model, requestLang.getStore()]), kept = unsent.get(owner.id);
+  const edition = kept?.wanted === wanted && Date.now() - kept.time < 30 * 60e3 ? kept.edition : await produceEdition(owner, config);
+  unsent.set(owner.id, { wanted, edition, time: Date.now() });
+  await sendMail(mail, { to, ...renderEmail(edition, t('Résumé du jour'), new Date(), { logo: Boolean(MAIL_LOGO) }), inline: MAIL_LOGO ? [{ cid: LOGO_CID, type: 'image/png', data: MAIL_LOGO }] : [] });
+  unsent.delete(owner.id);
+  const { pages } = edition;
+  return { points: pages.reduce((n, page) => n + page.points.length, 0), videos: pages.reduce((n, page) => n + page.videos.length, 0), pages: pages.length, to };
+}
+const unsent = new Map();   // profil -> dernier résumé produit et pas encore remis
+
+/** Contenu du résumé d'un profil : sujets choisis par le modèle, vidéos et coup d'œil mis en forme par le code. */
+async function produceEdition(owner, config) {
+  const digest = config.digest;
   const draft = await collectEdition(digest, config, (section) => loadSection(section, config));
   let points = draft.pages.map(() => []), model = digest.model, basedOn = 0;
   if (draft.pages.some((page) => page.topics.length)) {
     const access = anthropicAccess(digest, owner);
-    if (!access.key) throw new BriefingError('Clé Anthropic manquante : saisissez-la dans Réglages → Résumé par courriel, ou demandez-la à un administrateur');
+    if (!access.key) throw new UserError('Clé Anthropic manquante : saisissez-la dans Réglages → Résumé par courriel, ou demandez-la à un administrateur');
     const result = await fetchEdition({ model: access.model, points: digest.points, focus: digest.focus }, access.key, draft.pages, access.payer ? (spent) => recordUsage(access.payer, spent) : null);
     ({ pages: points, model, basedOn } = result);
   }
   // Un bloc par page : ses points, puis ses nouvelles vidéos.
   const pages = draft.pages.map((page, i) => ({ name: page.name, points: points[i] ?? [], videos: page.videos })).filter((page) => page.points.length || page.videos.length);
-  if (!pages.length && !draft.glance.length) throw new BriefingError('Rien à résumer pour le moment dans les sections cochées');
-  const edition = { glance: draft.glance, pages, model, basedOn };
-  await sendMail(mail, { to, ...renderEmail(edition, t('Résumé du jour'), new Date(), { logo: Boolean(MAIL_LOGO) }), inline: MAIL_LOGO ? [{ cid: LOGO_CID, type: 'image/png', data: MAIL_LOGO }] : [] });
-  return { points: pages.reduce((n, page) => n + page.points.length, 0), videos: pages.reduce((n, page) => n + page.videos.length, 0), pages: pages.length, to };
+  if (!pages.length && !draft.glance.length) throw new UserError('Rien à résumer pour le moment dans les sections cochées');
+  return { glance: draft.glance, pages, model, basedOn };
 }
 
 /** Horloge du résumé : chaque minute, envoie ceux dont l'heure est passée et qui manquent encore pour aujourd'hui. */
@@ -196,22 +267,23 @@ async function digestTick() {
   if (digestBusy) return;
   digestBusy = true;
   try {
-    const now = new Date(), today = dayKey(now), minutes = now.getHours() * 60 + now.getMinutes();
+    const now = new Date(), today = dayKey(now), minutes = minutesNow(now);
     for (const key of digestTries.keys()) if (!key.endsWith(today)) digestTries.delete(key);
     for (const listed of accounts.list()) {
       const owner = accounts.user(listed.id), config = accounts.profile(listed.id).config, digest = config.digest;
-      if (!digest?.enabled || !String(digest.emailTo).trim() || !digest.sections.length) continue;
-      const [h, m] = digest.time.split(':').map(Number), tryKey = `${owner.id}|${today}`, state = digestState(owner.id);
-      if (minutes < h * 60 + m || state.scheduledDay === today || (digestTries.get(tryKey) ?? 0) >= 3) continue;
+      if (!digestReady(digest)) continue;
+      const tryKey = `${owner.id}|${today}`, state = digestState(owner.id);
+      if (minutes < digestMinutes(digest) || state.scheduledDay === today || state.heldDay === today || (digestTries.get(tryKey) ?? 0) >= 3) continue;
       digestTries.set(tryKey, (digestTries.get(tryKey) ?? 0) + 1);
       try {
-        const sent = await requestLang.run(config.general.language === 'en' ? 'en' : 'fr', () => sendDigest(owner, config));
+        const sent = await requestLang.run(accounts.languageOf(owner, config), () => sendDigest(owner, config));
         saveDigestState(owner.id, { scheduledDay: today, lastSentAt: Date.now(), lastError: null, lastPoints: sent.points });
         console.log(`Résumé par courriel envoyé pour « ${owner.name} » (${sent.pages} pages, ${sent.points} points, ${sent.videos} vidéos).`);
       } catch (error) {
-        // Au troisième échec, on abandonne pour aujourd'hui : l'erreur reste visible dans les réglages.
-        saveDigestState(owner.id, { ...state, lastError: String(error.message).slice(0, 200), lastErrorAt: Date.now(),
-          ...((digestTries.get(tryKey) ?? 0) >= 3 ? { scheduledDay: today } : {}) });
+        // Au troisième échec, on abandonne pour aujourd'hui : l'erreur reste visible dans les réglages. Si le modèle a
+        // répondu (donc facturé) sans qu'on puisse s'en servir, on n'insiste pas : chaque essai coûterait autant.
+        const over = error.billed || (digestTries.get(tryKey) ?? 0) >= 3;
+        saveDigestState(owner.id, { ...state, lastError: String(error.message).slice(0, 200), lastErrorAt: Date.now(), ...(over ? { scheduledDay: today } : {}) });
         console.warn(`Résumé par courriel de « ${owner.name} » : ${error.message}`);
       }
     }
@@ -227,7 +299,7 @@ function anthropicAccess(summary, owner) {
   let key = String(summary?.anthropicKey ?? '').trim(), model = summary?.model, payer = null;
   if (!key && accounts.sharedKey('anthropicKey')) {
     if (!owner || !accounts.sharedAllowed(owner.id, 'anthropicKey')) {
-      throw new BriefingError("La clé Anthropic partagée n'est pas offerte à ce profil : demandez à un administrateur, ou saisissez votre propre clé");
+      throw new UserError("La clé Anthropic partagée n'est pas offerte à ce profil : demandez à un administrateur, ou saisissez votre propre clé");
     }
     key = accounts.sharedKey('anthropicKey');
     model = accounts.sharedModel(model);
@@ -241,8 +313,7 @@ function anthropicAccess(summary, owner) {
 // d'après les tarifs publics (dollars US par million de jetons). C'est une estimation : la facture d'Anthropic fait foi.
 const USAGE_FILE = path.join(DATA, 'usage.json');
 const PRICES = { 'claude-opus-5-5': [4, 20], 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.1, 0.5] };
-let usage = {};
-try { usage = JSON.parse(fs.readFileSync(USAGE_FILE, 'utf8')); } catch { /* aucun usage enregistré */ }
+const usage = readJSON(USAGE_FILE, { fallback: {} }) ?? {};
 const monthOf = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 function recordUsage(userID, { model, inputTokens, outputTokens }) {
   const [input, output] = PRICES[model] ?? PRICES['claude-opus-5-5'];
@@ -252,7 +323,7 @@ function recordUsage(userID, { model, inputTokens, outputTokens }) {
   entry.outputTokens += outputTokens;
   entry.cost += (inputTokens * input + outputTokens * output) / 1e6;
   for (const month of Object.keys(usage).sort().slice(0, -13)) delete usage[month];   // treize mois gardés
-  fs.promises.writeFile(USAGE_FILE, JSON.stringify(usage)).catch(() => {});
+  try { writeJSON(USAGE_FILE, usage); } catch (error) { console.error('Dépense non enregistrée :', error.message); }
 }
 /** Usage du mois en cours et du mois précédent, par profil (pour l'administrateur). */
 function usageReport() {
@@ -278,7 +349,7 @@ const googleStates = new Map();   // état aléatoire -> { userID, sectionID, ex
  */
 async function syncYouTube(userID, sectionID) {
   const refreshToken = accounts.googleToken(userID);
-  if (!refreshToken) throw new BriefingError("Aucun compte Google n'est relié à ce profil");
+  if (!refreshToken) throw new UserError("Aucun compte Google n'est relié à ce profil");
   let channels;
   try {
     const access = await google.refreshAccess(accounts.sharedKey('googleClientId'), accounts.sharedKey('googleClientSecret'), refreshToken);
@@ -289,7 +360,7 @@ async function syncYouTube(userID, sectionID) {
   }
   const config = structuredClone(accounts.profile(userID).config);
   const section = config.sections.find((s) => s.id === sectionID && s.kind === 'feed');
-  if (!section) throw new BriefingError('Section introuvable');
+  if (!section) throw new UserError('Section introuvable');
   const sources = section.feed.sources, subscribed = new Map(channels.map((c) => [c.id, c]));
   const videosOnly = sources.length > 0 && sources.every((s) => !youtubeChannelID(s.url) || s.url.includes('playlist_id='));
   const kept = sources.filter((s) => { const id = youtubeChannelID(s.url); return !id || subscribed.has(id); });
@@ -310,8 +381,8 @@ function withSharedKey(options, name) {
 // Pour chaque source (fil, ligue, trajet) et chaque section : depuis quand elle est en panne, et quand elle a
 // répondu pour la dernière fois. Un administrateur y voit d'un coup d'œil les sources mortes de tous les profils.
 const HEALTH_FILE = path.join(DATA, 'health.json');
-let health = new Map(), healthDirty = false;
-try { health = new Map(Object.entries(JSON.parse(fs.readFileSync(HEALTH_FILE, 'utf8')))); } catch { /* premier démarrage */ }
+const health = new Map(Object.entries(readJSON(HEALTH_FILE, { fallback: {} }) ?? {}));
+let healthDirty = false;
 function noteHealth(section, payload) {
   const now = Date.now();
   const mark = (id, error) => {
@@ -335,7 +406,7 @@ setInterval(() => {
   if (!healthDirty) return;
   healthDirty = false;
   for (const [key, entry] of health) if (Date.now() - entry.seen > 30 * 24 * 3600e3) health.delete(key);   // sections disparues
-  fs.promises.writeFile(HEALTH_FILE, JSON.stringify(Object.fromEntries(health))).catch(() => {});
+  try { writeJSON(HEALTH_FILE, Object.fromEntries(health)); } catch (error) { console.error('État des sources non enregistré :', error.message); }
 }, 5 * 60e3).unref();
 
 /** Sources en panne de tous les profils, les plus anciennes d'abord (pour l'administrateur). */
@@ -412,23 +483,28 @@ async function loadSection(section, config, force = false, stale = false) {
   const job = (async () => {
     let payload;
     try {
-      const data = section.kind === 'feed' ? await fetchFeeds(section.feed.sources)
+      // Un jeton déjà accepté par un serveur ne part pas vers un autre, à moins d'être ressaisi.
+      const secrets = addressedSecrets(section);
+      for (const [secret, url] of secrets) bindings.check(secret, url);
+      const received = (address, articles) => seen.note(address, articles);
+      const data = section.kind === 'feed' ? await fetchFeeds(section.feed.sources, received)
         : section.kind === 'weather' ? await fetchWeather(section.weather, units)
         : section.kind === 'commute' ? await fetchCommute(withSharedKey(section.commute, 'tomtomKey'))
-        : section.kind === 'sports' ? await fetchSports(withSharedKey(section.sports, 'apiSportsKey'))
+        : section.kind === 'sports' ? await fetchSports(withSharedKey(section.sports, 'apiSportsKey'), { fresh: force })
         : section.kind === 'releases' ? await fetchReleases(withSharedKey(section.releases, 'tmdbKey'))
-        : section.kind === 'calendar' ? await fetchCalendar(section.calendar, process.env.TZ)
+        : section.kind === 'calendar' ? await fetchCalendar(section.calendar, process.env.TZ, { fresh: force })
         : section.kind === 'hass' ? await fetchHass(section.hass)
         : section.kind === 'stocks' ? await fetchStocks(section.stocks)
         : section.kind === 'standings' ? await fetchStandings(section.standings, section.maxItems)
-        : await fetchJSONAPI(section.api, section.title);
+        : await fetchJSONAPI(section.api, section.title, received);
+      if (!data.routes || data.routes.some((route) => !route.error)) for (const [secret, url] of secrets) bindings.confirm(secret, url);
       payload = { kind: section.kind, ...data, error: null, updatedAt: Date.now() };
       logSourceErrors(section, data.sourceErrors);
       for (const route of data.routes ?? []) if (route.error) console.warn(`[${section.title}] ${route.name || 'trajet'} : ${route.error}`);
     } catch (error) {
-      if (!(error instanceof BriefingError)) console.error(`Section « ${section.title} » :`, error);
+      if (!(error instanceof UserError)) console.error(`Section « ${section.title} » :`, error);
       else console.warn(`[${section.title}] ${error.message}`);
-      const message = error instanceof BriefingError ? error.message : t('Erreur interne du serveur');
+      const message = error instanceof UserError ? error.message : t('Erreur interne du serveur');
       // En cas d'échec, on renvoie les dernières données connues avec l'erreur.
       const stale = cached?.payload ?? null;
       payload = stale ? { ...stale, error: message } : { kind: section.kind, error: message, sourceErrors: {}, updatedAt: null };
@@ -485,10 +561,10 @@ async function readBody(req, limit = 2e6) {
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > limit) throw new BriefingError('Requête trop volumineuse');
+    if (size > limit) throw new UserError('Requête trop volumineuse');
     chunks.push(chunk);
   }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new BriefingError('JSON invalide'); }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new UserError('JSON invalide'); }
 }
 
 function authorized(req) {
@@ -514,10 +590,18 @@ function sessionCookie(req, token) {
   return `${SESSION_COOKIE}=${token ?? ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${token ? SESSION_MAX_AGE : 0}${secure}`;
 }
 
-const clientAddress = (req) => String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() || req.socket.remoteAddress || '';
+/**
+ * Adresse du visiteur, pour limiter les essais de connexion. Derrière un proxy (connexion venue d'une adresse privée),
+ * c'est la dernière de X-Forwarded-For, celle que le proxy a constatée lui-même : les précédentes, le visiteur a pu les
+ * inventer. Sans proxy, l'en-tête ne compte pas.
+ */
+function clientAddress(req) {
+  const peer = req.socket.remoteAddress ?? '', chain = String(req.headers['x-forwarded-for'] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  return chain.length && peer && isPrivateAddress(peer) ? chain.at(-1).slice(0, 64) : peer;
+}
 
 function requireAdmin(user) {
-  if (user.role !== 'admin') throw Object.assign(new BriefingError('Réservé à un administrateur'), { status: 403 });
+  if (user.role !== 'admin') throw Object.assign(new UserError('Réservé à un administrateur'), { status: 403 });
 }
 
 async function api(req, res, url) {
@@ -525,13 +609,14 @@ async function api(req, res, url) {
   const q = url.searchParams;
   const token = sessionToken(req);
   const user = accounts.sessionUser(token);
+  if (user && accounts.renew(token)) res.setHeader('Set-Cookie', sessionCookie(req, token));
 
   if (route === 'GET /api/about') return send(res, 200, { name: 'Lookout', version: VERSION, build: BUILD, dns: dnsStats() });
 
   // Toute requête qui modifie quelque chose doit venir de l'interface elle-même : cet en-tête ne peut pas
   // être ajouté par un formulaire ou un lien placé sur un autre site.
   if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'lookout') {
-    throw Object.assign(new BriefingError('Requête refusée'), { status: 403 });
+    throw Object.assign(new UserError('Requête refusée'), { status: 403 });
   }
 
   // --- Connexion ---
@@ -540,16 +625,16 @@ async function api(req, res, url) {
       profiles: user || !accounts.hasUsers ? [] : accounts.names() });
   }
   if (route === 'POST /api/auth/setup') {
-    if (accounts.hasUsers) throw Object.assign(new BriefingError('Un administrateur existe déjà'), { status: 403 });
+    if (accounts.hasUsers) throw Object.assign(new UserError('Un administrateur existe déjà'), { status: 403 });
     const body = await readBody(req);
     const admin = accounts.create({ name: body?.name, password: body?.password });
     console.log(`Compte administrateur « ${admin.name} » créé.`);
-    return send(res, 200, { user: accounts.describe(admin) }, { 'Set-Cookie': sessionCookie(req, accounts.startSession(admin, req.headers['user-agent'])) });
+    return send(res, 200, { user: accounts.describe(admin) }, { 'Set-Cookie': sessionCookie(req, accounts.startSession(admin, req.headers['user-agent'], clientAddress(req))) });
   }
   if (route === 'POST /api/auth/login') {
-    const body = await readBody(req);
-    const found = accounts.login(body?.name, body?.password, clientAddress(req));
-    return send(res, 200, { user: accounts.describe(found) }, { 'Set-Cookie': sessionCookie(req, accounts.startSession(found, req.headers['user-agent'])) });
+    const body = await readBody(req, 1e5);
+    const found = await accounts.login(body?.name, body?.password, clientAddress(req));
+    return send(res, 200, { user: accounts.describe(found) }, { 'Set-Cookie': sessionCookie(req, accounts.startSession(found, req.headers['user-agent'], clientAddress(req))) });
   }
   if (route === 'POST /api/auth/logout') {
     accounts.endSession(token);
@@ -561,22 +646,32 @@ async function api(req, res, url) {
   if (route === 'POST /api/restore' && !accounts.hasUsers) {
     const body = await readBody(req, 30e6);
     const done = accounts.restoreAll(body?.backup);
+    holdDigests();
+    trustAll();
     console.log(`Sauvegarde restaurée sur une installation neuve : ${done.users} profil(s).`);
     return send(res, 200, done);
   }
 
   // Tout le reste exige d'être connecté.
-  if (!user) throw Object.assign(new BriefingError('Connexion requise'), { status: 401 });
+  if (!user) throw Object.assign(new UserError('Connexion requise'), { status: 401 });
 
   if (route === 'POST /api/auth/password') {
     const body = await readBody(req);
     // Mot de passe provisoire : la personne vient de le saisir pour se connecter, on ne le redemande pas.
-    if (!user.mustChangePassword && !accounts.checkOwnPassword(user.id, body?.current)) throw new BriefingError('Mot de passe actuel incorrect');
-    accounts.update(user.id, { password: body?.next }, token);
+    if (!user.mustChangePassword && !await accounts.checkOwnPassword(user.id, body?.current)) throw new UserError('Mot de passe actuel incorrect');
+    await accounts.update(user.id, { password: body?.next }, token);
     return send(res, 200, { ok: true });
   }
   // Tant que le mot de passe provisoire n'est pas remplacé, rien d'autre n'est accessible.
-  if (user.mustChangePassword) throw Object.assign(new BriefingError('Choisissez d’abord votre mot de passe'), { status: 403 });
+  if (user.mustChangePassword) throw Object.assign(new UserError('Choisissez d’abord votre mot de passe'), { status: 403 });
+
+  // --- Appareils connectés à son propre compte ---
+  if (route === 'GET /api/auth/sessions') return send(res, 200, accounts.devices(user.id, token));
+  if (route === 'POST /api/auth/sessions/end') {
+    const body = await readBody(req, 1e4);
+    if (body?.others) accounts.endSessions(user.id, token); else accounts.endDevice(user.id, String(body?.id));
+    return send(res, 200, accounts.devices(user.id, token));
+  }
 
   // Un administrateur peut consulter le tableau de bord d'un autre profil, en lecture seule : l'interface
   // l'indique par cet en-tête. Seule la lecture des réglages (clés masquées), des sections et de l'état de
@@ -586,14 +681,15 @@ async function api(req, res, url) {
   if (viewedID) {
     requireAdmin(user);
     owner = accounts.user(String(viewedID));
-    if (!owner) throw new BriefingError('Profil introuvable');
+    if (!owner) throw new UserError('Profil introuvable');
     const readable = req.method === 'GET' && (route === 'GET /api/config' || route === 'GET /api/read' || url.pathname.startsWith('/api/section/'));
-    if (!readable) throw Object.assign(new BriefingError('Ce profil est affiché en lecture seule'), { status: 403 });
+    if (!readable) throw Object.assign(new UserError('Ce profil est affiché en lecture seule'), { status: 403 });
   }
   const profile = accounts.profile(owner.id);
+  if (!viewedID && req.headers['x-lang']) accounts.noteLanguage(user, requestLang.getStore());
   const findSection = (id) => {
     const section = profile.config.sections.find((s) => s.id === id);
-    if (!section) throw new BriefingError('Section introuvable');
+    if (!section) throw new UserError('Section introuvable');
     return section;
   };
 
@@ -619,32 +715,34 @@ async function api(req, res, url) {
   if (route === 'POST /api/backup' || route === 'POST /api/restore') {
     requireAdmin(user);
     const body = await readBody(req, 30e6);
-    if (!accounts.checkOwnPassword(user.id, body?.password)) throw new BriefingError('Mot de passe incorrect');
+    if (!await accounts.checkOwnPassword(user.id, body?.password)) throw new UserError('Mot de passe incorrect');
     // `name` : une sauvegarde automatique gardée sur le serveur, plutôt que l'état actuel ou un fichier envoyé.
     if (route === 'POST /api/backup') { console.log(`Sauvegarde complète téléchargée par « ${user.name} ».`); return send(res, 200, body?.name ? backups.read(body.name) : accounts.exportAll()); }
     const done = accounts.restoreAll(body?.name ? backups.read(body.name) : body?.backup);
-    cache.clear(); delivered.clear(); configSeen.clear();
+    cache.clear();
+    holdDigests();
+    trustAll();
     console.log(`Sauvegarde restaurée par « ${user.name} » : ${done.users} profil(s). Les données précédentes sont mises de côté.`);
     return send(res, 200, done, { 'Set-Cookie': sessionCookie(req, null) });
   }
 
-  if (route === 'GET /api/backups') { requireAdmin(user); return send(res, 200, { keep: backups.keep, files: backups.list() }); }
+  if (route === 'GET /api/backups') { requireAdmin(user); return send(res, 200, backups.report()); }
   if (route === 'POST /api/backups') {
     requireAdmin(user);
-    backups.create();
+    backups.now();
     console.log(`Sauvegarde faite à la demande de « ${user.name} ».`);
-    return send(res, 200, { keep: backups.keep, files: backups.list() });
+    return send(res, 200, backups.report());
   }
   // Résumé par courriel : état du dernier envoi, et envoi immédiat (en plus de l'envoi planifié).
   if (route === 'GET /api/digest') {
     const state = digestState(user.id), digest = profile.config.digest;
-    return send(res, 200, { lastSentAt: state.lastSentAt ?? null, lastError: state.lastError ?? null, lastErrorAt: state.lastErrorAt ?? null,
+    return send(res, 200, { lastSentAt: state.lastSentAt ?? null, nextAt: nextDigest(digest, state), lastError: state.lastError ?? null, lastErrorAt: state.lastErrorAt ?? null,
       mailReady: Boolean(mailConfig()), keyReady: Boolean(String(digest.anthropicKey ?? '').trim()) || accounts.sharedAllowed(user.id, 'anthropicKey') });
   }
   if (route === 'POST /api/digest/send') {
     const state = digestState(user.id);
     // Chaque envoi est un appel facturé au modèle : pas plus d'un par minute.
-    if (state.manualAt && Date.now() - state.manualAt < 60e3) throw new BriefingError('Un résumé vient de partir : attendez une minute avant le suivant');
+    if (state.manualAt && Date.now() - state.manualAt < 60e3) throw new UserError('Un résumé vient de partir : attendez une minute avant le suivant');
     saveDigestState(user.id, { ...state, manualAt: Date.now() });
     try {
       const sent = await sendDigest(user, profile.config);
@@ -652,7 +750,7 @@ async function api(req, res, url) {
       console.log(`Résumé par courriel envoyé à la demande de « ${user.name} ».`);
       return send(res, 200, { ok: true, ...sent, lastSentAt: Date.now() });
     } catch (error) {
-      if (error instanceof BriefingError) saveDigestState(user.id, { ...digestState(user.id), lastError: String(error.message).slice(0, 200), lastErrorAt: Date.now() });
+      if (error instanceof UserError) saveDigestState(user.id, { ...digestState(user.id), lastError: String(error.message).slice(0, 200), lastErrorAt: Date.now() });
       throw error;
     }
   }
@@ -660,7 +758,7 @@ async function api(req, res, url) {
   if (route === 'POST /api/mail/test') {
     requireAdmin(user);
     const mail = mailConfig();
-    if (!mail) throw new BriefingError("L'envoi de courriels n'est pas configuré sur ce serveur");
+    if (!mail) throw new UserError("L'envoi de courriels n'est pas configuré sur ce serveur");
     const to = checkAddress((await readBody(req))?.to);
     await sendMail(mail, { to, subject: t("Courriel d'essai de Lookout"), text: t("L'envoi de courriels fonctionne."), html: `<p>${t("L'envoi de courriels fonctionne.")}</p>` });
     return send(res, 200, { ok: true });
@@ -668,10 +766,11 @@ async function api(req, res, url) {
   if (route === 'GET /api/health') { requireAdmin(user); return send(res, 200, healthReport()); }
 
   // --- Profils (administrateur) ---
-  if (route === 'GET /api/users') { requireAdmin(user); return send(res, 200, accounts.list()); }
+  if (route === 'GET /api/users') { requireAdmin(user); return send(res, 200, accounts.list(token)); }
   if (route === 'POST /api/users') {
     requireAdmin(user);
     const body = await readBody(req);
+    if (accounts.user(body?.copyFrom)) bindings.trust(addressed(accounts.profile(body.copyFrom).config.sections));
     const created = accounts.create({ name: body?.name, password: body?.password, role: body?.role, copyFrom: body?.copyFrom || null });
     return send(res, 200, accounts.describe(created));
   }
@@ -684,42 +783,57 @@ async function api(req, res, url) {
       const changes = {};
       for (const field of ['name', 'role', 'password']) if (body?.[field] !== undefined) changes[field] = body[field];
       // Mot de passe donné à quelqu'un d'autre : provisoire, à remplacer à sa prochaine connexion.
-      return send(res, 200, accounts.describe(accounts.update(id, changes, id === user.id ? token : null, id !== user.id)));
+      return send(res, 200, accounts.describe(await accounts.update(id, changes, id === user.id ? token : null, id !== user.id)));
     }
     if (req.method === 'POST' && userRoute[2]) {
       const body = await readBody(req);
+      if (accounts.user(body?.from)) bindings.trust(addressed(accounts.profile(body.from).config.sections));
       accounts.copyProfile(body?.from, id);
       return send(res, 200, { ok: true });
     }
     if (req.method === 'DELETE' && !userRoute[2]) { accounts.remove(id, user.id); return send(res, 200, { ok: true }); }
   }
-  // Déconnecter tous les appareils d'un profil (le sien compris, sauf l'appareil qui fait la demande).
+  // Déconnecter un appareil d'un profil (`session`), ou tous (le sien compris, sauf l'appareil qui fait la demande).
   const signOutRoute = /^\/api\/users\/([^/]+)\/signout$/.exec(url.pathname);
   if (signOutRoute && req.method === 'POST') {
     requireAdmin(user);
     const id = decodeURIComponent(signOutRoute[1]);
-    if (!accounts.user(id)) throw new BriefingError('Profil introuvable');
-    accounts.endSessions(id, id === user.id ? token : null);
+    if (!accounts.user(id)) throw new UserError('Profil introuvable');
+    const { session } = await readBody(req, 1e4) ?? {};
+    if (session) accounts.endDevice(id, String(session)); else accounts.endSessions(id, id === user.id ? token : null);
     return send(res, 200, { ok: true });
   }
 
   // --- Réglages et données du profil connecté ---
   // Le navigateur ne reçoit jamais les clés ni les jetons : seulement un masque.
   if (route === 'GET /api/config') {
-    if (!viewedID) configSeen.set(token, Date.now());
-    return send(res, 200, redact(profile.config));
+    const notices = viewedID ? [] : accounts.takeNotices(user).map((n) => t(n.key, ...n.args.map((x) => t(x))));
+    return send(res, 200, { ...publicConfig(profile.config), ...(notices.length ? { notices } : {}) });
   }
   if (route === 'PUT /api/config') {
-    let next;
-    try { next = restoreSecrets(normalize(await readBody(req)), profile.config); } catch (e) { return send(res, 400, { error: e.message }); }
-    // Sections reçues d'un administrateur depuis le dernier chargement de cette page : elles sont conservées.
-    for (const [id, time] of delivered.get(user.id) ?? []) {
-      const kept = (configSeen.get(token) ?? 0) < time && !next.sections.some((s) => s.id === id) && profile.config.sections.find((s) => s.id === id);
-      if (kept) next.sections.push(structuredClone(kept));
+    const body = await readBody(req), current = profile.config;
+    if (!body || typeof body !== 'object' || !Array.isArray(body.sections)) return send(res, 400, { error: t("Ce fichier n'est pas une configuration Lookout valide.") });
+    // `replace` : importation d'un fichier, qui remplace tout en connaissance de cause.
+    if (q.get('replace') !== '1' && body.revision !== revisionOf(current)) {
+      return send(res, 409, { error: t('Vos réglages ont changé sur un autre appareil. Rechargez la page.'), config: publicConfig(current) });
     }
-    return send(res, 200, redact(accounts.saveConfig(user.id, next)));
+    let next, retyped = false;
+    const received = new Set(body.sections.map((s) => s?.id));
+    try {
+      next = restoreSecrets(normalize(assemble(body, current)), current, { received, typed: (secret) => { bindings.typed(secret); retyped = true; } });
+    } catch (e) { return send(res, 400, { error: e.message }); }
+    // Jeton ressaisi : l'erreur d'avant ne reste pas affichée en attendant le prochain essai.
+    if (retyped) for (const [key, entry] of cache) if (hasErrors(entry.payload) && received.has(key.split('|')[0])) cache.delete(key);
+    holdDigest(user.id, current.digest, next.digest);
+    return send(res, 200, publicConfig(accounts.saveConfig(user.id, next)));
   }
-  if (route === 'POST /api/config/reset') return send(res, 200, redact(accounts.saveConfig(user.id, normalize(defaultConfig()))));
+  if (route === 'POST /api/config/reset') return send(res, 200, publicConfig(accounts.saveConfig(user.id, normalize(defaultConfig()))));
+  // Ce qui a changé sur un autre appareil depuis la dernière fois : réglages, articles lus, liste « à lire plus tard ».
+  if (route === 'GET /api/sync') {
+    const revision = revisionOf(profile.config), savedStamp = `${profile.saved.length}-${profile.saved[0]?.savedAt ?? 0}`;
+    return send(res, 200, { revision, ...(q.get('config') === revision ? {} : { config: publicConfig(profile.config) }),
+      read: profile.read.revision, changes: profile.read.changesSince(q.get('read')), savedStamp, ...(q.get('saved') === savedStamp ? {} : { saved: profile.saved }) });
+  }
   // Envoyer une copie d'une de ses sections à d'autres profils (administrateur).
   const sendRoute = /^\/api\/section\/([^/]+)\/send$/.exec(url.pathname);
   if (sendRoute && req.method === 'POST') {
@@ -727,29 +841,33 @@ async function api(req, res, url) {
     const body = await readBody(req);
     const section = findSection(decodeURIComponent(sendRoute[1]));
     const targets = [...new Set(Array.isArray(body?.to) ? body.to.map(String) : [])].filter((id) => id !== user.id);
-    if (!targets.length) throw new BriefingError('Choisissez au moins un profil');
-    if (targets.some((id) => !accounts.user(id))) throw new BriefingError('Profil introuvable');
-    for (const id of targets) {
-      const copy = accounts.addSection(id, section);
-      if (!delivered.has(id)) delivered.set(id, new Map());
-      delivered.get(id).set(copy, Date.now());
-    }
+    if (!targets.length) throw new UserError('Choisissez au moins un profil');
+    if (targets.some((id) => !accounts.user(id))) throw new UserError('Profil introuvable');
+    bindings.trust(addressed([section]));   // chez l'autre profil, ses jetons ne serviront qu'à cette adresse
+    for (const id of targets) accounts.addSection(id, section);
     return send(res, 200, { sent: targets.length });
   }
   if (req.method === 'GET' && url.pathname.startsWith('/api/section/')) {
     let id;
-    try { id = decodeURIComponent(url.pathname.slice('/api/section/'.length)); } catch { throw new BriefingError('Section introuvable'); }
+    try { id = decodeURIComponent(url.pathname.slice('/api/section/'.length)); } catch { throw new UserError('Section introuvable'); }
     const section = findSection(id), payload = await loadSection(section, profile.config, q.get('force') === '1', true);
+    if (!payload.articles) return send(res, 200, payload);
+    // Chaque article dit s'il est lu. Tous ceux du fil sont passés en revue, même ceux que la page ne reçoit pas : c'est
+    // ce qui garde en mémoire l'état des articles encore publiés (voir lib/read-state.js).
+    const day = dayNumber(), read = new Set();
+    for (const a of payload.articles) if (profile.read.flag(a, day, !viewedID)) read.add(a);
+    if (!viewedID) accounts.touchRead(owner.id);
     // La page ne reçoit que les articles qui peuvent lui servir (voir lib/trim.js) ; le cache garde tout.
-    return send(res, 200, payload.articles ? { ...payload, articles: trimArticles(payload.articles, section, profile.config.general) } : payload);
+    const articles = trimArticles(payload.articles, section, profile.config.general);
+    return send(res, 200, { ...payload, articles: articles.map((a) => ({ ...a, legacy: undefined, read: read.has(a) })) });
   }
-  if (route === 'GET /api/read') return send(res, 200, [...profile.readIDs]);
+  if (route === 'GET /api/read') return send(res, 200, profile.read.ids());
   if (route === 'POST /api/read') {
     const body = await readBody(req);
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BriefingError('JSON invalide');
-    for (const id of Array.isArray(body.add) ? body.add : []) if (typeof id === 'string') profile.readIDs.add(id);
-    for (const id of Array.isArray(body.remove) ? body.remove : []) profile.readIDs.delete(id);
-    accounts.saveRead(user.id);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new UserError('JSON invalide');
+    for (const id of Array.isArray(body.add) ? body.add : []) profile.read.set(id, true);
+    for (const id of Array.isArray(body.remove) ? body.remove : []) profile.read.set(id, false);
+    accounts.touchRead(user.id);
     return send(res, 200, { ok: true });
   }
   // --- Notifications sur cet appareil ---
@@ -771,34 +889,34 @@ async function api(req, res, url) {
     // L'essai ne vise que l'appareil qui le demande : la réponse dit ce qui s'est passé pour lui, pas pour un autre.
     const endpoint = String((await readBody(req))?.endpoint ?? '') || null;
     const sent = await notify(user.id, { title: 'Lookout', body: t('Les notifications fonctionnent sur cet appareil.'), tag: 'essai' }, endpoint);
-    if (!sent.devices) throw new BriefingError(endpoint ? "Cet appareil n'est pas abonné sur le serveur. Désactivez puis réactivez les notifications." : 'Aucun appareil abonné aux notifications');
-    if (!sent.delivered && sent.expired) throw Object.assign(new BriefingError("L'abonnement de cet appareil a expiré"), { status: 410 });
-    if (!sent.delivered) throw new BriefingError('Le service de notifications a refusé le message ({0})', sent.error ?? '?');
+    if (!sent.devices) throw new UserError(endpoint ? "Cet appareil n'est pas abonné sur le serveur. Désactivez puis réactivez les notifications." : 'Aucun appareil abonné aux notifications');
+    if (!sent.delivered && sent.expired) throw Object.assign(new UserError("L'abonnement de cet appareil a expiré"), { status: 410 });
+    if (!sent.delivered) throw new UserError('Le service de notifications a refusé le message ({0})', sent.error ?? '?');
     return send(res, 200, sent);
   }
 
-  // Articles gardés « à lire plus tard » : propres au profil, partagés entre ses appareils.
   // Lecteur d'article : le texte principal d'une page, pour le lire sans quitter Lookout.
   if (route === 'POST /api/reader') {
     const body = await readBody(req);
     return send(res, 200, await readArticle(checkURL(body?.url).href));
   }
-  // Résumé d'un article par Claude : avec la clé d'une section « Résumé du jour » du profil, sinon la clé partagée.
+  // Résumé d'un article par Claude : avec la clé du profil (Réglages → Résumé par courriel), sinon la clé partagée.
   if (route === 'POST /api/reader/summary') {
     const body = await readBody(req);
     const { key, model, payer } = anthropicAccess(profile.config.digest, user);
     // Sans clé, on le dit tout de suite, avant d'aller chercher l'article.
-    if (!key) throw new BriefingError('Clé Anthropic manquante : saisissez-la dans Réglages → Résumé par courriel, ou demandez-la à un administrateur');
+    if (!key) throw new UserError('Clé Anthropic manquante : saisissez-la dans Réglages → Résumé par courriel, ou demandez-la à un administrateur');
     const page = await readArticle(checkURL(body?.url).href);
     return send(res, 200, await summarizeArticle(page, model, key, payer ? (spent) => recordUsage(payer, spent) : null));
   }
+  // Articles gardés « à lire plus tard » : propres au profil, partagés entre ses appareils.
   if (route === 'GET /api/saved') return send(res, 200, profile.saved);
   if (route === 'POST /api/saved') {
     const body = await readBody(req);
     if (body?.add) return send(res, 200, accounts.keepArticle(user.id, body.add));
     if (body?.clear === true) return send(res, 200, accounts.dropArticles(user.id, null));
     if (Array.isArray(body?.remove)) return send(res, 200, accounts.dropArticles(user.id, body.remove.map(String)));
-    throw new BriefingError('JSON invalide');
+    throw new UserError('JSON invalide');
   }
   // --- Compte Google : relier, synchroniser, délier ---
   if (route === 'GET /api/google/status') {
@@ -807,7 +925,7 @@ async function api(req, res, url) {
   }
   if (route === 'GET /api/google/connect') {
     const clientID = accounts.sharedKey('googleClientId');
-    if (!clientID || !accounts.sharedKey('googleClientSecret')) throw new BriefingError("La connexion à Google n'est pas configurée sur ce serveur");
+    if (!clientID || !accounts.sharedKey('googleClientSecret')) throw new UserError("La connexion à Google n'est pas configurée sur ce serveur");
     const section = findSection(q.get('section'));
     const state = crypto.randomBytes(24).toString('base64url');
     for (const [key, value] of googleStates) if (value.expires < Date.now()) googleStates.delete(key);
@@ -838,16 +956,23 @@ async function api(req, res, url) {
   }
   if (route === 'POST /api/youtube/sync') {
     const done = await syncYouTube(user.id, String((await readBody(req))?.section ?? ''));
-    return send(res, 200, { ...done, config: redact(accounts.profile(user.id).config) });
+    return send(res, 200, { ...done, config: publicConfig(accounts.profile(user.id).config) });
   }
   // --- Home Assistant : choisir des entités, actionner celles de la section ---
-  if (route === 'GET /api/hass/entities') return send(res, 200, await searchHass(findSection(q.get('section')).hass, q.get('q') ?? ''));
+  if (route === 'GET /api/hass/entities') {
+    const { hass } = findSection(q.get('section'));
+    bindings.check(hass.token, hass.url);
+    const found = await searchHass(hass, q.get('q') ?? '');
+    bindings.confirm(hass.token, hass.url);
+    return send(res, 200, found);
+  }
   if (route === 'POST /api/hass/call') {
     const body = await readBody(req);
     const section = findSection(String(body?.section ?? ''));
     // Seules les entités que le profil a placées dans la section peuvent être actionnées, et seulement s'il l'a permis.
     const listed = section.kind === 'hass' && section.hass.entities.some((e) => e.enabled !== false && String(e.entity).trim().toLowerCase() === String(body?.entity ?? '').trim().toLowerCase());
-    if (!listed || section.hass.allowControl === false) throw Object.assign(new BriefingError('Cette entité ne peut pas être actionnée depuis Lookout'), { status: 403 });
+    if (!listed || section.hass.allowControl === false) throw Object.assign(new UserError('Cette entité ne peut pas être actionnée depuis Lookout'), { status: 403 });
+    bindings.check(section.hass.token, section.hass.url);
     await callHass(section.hass, body.entity);
     for (const key of cache.keys()) if (key.startsWith(`${section.id}|`)) cache.delete(key);   // l'état vient de changer
     return send(res, 200, await loadSection(section, profile.config));
@@ -858,7 +983,7 @@ async function api(req, res, url) {
   if (route === 'GET /api/teams') {
     const section = findSection(q.get('section'));
     const league = [...section.sports.leagues, ...section.standings.leagues].find((l) => l.id === q.get('league'));
-    if (!league) throw new BriefingError('Ligue introuvable');
+    if (!league) throw new UserError('Ligue introuvable');
     return send(res, 200, await fetchTeams(league, withSharedKey(section.sports, 'apiSportsKey').apiSportsKey));
   }
   if (route === 'GET /api/apisports/leagues') {
@@ -908,22 +1033,34 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Méthode non permise');
     return serveStatic(req, res, url);
   } catch (error) {
-    if (!(error instanceof BriefingError)) console.error(error);
-    if (!res.headersSent) send(res, error instanceof BriefingError ? (error.status ?? 400) : 500, { error: error instanceof BriefingError ? error.message : 'Erreur interne du serveur / Internal server error' });
+    if (!(error instanceof UserError)) console.error(error);
+    if (error instanceof UnreadableFile && !res.headersSent) {
+      return send(res, 503, { error: "Les réglages de ce profil ne peuvent pas être lus sur le serveur (droits d'accès). / This profile's settings cannot be read on the server (file permissions)." });
+    }
+    if (!res.headersSent) send(res, error instanceof UserError ? (error.status ?? 400) : 500, { error: error instanceof UserError ? error.message : 'Erreur interne du serveur / Internal server error' });
   }
 }).listen(PORT, () => console.log(`Lookout ${VERSION} à l'écoute sur le port ${PORT} — données : ${DATA} — ${accounts.hasUsers ? `${accounts.names().length} profil(s)` : 'aucun compte : le premier visiteur crée l\'administrateur'}${PASSWORD ? ' — mot de passe global activé' : ''}`));
 
 // Arrêt propre (docker stop, Ctrl-C) : on termine les requêtes en cours et on écrit ce qui attendait de l'être.
+function flushAll() {
+  for (const write of [() => accounts.flush(), () => seen.flush(), () => healthDirty && writeJSON(HEALTH_FILE, Object.fromEntries(health))]) {
+    try { write(); } catch (error) { console.error('Écriture impossible à l’arrêt :', error.message); }
+  }
+}
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.once(signal, () => {
     console.log(`Arrêt demandé (${signal}).`);
-    try { if (healthDirty) fs.writeFileSync(HEALTH_FILE, JSON.stringify(Object.fromEntries(health))); } catch { /* disque indisponible */ }
-    server.close(() => process.exit(0));
+    flushAll();   // tout de suite, au cas où l'arrêt serait brusque ; puis une dernière fois
+    const leave = () => { flushAll(); process.exit(0); };
+    server.close(leave);
     server.closeIdleConnections();
-    setTimeout(() => process.exit(0), 3000).unref();   // une connexion qui traîne ne retient pas l'arrêt
+    setTimeout(leave, 3000).unref();   // une connexion qui traîne ne retient pas l'arrêt
   });
 }
 
 // Surveillance en arrière-plan des alertes météo et des matchs, pour les profils dont un appareil est abonné.
+// Jour du dernier résumé du matin envoyé à chaque profil, gardé sur disque : un redémarrage ne le fait pas renvoyer.
+const briefFile = (userID) => path.join(path.dirname(digestFile(userID)), 'notify.json');
 startWatcher({ subscribers: () => accounts.pushProfiles(), load: (section, config) => loadSection(section, config),
-  deliver: notify, withLang: (lang, run) => requestLang.run(lang, run) });
+  deliver: notify, withLang: (lang, run) => requestLang.run(lang, run),
+  briefed: { day: (userID) => readJSON(briefFile(userID))?.morning ?? null, note: (userID, day) => writeJSON(briefFile(userID), { morning: day }) } });

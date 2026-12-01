@@ -1,7 +1,7 @@
 // Résumé par courriel : sujets et vidéos regroupés par page, appel au modèle simulé, gabarit du courriel.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectEdition, renderEmail, dayKey, LOGO_CID } from '../lib/edition.js';
+import { collectEdition, renderEmail, dayKey, LOGO_CID, share } from '../lib/edition.js';
 import { fetchEdition } from '../lib/summary.js';
 import { buildMessage } from '../lib/mail.js';
 import { newSection, youtubeSection, normalize, newPage } from '../public/shared.js';
@@ -105,4 +105,13 @@ test('le logo voyage dans le message, relié au HTML par son identifiant', () =>
   assert.equal((raw.match(/Content-ID:/g) ?? []).length, 1);   // la pièce au type refusé n'est pas jointe
   assert.ok(raw.indexOf('text/plain') < raw.indexOf('multipart/related'));
   assert.ok(!buildMessage({ from: 'a@exemple.test', to: 'b@exemple.test', subject: 's', text: 't', html: 'h' }).includes('multipart/related'));
+});
+
+test('les sujets proposés au modèle sont répartis entre toutes les pages', () => {
+  assert.deepEqual(share([40, 40, 40, 40, 40].map((n) => Math.min(30, n)), 90), [18, 18, 18, 18, 18]);
+  assert.deepEqual(share([30, 5, 30, 30], 90), [29, 5, 28, 28]);
+  assert.deepEqual(share([10, 10], 90), [10, 10]);
+  assert.deepEqual(share([0, 30, 0], 90), [0, 30, 0]);
+  assert.deepEqual(share([], 90), []);
+  assert.equal(share([7, 7, 7], 10).reduce((a, b) => a + b), 10);
 });

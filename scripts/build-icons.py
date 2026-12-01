@@ -21,7 +21,7 @@ SF = {
 UI = {
  "refresh":("bold","arrow-clockwise"),"grid":("bold","squares-four"),"sliders":("bold","sliders-horizontal"),"more":("bold","dots-three"),
  "left":("bold","caret-left"),"right":("bold","caret-right"),"up":("bold","caret-up"),"down":("bold","caret-down"),
- "widen":("bold","arrows-out-line-horizontal"),"narrow":("bold","arrows-in-line-horizontal"),"hide":("bold","eye-slash"),
+ "widen":("bold","arrows-out-line-horizontal"),"narrow":("bold","arrows-in-line-horizontal"),"hide":("bold","eye-slash"),"show":("bold","eye"),
  "plus":("bold","plus"),"minus":("bold","minus"),"trash":("regular","trash"),"copy":("regular","copy"),
  "check-on":("fill","check-circle"),"check-off":("regular","circle"),"check":("bold","check"),"warning":("fill","warning"),
  "close":("bold","x"),"search":("bold","magnifying-glass"),"pin":("fill","map-pin"),"arrow-up":("bold","arrow-up"),"arrow-down":("bold","arrow-down"),

@@ -55,3 +55,12 @@ test('le résumé du matin réunit météo, rendez-vous et grands titres', async
   assert.match(brief.body, /• Grand titre du jour/);
   assert.equal(await morningBrief(normalize({ sections: [] }), async () => null, now), null);
 });
+
+test('une section de plusieurs milliers d’articles n’est pas annoncée en boucle', () => {
+  const section = newSection('feed'), memory = {}, prefs = { general: {}, keywords: [] };
+  Object.assign(section.feed, { notify: true, maxAgeHours: 0 });
+  const many = Array.from({ length: 3270 }, (_, i) => article(`v${i}`, `Vidéo ${i}`));
+  for (let i = 0; i < 4; i++) assert.deepEqual(diffEvents(section, { articles: many }, memory, prefs), [], `passage ${i + 1}`);
+  const events = diffEvents(section, { articles: [article('neuf', 'Vidéo neuve'), ...many] }, memory, prefs);
+  assert.deepEqual(events.map((e) => e.body), ['Vidéo neuve']);
+});

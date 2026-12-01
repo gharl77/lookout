@@ -1,11 +1,13 @@
-// Briefing — tableau de bord.
-import { h, icon, sfIcon, badge, fmt, t, api, openMenu, openDialog, confirmDialog, hasOverlay, whenSignedOut, viewProfile } from './ui.js';
+// Lookout — tableau de bord.
+import { h, raw, icon, sfIcon, badge, fmt, t, tn, api, openMenu, openDialog, confirmDialog, hasOverlay, keepFocus, whenSignedOut, viewProfile } from './ui.js';
 import { showAuth, showPasswordChange, signOut } from './auth.js';
 import { runOnboarding } from './onboarding.js';
-import { setLangProvider, resolveLang } from './i18n.js';
-import { cardBody, shownArticles, articleKeys, setRankProvider, setTopicProvider, WMO } from './cards.js';
-import { KINDS, FEED_CATALOG, template, youtubeSection, categorySection, newPage, fetchSignature, youtubeVideoID, articleFilter, topicClusters } from './shared.js';
-import { openSettings } from './settings.js';
+import { setLangProvider, resolveLang, getLang } from './i18n.js';
+import { cardBody, shownArticles, setRankProvider, setTopicProvider, WMO } from './cards.js';
+import { KINDS, FEED_CATALOG, template, youtubeSection, categorySection, newPage, fetchSignature, youtubeVideoID, articleFilter, articleKeys, topicClusters, modelName } from './shared.js';
+import { openSettings, refreshSettings } from './settings.js';
+import { accentColors } from './colors.js';
+import { merge, adopt } from './merge.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -15,6 +17,10 @@ function remembered(key) { try { return localStorage.getItem(key); } catch { ret
 function remember(key, value) { try { localStorage.setItem(key, String(value)); } catch { /* stockage indisponible */ } }
 const state = {
   config: null,
+  base: null,             // réglages tels que le serveur les a : ce qui en diffère reste à enregistrer
+  revision: null,         // empreinte de cette version
+  readRevision: null,     // dernier changement connu de l'état de lecture
+  savedStamp: '',
   data: new Map(),        // id de section -> réponse du serveur
   loading: new Set(),
   signatures: new Map(),  // id de section -> empreinte des dernières données demandées
@@ -22,7 +28,6 @@ const state = {
   saved: [],              // articles gardés « à lire plus tard »
   editing: false,
   page: remembered('lookout.page'),
-  lastRefresh: null,
 };
 const cards = new Map();  // id de section -> élément de carte
 
@@ -69,28 +74,148 @@ function applyTheme() {
   root.dataset.theme = dark ? 'dark' : 'light';
   root.dataset.density = g.density;
   root.dataset.tinted = String(g.tintedBackdrop);
-  root.style.setProperty('--accent', g.accentHex);
+  const accent = accentColors(g.accentHex, dark);
+  for (const [name, color] of [['--accent', g.accentHex], ['--accent-fill', accent.fill], ['--on-accent', accent.on], ['--accent-text', accent.text]]) root.style.setProperty(name, color);
   for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = dark ? '#1c1c1e' : '#f5f5f7';
 }
 darkQuery.addEventListener('change', () => state.config && applyTheme());
 
 // --- Enregistrement de la configuration ---
-let saveTimer = null, savePromise = Promise.resolve();
-function saveNow() {
+// Seules les sections changées sont envoyées, avec la version d'où l'on part. Si un autre appareil en a enregistré une
+// autre entre-temps, le serveur refuse et la renvoie : les deux sont réunies (voir merge.js), puis on recommence.
+let saveTimer = null, retryTimer = null, savePromise = Promise.resolve(), saving = 0;
+let lastSaved = '';      // réglages d'ici au dernier enregistrement
+let unsaved = false;     // le dernier enregistrement a échoué : on réessaie
+const isDirty = () => Boolean(state.base) && !app.viewing && JSON.stringify(state.config) !== lastSaved;
+
+/** Réponse du serveur : les réglages d'un côté, leur version et les messages à montrer de l'autre. */
+const split = ({ revision, notices = [], ...config }) => ({ revision, notices, config });
+/** Réglages reçus du serveur : ceux de la page, et la version dont ses changements partiront. */
+function takeConfig(answer) {
+  const { revision, config } = split(answer);
+  Object.assign(state, { config, base: structuredClone(config), revision });
+  lastSaved = JSON.stringify(config);
+}
+function pendingChanges() {
+  const known = new Map(state.base.sections.map((s) => [s.id, JSON.stringify(s)])), { sections, ...rest } = state.config;
+  return { ...rest, revision: state.revision, order: sections.map((s) => s.id), sections: sections.filter((s) => known.get(s.id) !== JSON.stringify(s)) };
+}
+const SECRETS = [['sports', 'apiSportsKey'], ['commute', 'tomtomKey'], ['commute', 'hassToken'], ['releases', 'tmdbKey'], ['hass', 'token'], ['api', 'headers']];
+/**
+ * Après un enregistrement, la page ne garde d'un secret que ce que le serveur en montre : le masque d'une clé tapée ici,
+ * ou rien si le masque envoyé ne correspondait à aucune (section importée d'ailleurs). Ce qui a été retapé entre-temps reste.
+ */
+function settleSecrets(config, sent) {
+  const before = new Map(sent.sections.map((s) => [s.id, s])), after = new Map(config.sections.map((s) => [s.id, s]));
+  const settle = (obj, was, now, key) => { if (was && now && obj[key] === was[key]) obj[key] = now[key]; };
+  for (const s of state.config.sections) {
+    const was = before.get(s.id), now = after.get(s.id);
+    delete s.copyOf;
+    for (const [group, key] of SECRETS) settle(s[group], was?.[group], now?.[group], key);
+    for (const c of s.calendar.calendars) { delete c.copyOf; settle(c, was?.calendar.calendars.find((x) => x.id === c.id), now?.calendar.calendars.find((x) => x.id === c.id), 'url'); }
+  }
+  settle(state.config.digest, sent.digest, config.digest, 'anthropicKey');
+}
+async function pushConfig(leaving, tries = 0) {
+  if (!isDirty()) return;
+  const sent = JSON.stringify(state.config);
+  try {
+    const { revision, config } = split(await api('/api/config', { method: 'PUT', body: pendingChanges(), keepalive: leaving }));
+    const unchanged = JSON.stringify(state.config) === sent;
+    Object.assign(state, { base: config, revision });
+    settleSecrets(config, JSON.parse(sent));
+    lastSaved = unchanged ? JSON.stringify(state.config) : sent;   // ce qui a changé pendant l'envoi suivra
+    if (unsaved) { unsaved = false; updateToolbar(); }
+  } catch (error) {
+    if (error.status === 409 && error.data?.config && tries < 4) {
+      reconcile(error.data.config);
+      return pushConfig(leaving, tries + 1);
+    }
+    // Refus définitif (réglage invalide) : le répéter ne servirait à rien. Panne : on réessaie jusqu'à ce que ça passe.
+    if (error.status >= 400 && error.status < 500 && error.status !== 429) return showToast(t('Enregistrement impossible : {0}', error.message), 'OK', () => {}, { persistent: true });
+    unsaved = true;
+    updateToolbar();
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => saveNow(), 10e3);
+  }
+}
+function saveNow({ leaving = false } = {}) {
   clearTimeout(saveTimer);
+  clearTimeout(retryTimer);
   saveTimer = null;
-  const snapshot = JSON.stringify(state.config);
-  savePromise = savePromise.then(() => api('/api/config', { method: 'PUT', body: JSON.parse(snapshot) }))
-    .catch((error) => showSubtitle(t('Enregistrement impossible : {0}', error.message)));
+  saving++;
+  savePromise = savePromise.then(() => pushConfig(leaving)).finally(() => { saving--; });
   return savePromise;
 }
+/** Réglages enregistrés par un autre appareil : repris ici, réunis à ce qui n'est pas encore enregistré. */
+function reconcile(answer) {
+  const { revision, config: theirs } = split(answer), clean = !isDirty(), before = new Map(state.config.sections.map((s) => [s.id, fetchSignature(s, general().units)]));
+  adopt(state.config, structuredClone(clean ? theirs : merge(state.base, state.config, theirs)));
+  Object.assign(state, { base: theirs, revision });
+  lastSaved = clean ? JSON.stringify(state.config) : JSON.stringify(theirs);
+  dataChanged();
+  hideToast();   // « Annuler » remettrait aussi en arrière ce qui vient d'ailleurs
+  renderAll();
+  refreshSettings();
+  for (const s of visible()) if (before.get(s.id) !== fetchSignature(s, general().units) || !state.data.has(s.id)) loadSection(s.id);
+  loadOtherPages();
+}
+
+// --- Ce qui a changé sur un autre appareil ---
+let syncing = null, syncedAt = 0;
+/** Réglages, articles lus et liste « à lire plus tard » changés ailleurs. Demandé au retour dans la page, puis chaque minute. */
+function sync() {
+  if (app.viewing || !state.config) return Promise.resolve();
+  syncedAt = Date.now();
+  syncing ??= (async () => {
+    const answer = await api(`/api/sync?config=${encodeURIComponent(state.revision)}&read=${state.readRevision ?? ''}&saved=${encodeURIComponent(state.savedStamp)}`);
+    // Un enregistrement en route réglera lui-même la question s'il rencontre une autre version.
+    if (answer.config && answer.revision !== state.revision && !saving) {
+      const dirty = isDirty();
+      reconcile(answer.config);
+      if (dirty) saveNow();
+    }
+    const first = state.readRevision === null;
+    state.readRevision = answer.read;
+    if (answer.saved) { state.savedStamp = answer.savedStamp; applySaved(answer.saved); }
+    if (answer.changes === null && !first) {
+      // Trop de changements pour les connaître un à un : les articles seront redemandés, avec leur état.
+      for (const payload of state.data.values()) if (payload.articles) payload.nextUpdateAt = 0;
+      for (const s of visible()) if (state.data.get(s.id)?.articles) loadSection(s.id);
+      loadOtherPages();
+    } else if (answer.changes?.length) applyReads(answer.changes);
+  })().catch(() => { /* serveur injoignable : on réessaiera */ }).finally(() => { syncing = null; });
+  return syncing;
+}
+function applyReads(changes) {
+  let changed = false;
+  for (const [id, read] of changes) {
+    if (pendingRead(id) || state.readIDs.has(id) === Boolean(read)) continue;
+    if (read) state.readIDs.add(id); else state.readIDs.delete(id);
+    changed = true;
+  }
+  if (!changed) return;
+  for (const s of visible()) if (state.data.get(s.id)?.articles) renderCard(s.id);
+  updateReadAll();
+  updatePageCounts();
+}
+// Rien n'attend quand on s'en va : ce qui reste à enregistrer part tout de suite, même si la page se ferme.
+function flushAll() {
+  if (saveTimer || unsaved) saveNow({ leaving: true });
+  flushRead(true);
+}
+window.addEventListener('pagehide', flushAll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushAll(); });
+window.addEventListener('online', () => { if (unsaved) saveNow(); flushRead(); });
+window.addEventListener('beforeunload', (e) => { if (unsaved) e.preventDefault(); });
 
 let renderTimer = null, syncTimer = null;
 /** À appeler après toute modification de la configuration. */
 function commit() {
   if (app.viewing) return;   // profil d'un autre, en lecture seule : rien n'est enregistré
+  dataChanged();
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(saveNow, 400);
+  saveTimer = setTimeout(() => saveNow(), 400);
   clearTimeout(renderTimer);
   renderTimer = setTimeout(renderAll, 120);
   clearTimeout(syncTimer);
@@ -106,12 +231,16 @@ function commit() {
 // --- Données ---
 const readAtLoad = new Map();     // id de section -> articles déjà lus quand ses données sont arrivées
 const refreshTries = new Map();   // id de section -> nombre de retours pendant une mise à jour en arrière-plan
+const askedAt = new Map();        // id de section -> moment de sa dernière demande
+/** Une demande est en route, et pas depuis trop longtemps : une connexion coupée (appareil endormi) peut la laisser sans réponse. */
+const isLoading = (id) => state.loading.has(id) && Date.now() - (askedAt.get(id) ?? 0) < 45e3;
 async function loadSection(id, force = false) {
   const s = section(id);
   if (!s) return;
   const signature = fetchSignature(s, general().units);
   state.signatures.set(id, signature);
   state.loading.add(id);
+  askedAt.set(id, Date.now());
   renderCard(id);
   updateToolbar();
   let payload;
@@ -119,7 +248,9 @@ async function loadSection(id, force = false) {
   try { payload = await api(`/api/section/${encodeURIComponent(id)}${force ? '?force=1' : ''}`); }
   catch (error) { payload = { ...(state.data.get(id) ?? {}), error: error.message, sourceErrors: {} }; }
   if (state.signatures.get(id) !== signature) return;   // une demande plus récente est en cours
+  noteRead(payload.articles);
   state.data.set(id, payload);
+  dataChanged();
   state.loading.delete(id);
   // L'ordre « non lus d'abord » se fie aux articles lus à l'arrivée des données : un article qu'on vient d'ouvrir
   // reste à sa place, au lieu de sauter au bas de la carte sous le doigt.
@@ -155,7 +286,9 @@ async function loadQuietly(s) {
     // La page a pu être ouverte entre-temps : le chargement normal a alors pris le relais.
     if (state.loading.has(s.id) || fetchSignature(s, general().units) !== signature) return;
     state.signatures.set(s.id, signature);
+    noteRead(payload.articles);
     state.data.set(s.id, payload);
+    dataChanged();
     if (payload.articles && !readAtLoad.has(s.id)) readAtLoad.set(s.id, new Set(state.readIDs));
     updatePageCounts();
   } catch { /* le compteur attendra la prochaine vérification */ } finally { quiet.delete(s.id); }
@@ -170,9 +303,20 @@ function loadOtherPages() {
   }
 }
 
+/** Demande toutes les sections de la page (bouton « Actualiser », réglages qui les touchent toutes). */
 function refreshAll() {
-  state.lastRefresh = Date.now();
   for (const s of visible()) loadSection(s.id);
+  updateToolbar();
+  loadOtherPages();
+}
+/** Demande ce qui manque : une section sans données, en erreur, ou dont l'intervalle est écoulé. Les autres sont déjà à jour. */
+function catchUp() {
+  const now = Date.now();
+  for (const s of visible()) {
+    const payload = state.data.get(s.id);
+    if (isLoading(s.id)) continue;
+    if (!payload || payload.error || (payload.nextUpdateAt ?? 0) <= now || state.signatures.get(s.id) !== fetchSignature(s, general().units)) loadSection(s.id);
+  }
   updateToolbar();
   loadOtherPages();
 }
@@ -183,16 +327,17 @@ function restartTimer() {
   // Vérifie toutes les 30 secondes : le serveur ne réinterroge une source que lorsque son intervalle est écoulé.
   refreshTimer = setInterval(() => {
     if (document.hidden) return;
-    const due = visible().filter((s) => (state.data.get(s.id)?.nextUpdateAt ?? 0) <= Date.now() && !state.loading.has(s.id));
+    const due = visible().filter((s) => (state.data.get(s.id)?.nextUpdateAt ?? 0) <= Date.now() && !isLoading(s.id));
     for (const s of due) loadSection(s.id);
     updateToolbar();
     loadOtherPages();
+    if (Date.now() - syncedAt > 55e3) sync();
     checkVersion();
   }, 30e3);
 }
 // Au retour dans l'app (iPhone réveillé, onglet réaffiché), rattrape une actualisation manquée.
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && state.config) { refreshAll(); checkVersion(); }
+  if (!document.hidden && state.config) { sync(); catchUp(); checkVersion(); }
 });
 
 // --- À lire plus tard ---
@@ -205,23 +350,25 @@ function applySaved(list) {
   button.replaceChildren(sfIcon('bookmark.fill'), h('span', { class: 'count' }, String(list.length)));
   for (const s of visible()) if (state.data.get(s.id)?.articles) renderCard(s.id);
 }
+/** Article gardé qui est celui-ci : même identifiant, ou même adresse si elle n'appartient qu'à lui dans son fil. */
+const savedAs = (article) => state.saved.find((a) => a.id === article.id || (article.key && a.link === article.link));
 async function toggleSaved(article, section) {
-  const saved = state.saved.some((a) => a.id === article.id);
+  const saved = savedAs(article);
   try {
-    applySaved(await api('/api/saved', { method: 'POST', body: saved ? { remove: [article.id] }
+    applySaved(await api('/api/saved', { method: 'POST', body: saved ? { remove: [saved.id] }
       : { add: { id: article.id, title: article.title, link: article.link, image: article.image, date: article.date, source: article.source || section?.title } } }));
-  } catch (error) { showSubtitle(error.message); }
+  } catch (error) { showNotice(error.message); }
 }
 function savedDialog() {
   openDialog((close) => {
     const body = h('div', { class: 'saved-list' });
     const change = async (payload) => {
-      try { applySaved(await api('/api/saved', { method: 'POST', body: payload })); } catch (error) { showSubtitle(error.message); }
+      try { applySaved(await api('/api/saved', { method: 'POST', body: payload })); } catch (error) { showNotice(error.message); }
       if (state.saved.length) draw(); else close();
     };
     const draw = () => body.replaceChildren(...state.saved.map((a) => h('div', { class: 'saved-item' },
-      h('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer' }, h('span', { class: 'a-title' }, a.title || a.link),
-        h('span', { class: 'a-meta' }, [a.source, a.date && fmt.ago(a.date)].filter(Boolean).join(' · '))),
+      h('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer' }, h('span', { class: 'a-title' }, raw(a.title || a.link)),
+        h('span', { class: 'a-meta' }, raw([a.source, a.date && fmt.ago(a.date)].filter(Boolean).join(' · ')))),
       h('button', { class: 'icon-btn', title: 'Retirer de la liste', 'aria-label': t('Retirer {0}', a.title), onClick: () => change({ remove: [a.id] }) }, icon('close')))));
     draw();
     return [h('h3', {}, 'À lire plus tard'), body,
@@ -238,11 +385,11 @@ function playVideo(article) {
   const id = youtubeVideoID(article.link);
   if (!id) return;
   openDialog((close) => [
-    h('div', { class: 'video-frame' }, h('iframe', { src: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0`, title: article.title,
+    h('div', { class: 'video-frame' }, h('iframe', { src: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0`, title: raw(article.title),
       allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen', allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin' })),
-    h('h3', {}, article.title),
+    h('h3', {}, raw(article.title)),
     h('div', { class: 'actions' },
-      h('span', { class: 'a-meta grow' }, [article.source, article.date && fmt.ago(article.date)].filter(Boolean).join(' · ')),
+      h('span', { class: 'a-meta grow' }, raw([article.source, article.date && fmt.ago(article.date)].filter(Boolean).join(' · '))),
       h('a', { class: 'btn', href: article.link, target: '_blank', rel: 'noopener noreferrer' }, icon('open'), 'Ouvrir sur YouTube'),
       h('button', { class: 'btn primary', onClick: close }, 'Fermer'))], { cls: 'dialog video' });
 }
@@ -251,14 +398,14 @@ function playVideo(article) {
 // Le serveur extrait le texte principal de la page et le renvoie en blocs ; rien de la page d'origine n'est exécuté ici.
 function readArticle(article, section = null) {
   const body = h('div', { class: 'reader-body' }, h('div', { class: 'skeleton', role: 'status', 'aria-label': 'Chargement' }, Array.from({ length: 12 }, () => h('i'))));
-  const meta = h('div', { class: 'a-meta' }, [article.source, article.date && fmt.ago(article.date)].filter(Boolean).join(' · '));
-  const title = h('h2', {}, article.title);
+  const meta = h('div', { class: 'a-meta' }, raw([article.source, article.date && fmt.ago(article.date)].filter(Boolean).join(' · ')));
+  const title = h('h2', {}, raw(article.title));
   const summaryBox = h('aside', { class: 'reader-summary', hidden: true, 'aria-live': 'polite' });
   const images = section ? section.feed.showImages !== false : true;
-  const picture = (src, alt = '') => h('img', { src, alt, loading: 'lazy', referrerpolicy: 'no-referrer', onError: (e) => e.target.remove() });
+  const picture = (src, alt = '') => h('img', { src, alt: raw(alt), loading: 'lazy', referrerpolicy: 'no-referrer', onError: (e) => e.target.remove() });
   let closed = false;
   openDialog((close) => {
-    const saved = () => state.saved.some((a) => a.id === article.id);
+    const saved = () => Boolean(savedAs(article));
     const keep = !app.viewing && h('button', { class: 'btn', 'aria-pressed': String(saved()), onClick: (e) => {
       toggleSaved(article, section);
       e.currentTarget.setAttribute('aria-pressed', String(!saved()));
@@ -274,7 +421,7 @@ function readArticle(article, section = null) {
         const done = await api('/api/reader/summary', { method: 'POST', body: { url: article.link }, asViewed: false });
         if (closed) return;
         summaryBox.replaceChildren(h('h3', {}, 'En bref'), h('ul', {}, done.points.map((p) => h('li', {}, document.createTextNode(p)))),
-          h('small', {}, t('Résumé par {0}. À vérifier dans le texte.', String(done.model ?? '').replace(/^claude-/, 'Claude ').replace(/-/g, ' '))));
+          h('small', {}, t('Résumé par {0}. À vérifier dans le texte.', modelName(done.model))));
       } catch (error) {
         if (closed) return;
         summaryBox.replaceChildren(h('span', { class: 'note' }, icon('warning'), document.createTextNode(error.message)));
@@ -282,7 +429,8 @@ function readArticle(article, section = null) {
       }
     } }, sfIcon('bolt.fill'), 'Résumer');
     return [
-      h('div', { class: 'reader-scroll' }, h('article', { class: 'reader-text' }, meta, title, summaryBox, body)),
+      // Le texte a le focus : les flèches, la barre d'espace et Page suivante le font défiler.
+      h('div', { class: 'reader-scroll', tabindex: '0', 'data-focus': '' }, h('article', { class: 'reader-text' }, meta, title, summaryBox, body)),
       h('div', { class: 'actions' }, keep, summarize, h('span', { class: 'grow' }),
         h('a', { class: 'btn', href: article.link, target: '_blank', rel: 'noopener noreferrer' }, icon('open'), 'Ouvrir sur le site'),
         h('button', { class: 'btn primary', onClick: close }, 'Fermer'))].filter(Boolean);
@@ -351,14 +499,14 @@ function searchDialog() {
         const match = (a) => { const text = `${a.title} ${a.summary ?? ''} ${a.source ?? ''}`.toLowerCase(); return words.every((w) => text.includes(w)); };
         for (const s of feeds) {
           const keep = articleFilter({ ...s.feed, maxAgeHours: 0 }, general());   // les mots masqués le restent ; l'âge ne compte pas
-          for (const a of state.data.get(s.id)?.articles ?? []) if (keep(a) && match(a) && !found.has(a.link ?? a.id)) found.set(a.link ?? a.id, { ...a, where: s.title, section: s });
+          for (const a of state.data.get(s.id)?.articles ?? []) if (keep(a) && match(a) && !found.has(a.link ?? a.id)) found.set(a.link ?? a.id, { ...a, where: t(s.title), section: s });
         }
         for (const a of state.saved) if (match(a) && !found.has(a.link)) found.set(a.link, { ...a, where: t('À lire plus tard') });
         // Événements des agendas : cherchés dans le titre et le lieu.
         for (const s of calendars) {
           for (const e of state.data.get(s.id)?.events ?? []) {
             const text = `${e.title} ${e.location ?? ''} ${e.calendar ?? ''}`.toLowerCase();
-            if (words.every((w) => text.includes(w))) found.set(`e:${s.id}:${e.start}:${e.title}`, { title: e.title || t('(sans titre)'), link: e.link || null, date: e.start, event: e, where: s.title });
+            if (words.every((w) => text.includes(w))) found.set(`e:${s.id}:${e.start}:${e.title}`, { title: e.title || t('(sans titre)'), link: e.link || null, date: e.start, event: e, where: t(s.title) });
           }
         }
       }
@@ -369,20 +517,20 @@ function searchDialog() {
           if (!a.link) return;
           if (a.section?.feed.playInline !== false && youtubeVideoID(a.link) && !e.metaKey && !e.ctrlKey) { e.preventDefault(); close(); playVideo(a); }
         } },
-      h('span', { class: 'a-title' }, a.title), h('span', { class: 'a-meta' }, (a.event
+      h('span', { class: 'a-title' }, raw(a.title)), h('span', { class: 'a-meta' }, raw((a.event
         ? [a.where, a.event.allDay ? new Intl.DateTimeFormat(document.documentElement.lang, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(a.date) : fmt.dayTime(a.date), a.event.location]
-        : [a.where, a.source !== a.where && a.source, a.date && fmt.ago(a.date)]).filter(Boolean).join(' · ')))));
+        : [a.where, a.source !== a.where && a.source, a.date && fmt.ago(a.date)]).filter(Boolean).join(' · '))))));
       const pendingCount = [...feeds, ...calendars].filter((s) => state.loading.has(s.id)).length;
       status.textContent = !words.length ? t('Tapez un ou plusieurs mots. La recherche couvre les articles de toutes vos pages, vos agendas et « À lire plus tard ».')
-        : pendingCount ? t('{0} résultats — chargement des autres sections…', list.length)
-        : list.length ? t('{0} résultats', list.length) : t('Rien ne contient ces mots.');
+        : pendingCount ? tn(list.length, '{0} résultat — chargement des autres sections…', '{0} résultats — chargement des autres sections…')
+        : list.length ? tn(list.length, '{0} résultat', '{0} résultats') : t('Rien ne contient ces mots.');
       // Tant que des sections arrivent, les résultats se complètent d'eux-mêmes.
       clearTimeout(timer);
       if (pendingCount) timer = setTimeout(draw, 600);
     };
     draw();
     return [input, status, results, h('div', { class: 'actions' }, h('button', { class: 'btn primary', onClick: close }, 'Fermer'))];
-  }, { cls: 'dialog wide', onClose: () => clearTimeout(timer) });
+  }, { cls: 'dialog wide', label: 'Rechercher dans les articles', onClose: () => clearTimeout(timer) });
 }
 
 // --- Mode affichage (écran mural, télé) ---
@@ -398,7 +546,7 @@ async function keepAwake() {
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* refusé ou non pris en charge : l'écran suivra ses réglages */ }
 }
 function tickClock() {
-  $('clock').textContent = new Intl.DateTimeFormat(document.documentElement.lang, { hour: 'numeric', minute: '2-digit' }).format(new Date());
+  $('clock').textContent = fmt.time(Date.now());
 }
 function scheduleDisplay() {
   const seconds = app.display && state.config ? Number(general().displaySeconds) || 0 : 0;
@@ -455,20 +603,86 @@ document.addEventListener('fullscreenchange', () => { if (app.display && wentFul
 document.addEventListener('visibilitychange', () => { if (app.display && !document.hidden) keepAwake(); });
 
 // --- Lecture des articles ---
+// Chaque article reçu dit s'il est lu. Un geste fait ici l'emporte sur ce drapeau tant que le serveur ne l'a pas reçu, et
+// quelques secondes encore : une section demandée juste avant peut arriver avec l'ancien état.
+// Un article porte deux noms, son identifiant et son adresse (`key`) : l'un ou l'autre suffit à le savoir lu. C'est ce qui
+// le rend lu partout à la fois quand deux fils le donnent.
+const isReadIn = (set, article) => set.has(article.id) || (article.key !== undefined && set.has(article.key));
+let nameMemo = { version: -1 };
+/** Noms sous lesquels noter un article. Pour le rendre non lu, il faut aussi ceux que d'autres fils lui donnent. */
+function namesOf(ids, read) {
+  if (nameMemo.version !== dataVersion) {
+    nameMemo = { version: dataVersion, keys: new Map(), twins: new Map() };
+    for (const payload of state.data.values()) for (const a of payload.articles ?? []) if (a.key) {
+      nameMemo.keys.set(a.id, a.key);
+      if (!nameMemo.twins.has(a.key)) nameMemo.twins.set(a.key, new Set());
+      nameMemo.twins.get(a.key).add(a.id);
+    }
+  }
+  const out = new Set(ids);
+  for (const id of ids) {
+    const key = nameMemo.keys.get(id);
+    if (key === undefined) continue;
+    out.add(key);
+    if (!read) for (const twin of nameMemo.twins.get(key)) out.add(twin);
+  }
+  return out;
+}
+const readQueue = new Map();    // id -> lu ou non : gestes pas encore reçus par le serveur
+const readSent = new Map();     // id -> moment où le serveur l'a reçu
+let readBusy = false, readRetry = null;
+function pendingRead(id) {
+  if (readQueue.has(id)) return true;
+  const sent = readSent.get(id);
+  if (sent && Date.now() - sent > 8000) readSent.delete(id);
+  return readSent.has(id);
+}
+function noteRead(articles) {
+  for (const a of articles ?? []) {
+    if (typeof a.read !== 'boolean' || pendingRead(a.id)) continue;
+    if (a.read) state.readIDs.add(a.id);
+    else { state.readIDs.delete(a.id); if (a.key && !pendingRead(a.key)) state.readIDs.delete(a.key); }
+  }
+}
+async function flushRead(leaving = false) {
+  if (!readQueue.size || (readBusy && !leaving)) return;
+  clearTimeout(readRetry);
+  const batch = [...readQueue].slice(0, 1200);
+  readBusy = true;
+  let failed = false;
+  try {
+    await api('/api/read', { method: 'POST', keepalive: true, body: { add: batch.filter(([, read]) => read).map(([id]) => id), remove: batch.filter(([, read]) => !read).map(([id]) => id) } });
+    for (const [id, read] of batch) { if (readQueue.get(id) === read) readQueue.delete(id); readSent.set(id, Date.now()); }
+  } catch (error) {
+    failed = true;
+    if (error.offline || error.status >= 500) readRetry = setTimeout(() => flushRead(), 10e3);
+    else for (const [id] of batch) readQueue.delete(id);   // refusé : le répéter ne servirait à rien
+  } finally { readBusy = false; }
+  if (readQueue.size && !failed) flushRead(leaving);
+}
+/** Les articles lus depuis l'arrivée des données passent derrière les autres (« non lus d'abord »). */
+function rerank() {
+  for (const s of visible()) if (readAtLoad.has(s.id)) readAtLoad.set(s.id, new Set(state.readIDs));
+}
 function setRead(ids, read, advance = false) {
   if (app.viewing) return;   // on ne marque rien comme lu à la place de quelqu'un d'autre
-  for (const id of ids) read ? state.readIDs.add(id) : state.readIDs.delete(id);
-  api('/api/read', { method: 'POST', body: read ? { add: ids } : { remove: ids } }).catch(() => {});
+  for (const id of namesOf(ids, read)) {
+    if (read) state.readIDs.add(id); else state.readIDs.delete(id);
+    readQueue.set(id, read);
+  }
+  flushRead();
   // « Tout marquer comme lu » : on a fini ces articles, les cartes passent tout de suite aux non lus suivants.
-  if (advance) for (const s of visible()) if (readAtLoad.has(s.id)) readAtLoad.set(s.id, new Set(state.readIDs));
+  if (advance) rerank();
   for (const s of visible()) if (state.data.get(s.id)?.articles) renderCard(s.id);
   updateReadAll();
   updatePageCounts();
 }
 // --- Nouveautés depuis la dernière visite ---
-// Un article est « nouveau » s'il est paru après votre départ précédent de cette page, sur cet appareil.
-// Le repère n'avance que si vous êtes parti au moins 10 minutes : un aller-retour rapide ne l'efface pas.
+// Un article est « nouveau » si Lookout l'a reçu après votre départ précédent de cette page, sur cet appareil. C'est le
+// moment où il est arrivé qui compte (`seen`), pas sa date de publication : un article paru juste avant votre départ mais
+// arrivé après n'a pas pu être vu. Le repère n'avance que si vous êtes parti au moins 10 minutes.
 let newSince = Number(remembered('lookout.newSince')) || 0;
+const arrivedSince = (article) => Boolean(newSince) && (article.seen ?? article.date ?? 0) > newSince;
 function noteDeparture() { remember('lookout.leftAt', Date.now()); }
 /** Au retour (ouverture de la page ou onglet réaffiché) : avance le repère si l'absence a duré. */
 function noteReturn() {
@@ -482,28 +696,31 @@ noteReturn();
 window.addEventListener('pagehide', noteDeparture);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) noteDeparture();
-  else if (noteReturn() && state.config) renderAll();
+  else if (noteReturn() && state.config) { rerank(); renderAll(); }
 });
 
 // --- Une même nouvelle n'apparaît qu'une fois par page ---
 // Une nouvelle reprise par plusieurs fils (à la une, international, politique…) reste dans la première section qui
 // l'affiche, dans l'ordre de la page ; les suivantes montrent à la place l'article suivant de leur liste.
-/** Filtre pour une section : vrai pour un article qu'une section placée avant elle affiche déjà. Nul si l'option est coupée. */
 // --- Sujets regroupés ---
 // Les articles de la page affichée qui parlent du même événement (sources différentes, titres proches) forment un
 // sujet : un seul est affiché, et il nomme les autres sources. Le calcul est repris quand les données changent.
 // Les sujets se regroupent page par page : le compteur d'un onglet doit donner le même résultat que la page une fois ouverte.
-const topicMemos = new Map();   // id de page -> { stamp, topics, members }
+const topicMemos = new Map();   // id de page -> { version, stamp, topics, members }
+let dataVersion = 0;            // avance dès que des articles arrivent ou que les réglages changent
+function dataChanged() { dataVersion++; }
 function topics(page = currentPage()) {
-  const g = general(), topicMemo = topicMemos.get(page) ?? { stamp: null };
-  const sections = g.groupTopics && g.dedupeArticles ? onPage(page).filter((s) => (s.kind === 'feed' && !s.feed.youtube) || s.kind === 'api') : [];
+  const known = topicMemos.get(page);
+  if (known?.version === dataVersion) return known;
+  const g = general(), sections = g.groupTopics && g.dedupeArticles ? onPage(page).filter((s) => (s.kind === 'feed' && !s.feed.youtube) || s.kind === 'api') : [];
   const loaded = sections.map((s) => [s, state.data.get(s.id)?.articles]).filter(([, articles]) => articles);
-  const stamp = loaded.map(([s, articles]) => `${s.id}:${articles.length}:${articles[0]?.id}:${s.feed.includeKeywords}|${s.feed.excludeKeywords}|${s.feed.maxAgeHours}`).join('~') + g.muteKeywords;
-  if (stamp === topicMemo.stamp) return topicMemo;
+  // Le calcul n'est repris que si un article est arrivé, parti, ou si un filtre a changé.
+  const stamp = `${loaded.map(([s, articles]) => `${s.id}:${articles.map((a) => a.id)}:${s.feed.includeKeywords}|${s.feed.excludeKeywords}|${s.feed.maxAgeHours}`).join('~')}${g.muteKeywords}`;
+  if (known?.stamp === stamp) { known.version = dataVersion; return known; }
   const all = loaded.flatMap(([s, articles]) => articles.filter(articleFilter(s.feed, g)).map((a) => ({ ...a, section: s })));
   const map = topicClusters(all), members = new Map();
   for (const a of all) { const topic = map.get(a.id); if (topic != null) { if (!members.has(topic)) members.set(topic, []); members.get(topic).push(a); } }
-  const memo = { stamp, topics: map, members };
+  const memo = { version: dataVersion, stamp, topics: map, members };
   topicMemos.set(page, memo);
   return memo;
 }
@@ -524,6 +741,7 @@ function related(article) {
   return [...bySource.values()].slice(0, 4);
 }
 
+/** Filtre pour une section : vrai pour un article qu'une section placée avant elle affiche déjà. Nul si l'option est coupée. */
 function skipFor(section) {
   if (!general().dedupeArticles) return null;
   const taken = new Set(), skip = (a) => keysOf(a, section.page).some((key) => taken.has(key));
@@ -551,12 +769,12 @@ function alsoIn(article, section) {
   if (!general().dedupeArticles) return [];
   const list = visible(), at = list.findIndex((s) => s.id === section.id), keys = keysOf(article, section.page);
   if (at < 0 || !keys.length) return [];
-  return list.slice(at + 1).filter((s) => { const theirs = sectionKeys(s); return theirs && keys.some((key) => theirs.has(key)); }).map((s) => s.title);
+  return list.slice(at + 1).filter((s) => { const theirs = sectionKeys(s); return theirs && keys.some((key) => theirs.has(key)); }).map((s) => t(s.title));
 }
 
 // --- Home Assistant : actionner une entité depuis sa carte ---
 async function callEntity(s, entity) {
-  try { state.data.set(s.id, await api('/api/hass/call', { method: 'POST', body: { section: s.id, entity } })); }
+  try { state.data.set(s.id, await api('/api/hass/call', { method: 'POST', body: { section: s.id, entity } })); dataChanged(); }
   catch (error) { showNotice(error.message); }
   renderCard(s.id);
 }
@@ -565,28 +783,31 @@ async function callEntity(s, entity) {
 setRankProvider((s) => {
   if (!general().unreadFirst) return null;
   const read = readAtLoad.get(s.id) ?? state.readIDs;
-  return (a) => (read.has(a.id) ? 2 : newSince && a.date && a.date > newSince ? 0 : 1);
+  return (a) => (isReadIn(read, a) ? 2 : arrivedSince(a) ? 0 : 1);
 });
 
-const ctx = { get general() { return general(); }, skipFor, alsoIn, related, get configure() { return app.viewing || app.display ? null : (s) => openSettings(app, { sectionID: s.id }); }, get callEntity() { return app.viewing ? null : callEntity; }, isRead: (id) => state.readIDs.has(id), setRead,
-  get canSave() { return !app.viewing && !app.display; }, get playVideo() { return app.display ? null : playVideo; }, get readArticle() { return app.display ? null : readArticle; }, isSaved: (id) => state.saved.some((a) => a.id === id), toggleSaved,
-  isNew: (article) => Boolean(newSince && article.date && article.date > newSince && !state.readIDs.has(article.id)) };
+const ctx = { get general() { return general(); }, skipFor, alsoIn, related, get configure() { return app.viewing || app.display ? null : (s) => openSettings(app, { sectionID: s.id }); }, get callEntity() { return app.viewing ? null : callEntity; }, isRead: (article) => isReadIn(state.readIDs, article), setRead,
+  get canSave() { return !app.viewing && !app.display; }, get playVideo() { return app.display ? null : playVideo; }, get readArticle() { return app.display ? null : readArticle; }, isSaved: (article) => Boolean(savedAs(article)), toggleSaved,
+  isNew: (article) => arrivedSince(article) && !isReadIn(state.readIDs, article) };
 
 // --- Barre supérieure et en-tête ---
-function showSubtitle(text) { $('subtitle').textContent = text; }
 /** « Mis à jour à 14 h 05 · prochaine à 14 h 35 » : l'heure réelle des données, pas celle du dernier clic. */
 function freshness() {
   const payloads = visible().map((s) => state.data.get(s.id)).filter(Boolean);
   const updated = Math.max(0, ...payloads.map((p) => p.updatedAt ?? 0));
   const next = Math.min(...payloads.map((p) => p.nextUpdateAt ?? Infinity));
   if (!updated) return '';
+  if (matchMedia('(max-width: 560px)').matches) return t('Mis à jour à {0}', fmt.time(updated));
   return Number.isFinite(next) && next > Date.now() ? t('Mis à jour à {0} · prochaine à {1}', fmt.time(updated), fmt.time(next)) : t('Mis à jour à {0}', fmt.time(updated));
 }
 
 function updateToolbar() {
   const busy = state.loading.size > 0;
   $('btn-refresh').classList.toggle('spinning', busy);
-  showSubtitle(busy ? t('Actualisation…') : freshness());
+  // Un lecteur d'écran annonce ce qui ne va pas, pas chaque mise à jour.
+  $('subtitle').setAttribute('aria-live', unsaved ? 'polite' : 'off');
+  $('subtitle').classList.toggle('problem', unsaved);
+  $('subtitle').textContent = unsaved ? t('Changements non enregistrés : nouvel essai…') : busy ? t('Actualisation…') : freshness();
   $('btn-edit').setAttribute('aria-pressed', String(state.editing));
   updateReadAll();
 }
@@ -611,7 +832,7 @@ function renderHero() {
   if (w) chips.push(h('span', { class: 'chip' }, WMO.icon(w.code, w.isDay), h('span', {}, `${Math.round(w.temperature)}° · ${WMO.label(w.code)}`)));
   const route = visible().filter((s) => s.kind === 'commute').flatMap((s) => state.data.get(s.id)?.routes ?? []).find((r) => !r.error);
   if (route) chips.push(h('span', { class: 'chip' }, icon(route.mode === 'walking' ? 'walk' : route.mode === 'transit' ? 'transit' : 'car'),
-    h('span', {}, `${route.name} · ${fmt.duration(route.duration)}`)));
+    h('span', {}, raw(`${route.name} · ${fmt.duration(route.duration)}`))));
   if (chips.length) hero.append(h('div', { class: 'glance' }, chips));
 }
 setInterval(() => state.config && renderHero(), 60e3);
@@ -653,7 +874,7 @@ function addSection(item, target = null) {
 let renaming = null;                       // id de la page dont on saisit le nom dans son onglet
 let lastTabClick = { id: null, at: 0 };    // pour reconnaître un double-clic même si l'onglet a été redessiné entre les deux
 let suppressClick = false;                 // le clic qui suit un glisser ne doit rien déclencher
-const pageName = (p) => p.name || t('Sans titre');
+const pageName = (p) => t(p.name || 'Sans titre');
 
 function renderPages() {
   const nav = $('pages'), list = pages(), current = currentPage(), editing = state.editing && !app.viewing;
@@ -674,9 +895,9 @@ function renderPages() {
     tab.dataset.page = p.id;
     if (!editing) return [tab];
     enableTabDrag(tab, p.id);
-    return p.id === current ? [tab, h('button', { class: 'page-more', title: 'Options de la page', 'aria-label': t('Options de la page {0}', pageName(p)),
+    return p.id === current ? [tab, h('button', { class: 'page-more', title: 'Options de la page', 'aria-label': t('Options de la page {0}', pageName(p)), 'aria-haspopup': 'menu',
       onClick: (e) => pageMenu(e.currentTarget, p) }, icon('more'))] : [tab];
-  }), editing && h('button', { class: 'page-tab add', title: 'Ajouter une page', 'aria-label': 'Ajouter une page', onClick: (e) => addPageMenu(e.currentTarget) }, icon('plus'), h('span', {}, 'Page'))].filter(Boolean));
+  }), editing && h('button', { class: 'page-tab add', title: 'Ajouter une page', 'aria-label': 'Ajouter une page', 'aria-haspopup': 'menu', onClick: (e) => addPageMenu(e.currentTarget) }, icon('plus'), h('span', {}, 'Page'))].filter(Boolean));
   updatePageCounts();
 }
 
@@ -685,20 +906,22 @@ function showPage(id) {
   state.page = id;
   if (!app.viewing) remember('lookout.page', id);
   hideToast();
+  rerank();
   renderAll();
-  refreshAll();   // les sections de la page sont demandées au serveur (qui respecte leurs intervalles)
+  catchUp();
   window.scrollTo({ top: 0 });
 }
 
 /** Champ de saisie qui remplace l'onglet pendant qu'on renomme la page. Entrée ou un clic ailleurs valide, Échap annule. */
 function renameField(p) {
-  const input = h('input', { class: 'page-tab rename', value: p.name, maxlength: '40', placeholder: 'Nom de la page', 'aria-label': 'Nom de la page' });
+  const shown = t(p.name);   // une page au nom d'origine (« Accueil ») suit la langue de l'interface
+  const input = h('input', { class: 'page-tab rename', value: shown, maxlength: '40', placeholder: 'Nom de la page', 'aria-label': 'Nom de la page' });
   const fit = () => { input.style.width = `${Math.max(7, input.value.length + 2)}ch`; };
   const done = (save) => {
     if (renaming !== p.id) return;
     renaming = null;
     const name = input.value.trim().slice(0, 40);
-    if (save && name && name !== p.name) withUndo('Page renommée', () => { p.name = name; });
+    if (save && name && name !== shown) withUndo('Page renommée', () => { p.name = name; });
     renderPages();
   };
   input.addEventListener('input', fit);
@@ -771,7 +994,7 @@ function movePage(p, direction) {
 async function deletePage(p) {
   const list = pages(), count = state.config.sections.filter((s) => s.page === p.id).length;
   if (list.length < 2) return;
-  if (count && !await confirmDialog('Supprimer cette page ?', t('Ses {0} sections seront déplacées vers une autre page, pas supprimées.', count), 'Supprimer')) return;
+  if (count && !await confirmDialog('Supprimer cette page ?', tn(count, 'Sa section sera déplacée vers une autre page, pas supprimée.', 'Ses {0} sections seront déplacées vers une autre page, pas supprimées.'), 'Supprimer')) return;
   withUndo('Page supprimée', () => {
     list.splice(list.indexOf(p), 1);
     for (const s of state.config.sections) if (s.page === p.id) { s.page = list[0].id; s.column = -1; }
@@ -779,7 +1002,7 @@ async function deletePage(p) {
   state.page = list[0].id;
   remember('lookout.page', state.page);
   renderAll();
-  refreshAll();
+  catchUp();
 }
 
 function pageMenu(anchor, p) {
@@ -873,14 +1096,23 @@ function setEditing(on) {
 // --- Annuler ---
 // Après un déplacement, un masquage ou un changement de largeur, un bandeau propose d'annuler pendant
 // quelques secondes : il remet les sections exactement comme elles étaient.
-let toastTimer = null;
+let toastTimer = null, lasting = null;   // `lasting` : message qui reste jusqu'à ce qu'on le ferme ; un message bref peut le recouvrir
 const toast = h('div', { class: 'toast', role: 'status', hidden: true });
 document.body.append(toast);
 
+function drawToast({ message, buttons }) {
+  toast.replaceChildren(h('span', {}, message), ...buttons.map(([label, run]) => h('button', { class: 'btn small', onClick: run }, label)));
+  toast.hidden = false;
+}
+/** Retire le message bref ; celui qu'il recouvrait, s'il y en a un, revient. */
 function hideToast() {
   clearTimeout(toastTimer);
   toast.hidden = true;
+  if (lasting) drawToast(lasting);
 }
+
+/** « Annuler » ce qui vient d'être fait. Ailleurs, le même mot renonce à une action : l'anglais en a deux. */
+const undoLabel = () => (getLang() === 'en' ? 'Undo' : 'Annuler');
 
 /** Applique un changement de disposition et propose de l'annuler. */
 function withUndo(message, change, extra = null) {
@@ -889,7 +1121,7 @@ function withUndo(message, change, extra = null) {
   change();
   if (take() === snapshot) return;
   commit();
-  showToast(message, 'Annuler', () => {
+  showToast(message, undoLabel(), () => {
     [state.config.sections, state.config.pages] = JSON.parse(snapshot);
     state.page = page;
     renaming = null;
@@ -899,11 +1131,11 @@ function withUndo(message, change, extra = null) {
 
 /** Bandeau en bas de l'écran : un message et une action (plus une seconde, `extra`). Il disparaît seul, sauf s'il est persistant. */
 function showToast(message, actionLabel, action, { persistent = false, extra = null } = {}) {
-  const button = (label, run) => h('button', { class: 'btn small', onClick: () => { hideToast(); run(); } }, label);
-  toast.replaceChildren(...[h('span', {}, message), extra && button(...extra), button(actionLabel, action)].filter(Boolean));
-  toast.hidden = false;
+  const close = (run) => () => { if (persistent) lasting = null; hideToast(); run(); };
+  const entry = { message, buttons: [extra, [actionLabel, action]].filter(Boolean).map(([label, run]) => [label, close(run)]) };
   clearTimeout(toastTimer);
-  if (!persistent) toastTimer = setTimeout(hideToast, 8000);
+  drawToast(entry);
+  if (persistent) lasting = entry; else toastTimer = setTimeout(hideToast, 8000);
 }
 
 // --- Nouvelle version installée sur le serveur ---
@@ -961,7 +1193,7 @@ const nextSpan = (span) => SPANS[(SPANS.findIndex(([value]) => value === span) +
 /** Nombre d'articles non lus qu'une section a à montrer, au-delà de ceux qui tiennent dans la carte. */
 function unreadIDs(s, skip = skipFor(s)) {
   const articles = state.data.get(s.id)?.articles;
-  return articles ? shownArticles(s, articles, general(), skip, Infinity).filter((a) => !state.readIDs.has(a.id)).map((a) => a.id) : [];
+  return articles ? shownArticles(s, articles, general(), skip, Infinity).filter((a) => !isReadIn(state.readIDs, a)).map((a) => a.id) : [];
 }
 /** Articles « Nouveau » d'une section : parus depuis la dernière visite et pas encore lus (les mêmes que l'étiquette). */
 function newIDs(s) {
@@ -973,7 +1205,7 @@ function markAllRead(s) {
   const ids = unreadIDs(s);
   if (!ids.length) return;
   setRead(ids, true, true);
-  showToast(ids.length > 1 ? t('{0} articles marqués comme lus', ids.length) : t('Article marqué comme lu'), 'Annuler', () => setRead(ids, false, true));
+  showToast(ids.length > 1 ? t('{0} articles marqués comme lus', ids.length) : t('Article marqué comme lu'), undoLabel(), () => setRead(ids, false, true));
 }
 /** Marque comme lus tous les articles affichés sur la page courante, toutes sections confondues. */
 function markPageRead() {
@@ -981,7 +1213,7 @@ function markPageRead() {
   const ids = [...new Set(visible().flatMap((s) => unreadIDs(s, null)))];
   if (!ids.length) return;
   setRead(ids, true, true);
-  showToast(ids.length > 1 ? t('{0} articles marqués comme lus', ids.length) : t('Article marqué comme lu'), 'Annuler', () => setRead(ids, false, true));
+  showToast(ids.length > 1 ? t('{0} articles marqués comme lus', ids.length) : t('Article marqué comme lu'), undoLabel(), () => setRead(ids, false, true));
 }
 
 function cardMenu(anchor, s) {
@@ -1021,7 +1253,7 @@ async function sendSection(anchor, s) {
     } catch (error) { showNotice(error.message); }
   };
   openMenu(anchor, [
-    { heading: t('Envoyer « {0} » à', s.title) },
+    { heading: t('Envoyer « {0} » à', t(s.title)) },
     ...others.map((u) => ({ label: u.name, action: () => send([u], t('Section envoyée à {0}. Elle apparaîtra à son prochain chargement de la page.', u.name)) })),
     ...(others.length > 1 ? ['-', { label: 'Tous les profils', icon: icon('users'), action: () => send(others, t('Section envoyée à {0} profils.', others.length)) }] : []),
   ]);
@@ -1038,8 +1270,9 @@ function sourceErrorText(s, payload) {
 /** Pastille du nombre d'articles « Nouveau » : « 12 », « 99+ » au-delà. Rien à zéro, ni dans le profil d'un autre. */
 function countPill(count) {
   if (!count || app.viewing || app.display) return null;
-  return h('span', { class: 'new-count', title: count > 1 ? t('{0} nouveaux depuis votre dernière visite', count) : t('1 nouveau depuis votre dernière visite'),
-    'aria-label': count > 1 ? t('{0} nouveaux depuis votre dernière visite', count) : t('1 nouveau depuis votre dernière visite') }, count > 99 ? '99+' : String(count));
+  // Un lecteur d'écran dit « Actualités, 12 nouveaux depuis votre dernière visite », et non « Actualités12 ».
+  const label = count > 1 ? t('{0} nouveaux depuis votre dernière visite', count) : t('1 nouveau depuis votre dernière visite');
+  return h('span', { class: 'new-count', title: raw(label) }, h('span', { 'aria-hidden': 'true' }, count > 99 ? '99+' : String(count)), h('span', { class: 'sr-only' }, raw(`, ${label}`)));
 }
 /** Articles « Nouveau » d'une page, toutes sections confondues (un article repris par deux sections compte une fois). */
 const newOnPage = (page) => new Set(onPage(page).flatMap(newIDs)).size;
@@ -1054,7 +1287,7 @@ function updatePageCounts() {
 
 function buildCard(s) {
   const payload = state.data.get(s.id), loading = state.loading.has(s.id);
-  const hasContent = payload && (payload.articles || payload.weather || payload.games || payload.routes || payload.releases || payload.summary || payload.events || payload.entities || payload.quotes || payload.tables);
+  const hasContent = payload && (payload.articles || payload.weather || payload.games || payload.routes || payload.releases || payload.events || payload.entities || payload.quotes || payload.tables);
   const errors = payload ? sourceErrorText(s, payload) : '';
 
   const controls = state.editing
@@ -1069,12 +1302,12 @@ function buildCard(s) {
       !loading && errors && h('span', { class: 'warn', title: errors, role: 'img', 'aria-label': 'Certaines sources sont en erreur' }, icon('warning')),
       // Tout marquer comme lu : offert seulement quand il reste des articles non lus à l'écran.
       !app.viewing && !app.display && unreadIDs(s).length > 0 && h('button', { class: 'icon-btn', title: 'Tout marquer comme lu',
-        'aria-label': t('Tout marquer comme lu dans la section {0}', s.title), onClick: () => markAllRead(s) }, icon('check-on')),
-      h('button', { class: `icon-btn reload${loading ? ' spinning' : ''}`, disabled: loading, 'aria-busy': String(loading),
-        'aria-label': t('Mettre à jour la section {0} maintenant', s.title),
+        'data-act': 'read-all', 'aria-label': t('Tout marquer comme lu dans la section {0}', t(s.title)), onClick: () => markAllRead(s) }, icon('check-on')),
+      h('button', { class: `icon-btn reload${loading ? ' spinning' : ''}`, 'data-act': 'reload', 'aria-disabled': loading ? 'true' : null, 'aria-busy': String(loading),
+        'aria-label': t('Mettre à jour la section {0} maintenant', t(s.title)),
         title: payload?.updatedAt ? t('Mettre à jour maintenant (données de {0})', fmt.time(payload.updatedAt)) : 'Mettre à jour maintenant',
-        onClick: () => loadSection(s.id, true) }, icon('refresh')),
-      h('button', { class: 'icon-btn', 'aria-label': t('Options de la section {0}', s.title),
+        onClick: () => { if (!isLoading(s.id)) loadSection(s.id, true); } }, icon('refresh')),
+      h('button', { class: 'icon-btn', 'data-act': 'options', 'aria-haspopup': 'menu', 'aria-label': t('Options de la section {0}', t(s.title)),
         title: payload?.updatedAt ? t('Mis à jour {0}', fmt.ago(payload.updatedAt)) : 'Options', onClick: (e) => cardMenu(e.currentTarget, s) }, icon('more')),
     ];
 
@@ -1091,14 +1324,29 @@ function buildCard(s) {
       Array.from({ length: (s.kind === 'weather' ? 3 : Math.min(s.maxItems, 5)) * 2 }, () => h('i')));
   }
 
-  const card = h('article', { class: `card${state.editing ? ' editing' : ''}`, 'aria-label': s.title },
+  const card = h('article', { class: `card${state.editing ? ' editing' : ''}`, 'data-id': s.id, 'aria-label': s.title },
     h('header', { class: 'card-head' }, badge(s),
-      h('div', { class: 'card-title' }, h('h2', {}, s.title, !state.editing && countPill(newIDs(s).length)), s.kind === 'weather' && h('small', {}, s.weather.locationName)), controls),
-    h('div', { class: 'card-body' }, body));
-  card.dataset.id = s.id;
+      h('div', { class: 'card-title' }, h('h2', {}, s.title, !state.editing && countPill(newIDs(s).length)), s.kind === 'weather' && h('small', {}, raw(s.weather.locationName))), controls),
+    h('div', { class: 'card-body', inert: state.editing }, body));   // en mode « Organiser », on ne va pas dans le contenu
 
   enableDrag(card, s.id);
+  madeFrom.set(card, [s, payload]);
   return card;
+}
+
+const madeFrom = new WeakMap();   // carte -> la section et les données dont elle est faite
+/**
+ * Carte à jour d'une section. Si rien n'a changé à l'écran, celle en place est rendue telle quelle : elle garde son focus,
+ * son défilement et ce qu'on y a déplié.
+ */
+function freshCard(s, old) {
+  const card = buildCard(s);
+  if (!old) return card;
+  card.style.cssText = old.style.cssText;   // garde la position, pour animer le déplacement
+  const open = [...old.querySelectorAll('details')], now = card.querySelectorAll('details');
+  open.forEach((x, i) => { if (x.open && now[i]) now[i].open = true; });
+  const [section, payload] = madeFrom.get(old) ?? [];
+  return section === s && payload === state.data.get(s.id) && old.outerHTML === card.outerHTML ? old : card;
 }
 
 function renderCard(id) {
@@ -1106,10 +1354,10 @@ function renderCard(id) {
   if (!s || !s.enabled || !old) return;
   // Pendant un déplacement, les cartes ne sont pas reconstruites : tout est redessiné au dépôt.
   if (drag) { drag.stale = true; return; }
-  const card = buildCard(s);
-  card.style.cssText = old.style.cssText;
+  const card = freshCard(s, old);
+  if (card === old) return;
   observer.unobserve(old);
-  old.replaceWith(card);
+  keepFocus(() => old.replaceWith(card));
   cards.set(id, card);
   observer.observe(card);
   scheduleLayout();
@@ -1121,21 +1369,22 @@ function renderAll() {
   if (applyLanguage() && state.data.size) refreshAll();
   applyTheme();
   scheduleDisplay();
+  keepFocus(drawPage);
+  scheduleLayout();
+}
+/** Dessine toute la page : accueil, onglets, palette et cartes. */
+function drawPage() {
   renderHero();
   renderPages();
   renderBanner();
   updateToolbar();
-  const grid = $('grid'), list = visible();
+  const grid = $('grid'), list = visible(), previous = new Map(cards);
   for (const card of cards.values()) observer.unobserve(card);
-  const previous = new Map(cards);
   cards.clear();
-  const elements = list.map((s) => {
-    const card = buildCard(s), old = previous.get(s.id);
-    if (old) card.style.cssText = old.style.cssText;   // garde la position pour animer le déplacement
-    cards.set(s.id, card);
-    return card;
-  });
-  grid.replaceChildren(...elements);
+  for (const s of list) cards.set(s.id, freshCard(s, previous.get(s.id)));
+  const elements = [...cards.values()];
+  // Les mêmes cartes au même endroit : rien à redisposer, et le focus reste en place.
+  if (elements.length !== grid.children.length || elements.some((card, i) => grid.children[i] !== card)) grid.replaceChildren(...elements);
   for (const card of elements) observer.observe(card);
 
   const empty = $('empty');
@@ -1149,7 +1398,6 @@ function renderAll() {
       h('div', {}, h('button', { class: 'btn primary', onClick: () => setEditing(true) }, icon('plus'), 'Ajouter une section'), ' ',
         h('button', { class: 'btn', onClick: () => openSettings(app) }, 'Ouvrir les réglages'))));
   }
-  scheduleLayout();
 }
 
 // --- Déplacement des cartes par glisser-déposer ---
@@ -1427,10 +1675,11 @@ const app = {
   version: '',
   build: '',
   state, commit, saveNow, loadSection, refreshAll, restartTimer, renderAll, currentPage,
-  async replaceConfig(config) {
-    state.config = config;
+  async replaceConfig(answer) {
+    takeConfig(answer);
     state.data.clear();
     state.signatures.clear();
+    dataChanged();
     renderAll();
     restartTimer();
     refreshAll();
@@ -1461,7 +1710,10 @@ function renderUserButton() {
   const button = $('btn-user');
   button.hidden = false;
   button.textContent = app.user.name.charAt(0).toUpperCase();
+  button.setAttribute('aria-haspopup', 'menu');
   button.title = app.user.name;
+  // Sur un téléphone, la barre ne garde que l'essentiel : le reste se trouve dans ce menu (voir app.css, « Téléphone »).
+  const phone = () => matchMedia('(max-width: 560px)').matches;
   button.onclick = () => openMenu(button, app.viewing ? [
     { heading: app.user.name },
     { label: 'Revenir à mon profil', icon: icon('back'), action: () => { location.href = location.pathname; } },
@@ -1469,6 +1721,10 @@ function renderUserButton() {
     { label: 'Se déconnecter', icon: icon('signout'), action: signOut },
   ] : [
     { heading: app.user.name },
+    phone() && state.saved.length > 0 && { label: t('À lire plus tard ({0})', state.saved.length), icon: sfIcon('bookmark.fill'), action: savedDialog },
+    phone() && { label: 'Organiser', icon: icon('grid'), action: () => setEditing(!state.editing) },
+    phone() && { label: 'Réglages', icon: icon('gear'), action: () => openSettings(app) },
+    phone() && '-',
     { label: 'Mon compte…', icon: icon('user'), action: () => openSettings(app, { tab: 'account' }) },
     { label: 'Mode affichage', icon: sfIcon('desktopcomputer'), action: () => startDisplay() },
     !matchMedia('(pointer: coarse)').matches && { label: 'Raccourcis clavier', icon: icon('key'), action: shortcutsDialog },
@@ -1479,15 +1735,23 @@ function renderUserButton() {
 }
 
 // --- Raccourcis clavier ---
-const SHORTCUTS = [[['/'], 'Rechercher dans les articles et les agendas'], [['⌘', 'K'], 'Rechercher (Ctrl+K sous Windows et Linux)'], [['R'], 'Actualiser les sections'],
-  [['E'], 'Organiser le tableau de bord'], [['M'], 'Tout marquer comme lu sur la page'], [['L'], 'Ouvrir « À lire plus tard »'], [['1', '…', '9'], 'Aller à la page de ce rang'], [['←', '→'], 'Page précédente ou suivante'],
-  [['⌘', ','], 'Ouvrir les réglages'], [['?'], 'Afficher cette aide'], [['Échap'], 'Fermer une fenêtre, quitter le mode affichage']];
+// Le troisième élément marque les raccourcis à une seule touche, qu'on peut désactiver.
+const SHORTCUTS = [[['/'], 'Rechercher dans les articles et les agendas', true], [['⌘', 'K'], 'Rechercher (Ctrl+K sous Windows et Linux)'], [['R'], 'Actualiser les sections', true],
+  [['E'], 'Organiser le tableau de bord', true], [['M'], 'Tout marquer comme lu sur la page', true], [['L'], 'Ouvrir « À lire plus tard »', true], [['1', '…', '9'], 'Aller à la page de ce rang', true], [['←', '→'], 'Page précédente ou suivante'],
+  [['⌘', ','], 'Ouvrir les réglages'], [['?'], 'Afficher cette aide', true], [['Échap'], 'Fermer une fenêtre, quitter le mode affichage']];
 function shortcutsDialog() {
   if (hasOverlay()) return;
   openDialog((close) => [h('h3', {}, 'Raccourcis clavier'),
-    h('dl', { class: 'shortcuts' }, SHORTCUTS.map(([keys, label]) => [h('dt', {}, keys.map((k) => (k === '…' ? h('span', {}, '…') : h('kbd', {}, k)))), h('dd', {}, label)])),
+    h('dl', { class: 'shortcuts' }, SHORTCUTS.filter(([, , single]) => !single || general().singleKeys !== false).map(([keys, label]) => [h('dt', {}, keys.map((k) => (k === '…' ? h('span', {}, '…') : h('kbd', {}, k)))), h('dd', {}, label)])),
+    h('p', {}, general().singleKeys !== false ? 'Les raccourcis à une seule touche se désactivent dans Réglages → Général.' : 'Les raccourcis à une seule touche sont désactivés (Réglages → Général).'),
     h('div', { class: 'actions' }, h('button', { class: 'btn primary', onClick: close }, 'Fermer'))]);
 }
+
+// Se déplace-t-on au clavier ? Une flèche ne doit alors pas arracher la page sous l'élément où l'on se trouve. Après un clic,
+// un lien garde aussi le focus, mais on n'y « est » pas : les flèches changent de page comme d'habitude.
+let tabbing = false;
+document.addEventListener('keydown', (e) => { if (e.key === 'Tab') tabbing = true; }, true);
+document.addEventListener('pointerdown', () => { tabbing = false; }, true);
 
 $('btn-refresh').append(icon('refresh'));
 $('btn-edit').append(icon('grid'));
@@ -1504,19 +1768,26 @@ $('display-exit').addEventListener('click', stopDisplay);
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && app.display && !hasOverlay() && !document.fullscreenElement) return stopDisplay();
   if (hasOverlay() || e.target.matches?.('input, textarea, select')) return;
-  if (e.key === 'r' && !e.metaKey && !e.ctrlKey && !e.altKey) refreshAll();
-  if ((e.key === '/' && !e.metaKey && !e.ctrlKey) || (e.key === 'k' && (e.metaKey || e.ctrlKey))) { e.preventDefault(); if (state.config && !app.display) searchDialog(); }
-  if (e.key === ',' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); openSettings(app); }
-  if (e.metaKey || e.ctrlKey || e.altKey || !state.config || app.display) return;
+  if (!state.config) return;
+  const chord = e.metaKey || e.ctrlKey, single = !chord && !e.altKey && general().singleKeys !== false;
+  if ((e.key === '/' && single) || (e.key === 'k' && chord)) { e.preventDefault(); if (!app.display) searchDialog(); }
+  if (e.key === ',' && chord) { e.preventDefault(); openSettings(app); }
+  if (e.key === 'r' && single) refreshAll();
+  if (chord || e.altKey || app.display) return;
+  // Pages, de proche en proche : avec les flèches, depuis les onglets, ou quand on ne se déplace pas au clavier dans la page.
+  const list = pages(), at = list.findIndex((p) => p.id === currentPage()), onTabs = $('pages').contains(document.activeElement);
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (step && list.length > 1 && (onTabs || (single && (!tabbing || document.activeElement === document.body)))) {
+    e.preventDefault();
+    showPage(list[(at + step + list.length) % list.length].id);
+    if (onTabs) $('pages').querySelector('[aria-current]')?.focus();
+  }
+  if (!single) return;
   if (e.key === '?') shortcutsDialog();
   if (e.key === 'e' && !app.viewing) setEditing(!state.editing);
   if (e.key === 'm' && !app.viewing) markPageRead();
   if (e.key === 'l' && state.saved.length && !app.viewing) savedDialog();
-  // Pages : par leur rang, ou de proche en proche avec les flèches.
-  const list = pages(), at = list.findIndex((p) => p.id === currentPage());
   if (/^[1-9]$/.test(e.key) && list[Number(e.key) - 1] && list.length > 1) showPage(list[Number(e.key) - 1].id);
-  if (e.key === 'ArrowRight' && list.length > 1) showPage(list[(at + 1) % list.length].id);
-  if (e.key === 'ArrowLeft' && list.length > 1) showPage(list[(at - 1 + list.length) % list.length].id);
 });
 
 (async () => {
@@ -1539,16 +1810,17 @@ document.addEventListener('keydown', (e) => {
     whenSignedOut(() => location.reload());
     renderUserButton();
     await enterViewMode();
-    const [config, read, about, sharedKeys] = await Promise.all([api('/api/config'), api('/api/read'), api('/api/about'),
-      api('/api/shared-keys', { asViewed: false }).catch(() => ({}))]);
+    const [config, about, sharedKeys] = await Promise.all([api('/api/config'), api('/api/about'), api('/api/shared-keys', { asViewed: false }).catch(() => ({}))]);
     app.sharedKeys = sharedKeys;   // clés d'API fournies par l'administrateur : { tomtomKey: true, … }
     app.version = about.version;
     // Version de l'interface réellement chargée : elle est dans l'adresse de ce script (« /v/<empreinte>/app.js »).
     app.build = /\/v\/([0-9a-f]{12})\//.exec(import.meta.url)?.[1] ?? about.build;
     if (app.build !== about.build) checkVersion(true);   // page plus ancienne que le serveur : on se met à jour
-    state.config = config;
-    state.readIDs = new Set(read);
-    if (!app.viewing) api('/api/saved').then(applySaved).catch(() => {});
+    takeConfig(config);
+    // Articles gardés, et repère à partir duquel suivre ce qui change sur les autres appareils.
+    sync();
+    const { notices } = split(config);
+    if (notices.length) showToast(notices.join(' '), 'OK', () => {}, { persistent: true });
     if (!app.viewing) googleFollowUp();
     // Profil tout neuf : quelques questions pour remplacer le tableau de bord d'exemple par le sien.
     if (!app.viewing && !app.display && state.config.general.onboarded === false) runOnboarding(app);
@@ -1565,4 +1837,3 @@ document.addEventListener('keydown', (e) => {
   }
 })();
 
-export { confirmDialog };

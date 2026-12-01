@@ -1,5 +1,6 @@
 // Lookout — écrans de connexion et de création du compte administrateur.
 import { h, t, api } from './ui.js';
+import { MIN_PASSWORD } from './shared.js';
 
 const remembered = () => { try { return localStorage.getItem('lookout.user') ?? ''; } catch { return ''; } };
 const remember = (name) => { try { localStorage.setItem('lookout.user', name); } catch { /* stockage indisponible */ } };
@@ -27,8 +28,8 @@ export function showAuth({ setup, profiles }) {
   } });
   if (setup) {
     const name = field('Votre nom', { name: 'username', autocomplete: 'username', maxlength: '32', autofocus: true });
-    const password = field('Mot de passe', { name: 'new-password', type: 'password', autocomplete: 'new-password', minlength: '6' });
-    const confirm = field('Confirmer le mot de passe', { name: 'confirm-password', type: 'password', autocomplete: 'new-password', minlength: '6' });
+    const password = field('Mot de passe', { name: 'new-password', type: 'password', autocomplete: 'new-password', minlength: String(MIN_PASSWORD) });
+    const confirm = field('Confirmer le mot de passe', { name: 'confirm-password', type: 'password', autocomplete: 'new-password', minlength: String(MIN_PASSWORD) });
     form = h('form', { class: 'auth-card', onSubmit: async (e) => {
       e.preventDefault();
       const [n, p, c] = [name, password, confirm].map((x) => x.querySelector('input').value);
@@ -52,6 +53,7 @@ export function showAuth({ setup, profiles }) {
     const name = field('Nom', { name: 'username', autocomplete: 'username', value: start, maxlength: '32', autofocus: !start });
     const password = field('Mot de passe', { name: 'password', type: 'password', autocomplete: 'current-password', autofocus: Boolean(start) });
     const nameInput = name.querySelector('input'), passwordInput = password.querySelector('input');
+    const forgotten = h('p', { class: 'auth-note', hidden: true }, 'Mot de passe oublié ? Un administrateur peut vous en donner un nouveau.');
     // Un bouton par profil : on choisit son nom d'un clic, il ne reste que le mot de passe à saisir.
     const chips = profiles.length > 1 && profiles.length <= 12 && h('div', { class: 'auth-profiles', role: 'group', 'aria-label': t('Profils') },
       profiles.map((p) => h('button', { type: 'button', class: 'auth-profile', 'aria-pressed': String(p === start), onClick: (e) => {
@@ -67,11 +69,12 @@ export function showAuth({ setup, profiles }) {
         location.reload();
       } catch (err) {
         fail(err.message);
+        forgotten.hidden = err.status !== 401;
         passwordInput.select();
       }
     } },
     h('img', { src: new URL('logo.svg', import.meta.url).href, alt: '', width: '64', height: '64' }),
-    h('h1', {}, 'Lookout'), chips, name, password, error,
+    h('h1', {}, 'Lookout'), chips, name, password, error, forgotten,
     h('button', { class: 'btn primary', type: 'submit' }, 'Se connecter'),
     h('p', { class: 'auth-note' }, 'Vous resterez connecté sur cet appareil.'));
   }
@@ -87,7 +90,7 @@ export function showPasswordChange(user) {
   const error = h('p', { class: 'auth-error', role: 'alert', hidden: true });
   const fail = (message) => { error.textContent = message; error.hidden = false; };
   const input = (label, name, focus = false) => h('label', { class: 'auth-field' }, h('span', {}, label),
-    h('input', { class: 'field', required: true, name, type: 'password', autocomplete: 'new-password', minlength: '6', autofocus: focus }));
+    h('input', { class: 'field', required: true, name, type: 'password', autocomplete: 'new-password', minlength: String(MIN_PASSWORD), autofocus: focus }));
   const next = input('Nouveau mot de passe', 'new-password', true), confirm = input('Confirmer le mot de passe', 'confirm-password');
   document.body.append(h('main', { class: 'auth-screen' }, h('form', { class: 'auth-card', onSubmit: async (e) => {
     e.preventDefault();

@@ -46,7 +46,8 @@ Lookout parle HTTP sur le port 8080 du conteneur. Placez-le derrière un proxy i
 
 Le proxy doit transmettre les en-têtes `X-Forwarded-Proto` et `X-Forwarded-Host`, ce que font ces outils par
 défaut. Les proxys qui mettent les fichiers statiques en cache ne posent pas de problème : l'adresse des
-fichiers de l'interface change à chaque version.
+fichiers de l'interface change à chaque version. L'en-tête `X-Forwarded-For` sert seulement à limiter les essais de
+connexion : c'est la dernière adresse de la liste, celle que le proxy a constatée, qui compte.
 
 ## Profils
 
@@ -55,16 +56,17 @@ fichiers de l'interface change à chaque version.
 ![La rubrique Profils](../images/fr/reglages-profils.jpg)
 
 - **Créer un profil** : nom, mot de passe provisoire, rôle, et réglages de départ (ceux par défaut, ou une
-  copie d'un autre profil, clés comprises). La personne choisit son propre mot de passe à sa première connexion.
+  copie d'un autre profil, clés comprises). Le prénom et le résumé par courriel (adresse, activation, clé) ne sont
+  jamais copiés. La personne choisit son propre mot de passe à sa première connexion.
 - **Rôles** : *Utilisateur* ou *Administrateur*. Il doit toujours rester au moins un administrateur.
 - **Menu `⋯` d'un profil** :
 
 | Entrée | Effet |
 |---|---|
 | Voir son tableau de bord | Ouvre le tableau de bord du profil en **lecture seule** |
-| Appareils connectés… | Liste des appareils, déconnexion de tous |
+| Appareils connectés… | Liste des appareils ; en déconnecter un, ou tous |
 | Changer le mot de passe… | Le nouveau mot de passe est provisoire ; les appareils du profil sont déconnectés |
-| Remplacer ses réglages par ceux de… | Copie complète d'un autre profil |
+| Remplacer ses réglages par ceux de… | Copie d'un autre profil ; son prénom et son résumé par courriel ne changent pas |
 | Supprimer… | Le dossier du profil est mis de côté (`profiles/supprime-<id>`), pas détruit |
 
 - **Présence** : une pastille verte signale un profil en ligne, avec le nombre d'appareils et la dernière visite.
@@ -72,6 +74,19 @@ fichiers de l'interface change à chaque version.
   profil, et ses clés restent masquées.
 - **Envoyer une section** : depuis le menu `⋯` d'une de vos cartes, *Envoyer à un profil…* dépose une copie
   indépendante chez un ou plusieurs profils. Elle apparaît à leur prochain chargement de la page.
+
+### Mot de passe oublié
+
+Un administrateur donne un nouveau mot de passe provisoire à une autre personne (*Changer le mot de passe…*). Si c'est
+le **seul administrateur** qui a oublié le sien, il se refait sur le serveur, à côté de Lookout en marche :
+
+```bash
+docker exec lookout node server.js reset-password "Nom du profil"
+```
+
+La commande affiche un mot de passe provisoire. Connectez-vous avec lui d'ici une heure : Lookout demande aussitôt d'en
+choisir un autre, et les appareils de ce profil sont déconnectés. Sans nom, elle donne la liste des profils. Les
+réglages ne changent pas.
 
 ## Clés partagées
 
@@ -158,7 +173,7 @@ Quatre moyens, du plus simple au plus complet.
 |---|---|---|
 | *Mes données → Exporter* | La configuration d'un seul profil | Non |
 | *Sauvegarde → Télécharger* | Tous les comptes, profils, listes « à lire plus tard » et clés partagées | Oui |
-| Sauvegardes automatiques (`data/backups/`) | Le même contenu, chaque nuit, quatorze jours gardés | Oui |
+| Sauvegardes automatiques (`data/backups/`, et un second dossier si vous en donnez un) | Le même contenu, chaque nuit, quatorze jours gardés | Oui |
 | Copie du dossier `/data` | Tout, y compris les abonnements aux notifications et les jetons Google | Oui |
 
 ![La rubrique Sauvegarde](../images/fr/reglages-sauvegarde.jpg)
@@ -177,9 +192,26 @@ Quatre moyens, du plus simple au plus complet.
   moment, elle est faite à son prochain démarrage.
 - *Réglages → Sauvegarde* les liste : chacune peut être téléchargée ou restaurée, mot de passe à l'appui.
   *Sauvegarder maintenant* en fait une sur-le-champ, par exemple avant une mise à jour.
-- Ces fichiers contiennent les clés d'API : ils ne sont lisibles que par l'utilisateur du conteneur. Ils se
-  trouvent sur le même disque que le reste ; pour vous protéger d'une panne du serveur, copiez `data/backups/`
-  ailleurs de temps à autre.
+- Ces fichiers contiennent les clés d'API : ils ne sont lisibles que par l'utilisateur du conteneur.
+- **Second dossier** : les sauvegardes se trouvent sur le même disque que le reste. Pour vous protéger d'une panne,
+  donnez au conteneur un dossier d'un autre disque ou d'un partage réseau, et nommez-le dans `LOOKOUT_BACKUP_DIR` :
+  chaque sauvegarde y est recopiée, quatorze y sont gardées, et celles manquées pendant une absence du dossier sont
+  rattrapées. L'utilisateur du conteneur (`1000`) doit pouvoir y écrire, et chaque installation doit avoir le sien.
+
+  ```yaml
+      environment:
+        LOOKOUT_BACKUP_DIR: /backup
+      volumes:
+        - ./data:/data
+        - /mnt/autre-disque/lookout:/backup
+  ```
+
+- Un échec, de la sauvegarde ou de sa copie, est annoncé à l'écran à un administrateur et reste affiché dans
+  *Réglages → Sauvegarde* tant qu'il dure.
+- Elles servent aussi de filet : si un fichier de comptes, de réglages ou de clés partagées est abîmé, Lookout le met
+  de côté (`…-illisible-<date>.json`), reprend son contenu de la dernière sauvegarde et le signale à l'écran. Une liste
+  de comptes illisible ou disparue n'est jamais prise pour une installation neuve : sans sauvegarde où la reprendre,
+  le serveur refuse de démarrer et dit pourquoi dans son journal.
 
 ## Mise à jour
 
@@ -193,7 +225,7 @@ nouvelle version et se recharge d'elle-même, ou le propose si vous êtes en tra
 | Étiquette d'image | Contenu |
 |---|---|
 | `latest` | Dernière version officielle |
-| `2026.11.15` | Une version précise |
+| `2026.11.16` | Une version précise |
 | `test` | Branche de développement, pour essayer avant une version |
 
 ## Ce que contient le dossier de données
@@ -208,7 +240,10 @@ nouvelle version et se recharge d'elle-même, ou le propose si vous êtes en tra
 | `push-keys.json` | Clés du serveur pour les notifications |
 | `geocode.json` | Cache des adresses des trajets |
 | `profiles/<id>/config.json` | Réglages du profil, clés comprises |
-| `profiles/<id>/read.json` | Articles lus |
+| `seen.json` | Moment où chaque article a été reçu (étiquette *Nouveau*) |
+| `bindings.json` | Serveurs à qui chaque jeton a servi (empreintes seulement) |
+| `profiles/<id>/read-state.json` | Articles lus (`read.json` : ancien format, gardé tel quel) |
+| `profiles/<id>/digest.json`, `notify.json` | Derniers envois du résumé par courriel et du résumé du matin |
 | `profiles/<id>/saved.json` | Articles gardés « à lire plus tard » |
 | `profiles/<id>/push.json` | Appareils abonnés aux notifications |
 | `profiles/<id>/google.json` | Jeton du compte Google relié |
@@ -220,14 +255,23 @@ Les trois derniers ne sont jamais nettoyés automatiquement : supprimez-les quan
 
 ## Sécurité
 
-- **Mots de passe** : hachés avec scrypt, jamais enregistrés en clair. Six caractères au moins.
-- **Sessions** : témoin `HttpOnly`, `SameSite=Lax`, valable 400 jours. Elles tombent à la déconnexion ou au
-  changement de mot de passe.
-- **Tentatives de connexion** : après cinq échecs en dix minutes, la source est mise en attente cinq minutes.
+- **Mots de passe** : hachés avec scrypt, jamais enregistrés en clair. Huit caractères au moins pour un nouveau mot de
+  passe ; ceux déjà choisis restent valables.
+- **Sessions** : témoin `HttpOnly`, `SameSite=Lax`, prolongé chaque semaine tant que l'appareil sert. Elles tombent à la
+  déconnexion, au changement de mot de passe, ou après six mois sans visite. Chacun voit ses appareils et peut les
+  déconnecter un à un (*Réglages → Mon compte*).
+- **Tentatives de connexion** : après cinq échecs en dix minutes depuis une adresse, elle est mise en attente cinq
+  minutes. Chaque profil a aussi sa propre limite (trente échecs), quelle que soit l'adresse ; elle ne touche pas les
+  adresses d'où il est déjà connecté.
+- **Fichiers de données** : lisibles par le seul utilisateur du conteneur, et écrits d'un seul coup : une coupure ne
+  laisse jamais de fichier tronqué.
 - **Requêtes venues d'un autre site** : toute requête qui modifie quelque chose doit porter un en-tête que seul
   Lookout ajoute.
 - **Clés et jetons** : en écriture seule. Le serveur ne les renvoie jamais au navigateur ; ils sont absents des
-  exports de profil. Ils sont enregistrés en clair sur le disque : protégez `/data`.
+  exports de profil. Ils sont cachés pendant la saisie, et la page n'en garde rien une fois enregistrés. Ils sont
+  enregistrés en clair sur le disque : protégez `/data`. Un jeton (Home Assistant, en-tête
+  d'une API JSON) ne part que vers le serveur qui l'a déjà accepté ; pour une autre adresse, il faut le ressaisir.
+- **Lecteur d'article** : il n'ouvre jamais une adresse du réseau local, même atteinte par une redirection.
 - **Notifications** : les adresses d'envoi sont limitées aux services d'Apple, Google, Mozilla et Microsoft.
   Un abonnement est lié à la session de l'appareil et disparaît avec elle.
 - **Barrière supplémentaire** : `LOOKOUT_PASSWORD` ajoute une authentification HTTP Basic devant tout le reste.
@@ -239,6 +283,11 @@ Ne publiez pas Lookout directement sur Internet sans HTTPS.
 | Symptôme | Cause probable | Remède |
 |---|---|---|
 | Le conteneur s'arrête : « ne peut pas écrire dans /data » | Dossier créé par Docker au nom de `root` | `sudo chown 1000:1000 /chemin/data` |
+| Le conteneur s'arrête : « ne peut pas lire ou réécrire ces fichiers » | Dossier restauré ou copié sous un autre compte | `sudo chown -R 1000:1000 /chemin/data` ; rien n'a été modifié |
+| Le conteneur s'arrête : « Les comptes ne peuvent pas être lus » | `users.json` abîmé ou absent, sans sauvegarde | Remettre une copie du fichier ; pour repartir à neuf, vider aussi `profiles/` |
+| Mot de passe du seul administrateur oublié | — | `docker exec lookout node server.js reset-password "Nom"` (voir [Mot de passe oublié](#mot-de-passe-oublié)) |
+| « La copie des sauvegardes dans le second dossier a échoué » | Dossier absent, plein ou non accessible en écriture | Vérifier le montage et `sudo chown 1000:1000 /chemin/du/dossier` |
+| « L'adresse du serveur a changé : ressaisissez le jeton » | Adresse modifiée dans une section Home Assistant ou API JSON | Ressaisir le jeton, ou remettre l'ancienne adresse |
 | Beaucoup de sources en erreur en même temps | DNS du conteneur | Vérifier le DNS de Docker (`/etc/docker/daemon.json`) |
 | L'interrupteur des notifications est grisé | Pas de HTTPS, ou app non ouverte depuis l'écran d'accueil (iPhone) | Voir la phrase sous l'interrupteur |
 | Notification d'essai « envoyée », rien n'apparaît | Notifications du navigateur bloquées par le système | Réglages du système → Notifications |

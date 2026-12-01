@@ -102,14 +102,19 @@ export function runOnboarding(app) {
       const [title, intro, content] = STEPS[step]();
       const last = step === count() - 1;
       body.replaceChildren(
-        h('div', { class: 'ob-progress', role: 'progressbar', 'aria-valuemin': '1', 'aria-valuemax': String(count()), 'aria-valuenow': String(step + 1) },
+        h('div', { class: 'ob-progress', role: 'progressbar', 'aria-label': t('Étape {0} sur {1}', step + 1, count()), 'aria-valuemin': '1', 'aria-valuemax': String(count()), 'aria-valuenow': String(step + 1) },
           Array.from({ length: count() }, (_, i) => h('i', { class: i <= step ? 'on' : '' }))),
-        h('h3', {}, title), h('p', {}, intro), ...content.filter(Boolean));
+        h('h3', { id: 'ob-title', tabindex: '-1' }, title), h('p', {}, intro), ...content.filter(Boolean));
       foot.replaceChildren(...[
         h('button', { class: 'btn ob-skip', type: 'button', onClick: () => { if (!applied) { config.general.onboarded = true; app.commit(); close(); } else finish(close); } }, 'Passer'),
-        step > 0 && !applied && h('button', { class: 'btn', type: 'button', onClick: () => { step--; draw(); } }, 'Retour'),
-        h('button', { class: 'btn primary', type: 'button', onClick: () => { if (last) finish(close); else { step++; draw(); } } }, last ? 'Terminer' : 'Continuer')].filter(Boolean));
+        step > 0 && !applied && h('button', { class: 'btn', type: 'button', onClick: () => { step--; go(); } }, 'Retour'),
+        h('button', { class: 'btn primary', type: 'button', onClick: () => { if (last) finish(close); else { step++; go(); } } }, last ? 'Terminer' : 'Continuer')].filter(Boolean));
       body.scrollTop = 0;
+    }
+    /** Étape suivante ou précédente : le titre reçoit le focus, pour qu'un lecteur d'écran l'annonce et que Tab reprenne de là. */
+    function go() {
+      draw();
+      body.querySelector('h3').focus({ preventScroll: true });
     }
     draw();
     return [body, foot];

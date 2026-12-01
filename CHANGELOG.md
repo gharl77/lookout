@@ -2,6 +2,234 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.11.16
+
+### Français
+
+**Vos données**
+
+- **Plusieurs appareils** : un réglage changé sur un appareil n'est plus effacé par un autre resté ouvert. Les deux
+  versions sont réunies, et chaque appareil reçoit en une minute (ou dès qu'on y revient) les réglages, les articles
+  lus et la liste « à lire plus tard » changés ailleurs.
+- **Enregistrement** : si le serveur ne répond pas, l'en-tête le signale et l'enregistrement est retenté. Un changement
+  fait juste avant de fermer la page n'est plus perdu.
+- **Fichier abîmé** : il est mis de côté et repris de la dernière sauvegarde, avec un message à l'écran. Une liste de
+  comptes illisible ou disparue n'ouvre plus l'écran de création de l'administrateur.
+- **Fichiers sans droit de lecture** (après une restauration, par exemple) : le serveur refuse de démarrer en disant
+  lesquels, au lieu de repartir avec des réglages neufs.
+- **Articles lus** : un article reste lu tant qu'il figure dans un fil ; la limite de 4 000 disparaît. Le même article
+  reçu par deux sections est lu partout à la fois. L'état de lecture existant est repris.
+- **Copie de profil** : elle ne reprend plus le résumé par courriel (adresse, activation, clé) ni le prénom.
+- **Section dupliquée** : elle garde ses clés et jetons.
+
+**Sécurité**
+
+- **Connexion** : chaque profil a sa propre limite d'essais, quelle que soit l'adresse annoncée, et le calcul des mots
+  de passe ne fige plus le serveur. Un nouveau mot de passe compte au moins huit caractères.
+- **Jetons** : un jeton déjà accepté par un serveur ne part plus vers une autre adresse sans être ressaisi.
+- **Lecteur d'article** : le réseau local reste hors d'atteinte, quelle que soit l'écriture de l'adresse, et chaque
+  redirection est vérifiée avant d'être suivie.
+- **Fichiers de données** : tous lisibles par le seul serveur, et jamais tronqués par une coupure.
+
+**Lecture**
+
+- **Nouveau** : c'est le moment où Lookout reçoit un article qui compte, pas sa date de publication. Un article paru
+  juste avant votre départ mais arrivé après, ou sans date, est maintenant signalé.
+- **Téléphone** : les boutons *Lire ici* et *À lire plus tard* ne recouvrent plus le titre ; la barre du haut laisse sa
+  place au nom et à l'heure de mise à jour (*Organiser*, *Réglages* et *À lire plus tard* sont dans le menu du compte) ;
+  avec *Titres seulement*, le titre tient sur deux lignes.
+- **Clic du milieu** : il marque l'article comme lu.
+- **Sujets regroupés** : recalculés dès qu'un article arrive, dans n'importe quel fil.
+- **À lire plus tard** : un article est reconnu à son adresse, même quand son identifiant est très long.
+- **Fils** : liens relatifs ou avec apostrophe, entités HTML (ö, ü, í, ñ…), dates en CET, BST ou en français, et noms de
+  balises dans les titres. Deux articles dont l'adresse ne diffère que par un paramètre ne sont plus confondus.
+- **Sites lents** : « Délai d'attente dépassé » au lieu d'un message sans rapport. Une réponse démesurée est refusée.
+
+**Agenda, courriel et notifications**
+
+- **Agenda** : « le deuxième lundi d'octobre », « le dernier jour ouvrable du mois », les répétitions limitées à
+  certains mois, les dates ajoutées et les fuseaux d'Outlook sont justes. *Mettre à jour maintenant* redemande vraiment
+  le calendrier.
+- **Résumé par courriel** : les sujets sont répartis entre toutes les pages ; activé après son heure, il attend le
+  lendemain ; une réponse inutilisable n'est payée qu'une fois et compte dans la dépense ; un résumé déjà payé est remis
+  tel quel si l'envoi avait échoué ; la langue suit celle de votre interface ; la rubrique indique le prochain envoi.
+- **Notifications** : une section de plusieurs milliers d'articles n'est plus annoncée chaque minute ; le résumé du
+  matin n'est plus envoyé deux fois après un redémarrage.
+
+**Compte et sauvegardes**
+
+- **Appareils connectés** : *Mon compte* les montre ; chacun se déconnecte, un à un ou tous les autres d'un coup. Les
+  administrateurs font de même pour un profil. Un appareil inutilisé depuis six mois est déconnecté de lui-même ; un
+  appareil qui sert ne l'est plus jamais par le navigateur.
+- **Mot de passe oublié** : une commande sur le serveur donne un mot de passe provisoire au seul administrateur
+  (`node server.js reset-password "Nom"`).
+- **Second dossier de sauvegarde** : `LOOKOUT_BACKUP_DIR` recopie chaque sauvegarde sur un autre disque ou un partage
+  réseau. Un échec est annoncé à l'écran et affiché, avec sa cause, dans *Réglages → Sauvegarde*.
+- **Messages** : « Sauvegarde faite », « Configuration importée » ou un mot de passe refusé s'affichent à côté du bouton, et
+  non plus au bas de la page ou nulle part. Un message long passe à la ligne ; un message qui attend une réponse n'est
+  plus effacé par le suivant.
+- **Clés et jetons** : cachés pendant la saisie, avec un bouton pour les voir ; la page n'en garde rien une fois
+  enregistrés.
+
+**Écrans étroits et thème sombre**
+
+- **Réglages** : sur un téléphone ou une tablette, une commande ne recouvre plus son libellé, aucun bouton ne déborde et le
+  nom d'une ligue ou d'un profil se lit en entier. Sur une tablette tenue à la verticale, une chose à la fois.
+- **Thème sombre** : le bandeau « Annuler » et le choix actif d'un groupe de boutons se distinguent du fond.
+- **Pointages** : une équipe sans logo ne laisse plus un grand vide (un rectangle blanc dans le thème sombre).
+- **Champs vides** : leur texte d'aide est lisible dans tous les navigateurs.
+
+**Clavier et lisibilité**
+
+- **Fenêtres et menus** : ils prennent le focus, se parcourent avec les flèches et le rendent en se fermant ; ce qui est
+  derrière ne répond plus. Le focus reste en place quand une carte se met à jour.
+- **Articles** : le titre est un lien qui couvre toute la rangée ; les boutons et les autres sources sont à côté, plus
+  dedans. Chaque bouton dit à un lecteur d'écran à quel article il se rapporte.
+- **Contraste** : les textes colorés, les boutons et les étiquettes se lisent quelle que soit la couleur d'accent choisie.
+  Un article lu a un titre gris et plus mince au lieu d'être estompé en entier.
+- **Compteur** : un lecteur d'écran dit « Actualités, 12 nouveaux » et non « Actualités12 ».
+- **Recherche** : les résultats sont alignés à gauche, et leur nombre reste visible.
+- **Organiser** : au clavier, on va d'une carte à l'autre sans traverser tout son contenu.
+- **Prévisions horaires** : elles défilent aussi au clavier, dans tous les navigateurs.
+- **Lecteur d'écran** : la liste des sections, les titres des réglages et les étapes de la première visite sont décrits
+  correctement.
+- **Raccourcis à une touche** : ils se désactivent dans *Réglages → Général*. Les flèches ne changent plus de page pendant
+  qu'on se déplace au clavier dans un article ou une carte.
+
+**Sources et données**
+
+- **Pages** : changer de page, ou y revenir, ne redemande plus ce qui est à jour.
+- **Alertes météo** : les prévisions ne les attendent plus que cinq secondes ; pendant une panne de leur service, les
+  dernières connues restent affichées. Hors du Canada, il n'est plus interrogé.
+- **Pointages** : pendant un match, seules les données du jour sont redemandées chaque minute. L'état d'un match est dit en
+  français (« 7:53 - 1re », « Mi-temps », « Remis »).
+- **Classements** : un tableau indisponible n'efface plus les meneurs ni les équipes suivies.
+- **Fils** : The Guardian répond de nouveau ; un site qui refuse Lookout sous un nom est essayé sous un autre. Un article
+  daté de quelques heures dans le futur ne reste plus en tête. Une page ou un fil piégé ne fige plus le serveur.
+- **Lecteur** : plus de pages se lisent en entier (listes de points, paragraphes coupés par un encadré, balises jamais
+  refermées).
+- **Heures** : « 19 h 26 » dans tous les navigateurs, au lieu de « 19:26 » dans Safari.
+- **Home Assistant** : une scène ou un bouton qui n'a jamais servi peut être lancé.
+- **Anglais** : erreurs du serveur de courriel, recherche de lieux, tailles de fichiers, pourcentages, noms de pages dans
+  les réglages ; le bandeau « Annuler » dit *Undo* et non *Cancel* ; un titre d'article, un nom d'équipe ou d'appareil n'est plus traduit par mégarde. Les pluriels
+  (« 1 profils ») sont justes dans les deux langues.
+
+**Installation**
+
+- **Image** : Node 26 ; `latest` est reconstruite chaque semaine sur une base à jour.
+- **Essais** : toutes les sources de données et l'interface (dans un vrai navigateur) sont vérifiées avant chaque
+  publication.
+
+### English
+
+**Your data**
+
+- **Several devices**: a setting changed on one device is no longer wiped out by another left open. Both versions are
+  merged, and each device receives within a minute (or as soon as you come back to it) the settings, read articles and
+  "read later" list changed elsewhere.
+- **Saving**: if the server does not answer, the header says so and saving is tried again. A change made just before
+  closing the page is no longer lost.
+- **Damaged file**: it is set aside and restored from the latest backup, with a message on screen. An unreadable or
+  missing list of accounts no longer opens the administrator creation screen.
+- **Files without read permission** (after a restore, for example): the server refuses to start and names them, instead
+  of starting over with fresh settings.
+- **Read articles**: an article stays read for as long as it appears in a feed; the limit of 4,000 is gone. An article
+  received by two sections is read everywhere at once. The existing read state is carried over.
+- **Profile copy**: it no longer takes the email summary (address, activation, key) or the first name.
+- **Duplicated section**: it keeps its keys and tokens.
+
+**Security**
+
+- **Sign-in**: each profile has its own limit on attempts, whatever address is claimed, and checking passwords no longer
+  freezes the server. A new password has at least eight characters.
+- **Tokens**: a token already accepted by a server is no longer sent to another address without being entered again.
+- **Article reader**: the local network stays out of reach however the address is written, and each redirect is checked
+  before it is followed.
+- **Data files**: all readable only by the server, and never truncated by an interruption.
+
+**Reading**
+
+- **New**: what counts is when Lookout receives an article, not its publication date. An article published just before
+  you left but received afterwards, or with no date, is now flagged.
+- **Phone**: the *Read here* and *Read later* buttons no longer cover the title; the top bar leaves room for the name and
+  the update time (*Arrange*, *Settings* and *Read later* are in the account menu); with *Titles only*, the title fits on
+  two lines.
+- **Middle click**: it marks the article as read.
+- **Grouped topics**: worked out again as soon as an article arrives, in any feed.
+- **Read later**: an article is recognized by its address, even when its identifier is very long.
+- **Feeds**: relative links or links with an apostrophe, HTML entities (ö, ü, í, ñ…), dates in CET, BST or French, and
+  tag names in titles. Two articles whose addresses differ only by a parameter are no longer mistaken for one another.
+- **Slow sites**: "Request timed out" instead of an unrelated message. An oversized response is refused.
+
+**Calendar, email and notifications**
+
+- **Calendar**: "the second Monday of October", "the last working day of the month", repetitions limited to certain
+  months, added dates and Outlook time zones are right. *Update now* really asks the calendar service again.
+- **Email summary**: topics are shared out between all the pages; turned on after its time, it waits for the next day; an
+  unusable answer is paid for only once and counted in the spending; a summary already paid for is delivered as is if
+  sending had failed; the language follows your interface; the pane shows the next delivery.
+- **Notifications**: a section with several thousand articles is no longer announced every minute; the morning summary is
+  no longer sent twice after a restart.
+
+**Account and backups**
+
+- **Signed-in devices**: *My account* shows them; each can be signed out, one by one or all the others at once.
+  Administrators can do the same for a profile. A device unused for six months is signed out on its own; one in use is no
+  longer ever signed out by the browser.
+- **Forgotten password**: a command on the server gives the only administrator a temporary password
+  (`node server.js reset-password "Name"`).
+- **Second backup folder**: `LOOKOUT_BACKUP_DIR` copies each backup to another disk or a network share. A failure is
+  announced on screen and shown, with its cause, under *Settings → Backup*.
+- **Messages**: "Backup done", "Configuration imported" or a refused password appear next to the button, and no longer at
+  the bottom of the page or nowhere. A long message wraps; a message waiting for an answer is no longer wiped out by the
+  next one.
+- **Keys and tokens**: hidden while being typed, with a button to see them; the page keeps nothing of them once saved.
+
+**Narrow screens and dark theme**
+
+- **Settings**: on a phone or a tablet, a control no longer covers its label, no button overflows and the name of a league or
+  a profile can be read in full. On a tablet held upright, one thing at a time.
+- **Dark theme**: the "Undo" message and the active choice of a group of buttons stand out from the background.
+- **Scores**: a team without a logo no longer leaves a large blank (a white rectangle in the dark theme).
+- **Empty fields**: their hint can be read in every browser.
+
+**Keyboard and readability**
+
+- **Windows and menus**: they take the focus, are browsed with the arrows and give it back when they close; what is behind
+  no longer responds. The focus stays put when a card updates.
+- **Articles**: the title is a link that covers the whole row; the buttons and the other sources are next to it, no longer
+  inside. Each button tells a screen reader which article it belongs to.
+- **Contrast**: coloured text, buttons and labels can be read whatever accent colour is chosen. A read article has a grey,
+  lighter title instead of being faded as a whole.
+- **Counter**: a screen reader says "News, 12 new" and not "News12".
+- **Search**: results are aligned to the left, and their number stays visible.
+- **Arrange**: with the keyboard, you go from one card to the next without crossing all of its content.
+- **Hourly forecast**: it also scrolls with the keyboard, in every browser.
+- **Screen reader**: the list of sections, the headings of the settings and the steps of the first visit are described
+  properly.
+- **Single-key shortcuts**: they can be turned off under *Settings → General*. The arrows no longer change page while you
+  move with the keyboard inside an article or a card.
+
+**Sources and data**
+
+- **Pages**: changing page, or coming back to one, no longer asks again for what is up to date.
+- **Weather alerts**: the forecast waits for them for five seconds at most; while their service is down, the last known
+  ones stay on screen. Outside Canada, it is no longer queried.
+- **Scores**: during a game, only the day's data is requested every minute. In French, the state of a game is now in French.
+- **Standings**: an unavailable table no longer wipes out the leaders or the teams you follow.
+- **Feeds**: The Guardian answers again; a site that refuses Lookout under one name is tried under another. An article dated
+  a few hours in the future no longer stays on top. A booby-trapped page or feed no longer freezes the server.
+- **Reader**: more pages can be read in full (bullet lists, paragraphs cut by a box, tags that are never closed).
+- **Times**: in French, "19 h 26" in every browser instead of "19:26" in Safari.
+- **Home Assistant**: a scene or button that was never used can be run.
+- **English**: mail server errors, place search, file sizes, percentages, page names in the settings; the undo message says
+  *Undo* instead of *Cancel*; an article title, a team or device name is no longer translated by mistake. Plurals ("1 profiles") are right in both languages.
+
+**Installation**
+
+- **Image**: Node 26; `latest` is rebuilt every week on an up-to-date base.
+- **Tests**: every data source and the interface (in a real browser) are checked before each release.
+
 ## 2026.11.15
 
 ### Français

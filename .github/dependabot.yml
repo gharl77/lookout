@@ -1,0 +1,14 @@
+# Une fois par mois, GitHub propose les nouvelles versions de l'image de base et des actions de construction.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']

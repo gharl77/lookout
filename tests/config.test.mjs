@@ -2,7 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalize, defaultConfig, newSection, calendarSource, SECRET_MASK, KINDS, KIND_REFRESH, REFRESH_CHOICES } from '../public/shared.js';
-import { redact, restoreSecrets } from '../lib/secrets.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { redact, restoreSecrets, addressedSecrets } from '../lib/secrets.js';
+import { Bindings } from '../lib/bindings.js';
 import { EN } from '../public/i18n.js';
 
 test('chaque type de section a un intervalle valide et un libellé traduit', () => {
@@ -81,4 +85,66 @@ test('les réglages du résumé par courriel sont bornés et ignorent les sectio
   const d = normalize({ sections: [news, stocks], digest: { enabled: 1, time: '99:00', sections: [news.id, stocks.id, 'inconnue', news.id], points: 40, model: 'autre' } }).digest;
   assert.deepEqual([d.enabled, d.time, d.sections, d.points, d.model], [true, '05:30', [news.id], 10, 'claude-opus-5-5']);
   assert.equal(normalize({ sections: [] }).digest.enabled, false);
+});
+
+test('une section dupliquée garde ses clés', () => {
+  const section = newSection('hass', { id: 'h1' });
+  Object.assign(section.hass, { url: 'http://ha.test:8123', token: 'jeton' });
+  section.calendar.calendars = [{ ...calendarSource('Perso', 'https://exemple.test/secret.ics'), id: 'c1' }];
+  section.api.headers = 'Authorization: Bearer abc';
+  const stored = normalize({ sections: [section] }), copy = { ...structuredClone(redact(stored).sections[0]), id: 'h2', copyOf: 'h1' };
+  copy.calendar.calendars = copy.calendar.calendars.map((c) => ({ ...c, id: 'c2', copyOf: 'c1' }));
+  const out = restoreSecrets(normalize({ sections: [redact(stored).sections[0], copy] }), stored).sections[1];
+  assert.equal(out.hass.token, 'jeton');
+  assert.equal(out.calendar.calendars[0].url, 'https://exemple.test/secret.ics');
+  assert.match(out.api.headers, /Bearer abc/);
+  assert.ok(!('copyOf' in out) && !('copyOf' in out.calendar.calendars[0]));
+});
+
+test('un jeton déjà accepté par un serveur ne part pas vers un autre, à moins d’être ressaisi', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lookout-jetons-')), file = path.join(dir, 'bindings.json');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let bindings = new Bindings(file);
+  bindings.check('jeton', 'http://ha.test:8123');           // jamais servi : libre
+  bindings.confirm('jeton', 'http://ha.test:8123');
+  bindings = new Bindings(file);                            // gardé d'un démarrage à l'autre
+  bindings.check('jeton', 'http://HA.test:8123/');
+  assert.throws(() => bindings.check('jeton', 'http://pirate.test/'), /ressaisissez/);
+  assert.throws(() => bindings.check('jeton', 'http://ha.test:9999/'), /ressaisissez/);
+  bindings.check('autre jeton', 'http://pirate.test/');
+  bindings.typed('jeton');
+  bindings.check('jeton', 'http://nouveau.test/');
+  bindings.confirm('jeton', 'http://nouveau.test/');
+  bindings.check('jeton', 'http://ha.test:8123');           // l'ancienne adresse reste bonne
+  assert.throws(() => bindings.check('jeton', 'http://pirate.test/'), /ressaisissez/);
+  assert.ok(!fs.readFileSync(file, 'utf8').includes('"jeton"'), 'le jeton lui-même n’est pas écrit');
+});
+
+test('seuls les secrets reçus en toutes lettres, dans une section envoyée, comptent comme ressaisis', () => {
+  const section = newSection('hass', { id: 'h1' }), typed = [];
+  Object.assign(section.hass, { url: 'http://ha.test', token: 'jeton' });
+  const stored = normalize({ sections: [section] });
+  restoreSecrets(normalize(redact(stored)), stored, { typed: (x) => typed.push(x) });
+  restoreSecrets(normalize(stored), stored, { typed: (x) => typed.push(x), received: new Set(['autre']) });
+  assert.deepEqual(typed, []);
+  restoreSecrets(normalize(stored), stored, { typed: (x) => typed.push(x), received: new Set(['h1']) });
+  assert.deepEqual(typed, ['jeton']);
+  assert.deepEqual(addressedSecrets(stored.sections[0]), [['jeton', 'http://ha.test']]);
+  const api = newSection('api');
+  Object.assign(api.api, { url: 'https://api.test/x', headers: 'Authorization: Bearer abc\nAccept: application/json' });
+  assert.deepEqual(addressedSecrets(api), [['Bearer abc', 'https://api.test/x'], ['application/json', 'https://api.test/x']]);
+});
+
+test('mise à jour : les jetons déjà en place restent valables à toutes leurs adresses', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lookout-jetons-')), file = path.join(dir, 'bindings.json');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let bindings = new Bindings(file);
+  assert.equal(bindings.fresh, true);
+  // Le même jeton à deux adresses (réseau local et domaine), le même en-tête dans deux sections.
+  bindings.trust([['jeton', 'http://10.0.0.5:8123'], ['jeton', 'https://maison.test'], ['application/json', 'https://a.test/x'], ['application/json', 'https://b.test/y'], ['', 'http://x.test'], ['sans adresse', '']]);
+  bindings.confirm('jeton', 'http://10.0.0.5:8123');
+  bindings = new Bindings(file);
+  assert.equal(bindings.fresh, false);
+  for (const [secret, url] of [['jeton', 'http://10.0.0.5:8123'], ['jeton', 'https://maison.test/'], ['application/json', 'https://a.test/z'], ['application/json', 'https://b.test/z']]) bindings.check(secret, url);
+  assert.throws(() => bindings.check('jeton', 'http://pirate.test'), /ressaisissez/);
 });

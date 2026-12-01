@@ -8,5 +8,7 @@ services:
     environment:
       TZ: America/Toronto
       # LOOKOUT_PASSWORD: change-me   # optional: require a password (user "lookout")
+      # LOOKOUT_BACKUP_DIR: /backup   # optional: copy each nightly backup to a second folder (see volumes)
     volumes:
       - ./data:/data
+      # - /mnt/other-disk/lookout:/backup
