@@ -59,6 +59,9 @@ async function call(pathname, method = 'GET', body) {
 let browser = null;
 try {
   browser = await launchChrome({ base, port: await freePort() });
+  // L'écran de connexion suit la langue du navigateur : elle est fixée, quelle que soit celle de la machine.
+  const { userAgent } = await browser.send('Browser.getVersion');
+  await browser.send('Emulation.setUserAgentOverride', { userAgent, acceptLanguage: 'fr-CA,fr;q=0.9' });
   const { run, until, press, type, click } = browser;
   const focus = () => run(`const el = document.activeElement; return { tag: el.tagName, act: el.dataset.act ?? null, page: el.dataset.page ?? null, label: el.getAttribute('aria-label'), article: el.closest('[data-article]')?.dataset.article ?? null, card: el.closest('.card')?.dataset.id ?? null };`);
   const asked = () => run(`return performance.getEntriesByType('resource').filter((x) => x.name.includes('/api/section/')).length`);
