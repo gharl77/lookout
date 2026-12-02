@@ -235,14 +235,14 @@ something.
 | Image tag | Content |
 |---|---|
 | `latest` | Latest official release |
-| `2026.12.3` | A specific release |
+| `2026.12.4` | A specific release |
 | `test` | Development branch, to try things before a release |
 
 ## What the data folder holds
 
 | File or folder | Content |
 |---|---|
-| `users.json` | Accounts: name, role, password hash (scrypt), passkeys (public half), hash of the share key |
+| `users.json` | Accounts: name, role, password hash (scrypt), passkeys (public half), hashes of the share key and of the MCP key |
 | `sessions.json` | Open sessions (only the token's hash is written) |
 | `shared-keys.json` | Shared keys and the access rules for the Anthropic key |
 | `server.json` | Server settings (address, names at sign-in, new version notice) |
@@ -256,6 +256,9 @@ something.
 | `profiles/<id>/config.json` | The profile's settings, keys included |
 | `seen.json` | When each article was received (*New* label) |
 | `bindings.json` | Servers each token was used with (hashes only) |
+| `pages.json` | Watched pages: the text of each one's last reading (60,000 characters at most) and its last change; forgotten thirty days after its last reading |
+| `rules.json` | When each profile's automatic rules last ran |
+| `transit/` | Transit agencies' schedules: the downloaded GTFS archive (400 MB at most), its index and the prepared schedules of the chosen stops. What no profile uses any more is removed after a day. Can be deleted: everything is downloaded again |
 | `profiles/<id>/read-state.json` | Read articles (`read.json`: previous format, left as is) |
 | `profiles/<id>/digest.json`, `notify.json` | Last deliveries of the email summary and the morning summary, reminders already sent |
 | `profiles/<id>/saved.json`, `texts/` | Articles saved for later, and their text |
@@ -293,12 +296,17 @@ The last three are never cleaned up automatically: delete them when you no longe
   clear text on disk: protect `/data`. A token (Home Assistant, a JSON API header, a mailbox, a CalDAV account, a home service)
   is only ever sent to the server that already accepted it; for another address, it must be entered again. A password inside the
   address of a feed or an API (`https://name:password@…`) is masked too.
+- **MCP key**: that of an assistant (Claude or another), specific to one profile. It allows reading what its dashboard shows, unread
+  mail included, and adding to its lists, its calendar and *Read later*; never deleting anything or touching the settings. The server
+  only keeps its hash; twenty failed attempts from one address put that address on hold, and the key ends when an administrator gives
+  a new password. The `/mcp` address refuses pages from another site. Behind `LOOKOUT_PASSWORD`, the assistant sends the key in the
+  `X-Lookout-Key` header, on top of the global password.
 - **Share key**: that of a shortcut that saves pages. It allows only one thing, adding a page to its profile's list; the server only keeps
   its hash, it follows the same attempt limits as a sign-in, and it ends when an administrator gives a new password.
 - **Unrecognized certificate**: accepted service by service (media, memories, metrics), only if the person ticks it. The key never follows
   a redirect to another machine, and these services' images are designated by a number, never by a path.
 - **What the server visits**: the addresses each profile puts in its sections, including on your local network (monitored services,
-  cameras, Home Assistant, calendars, media, metrics, APIs). Only create profiles for people you would trust on that network.
+  watched pages, cameras, Home Assistant, calendars, media, metrics, APIs, transit schedules). Only create profiles for people you would trust on that network.
 - **Article reader**: it never opens an address on the local network, even when reached through a redirect.
 - **Notifications**: delivery addresses are limited to the services of Apple, Google, Mozilla and Microsoft.
   A subscription is tied to the device's session and disappears with it.
@@ -329,5 +337,9 @@ Do not publish Lookout directly on the Internet without HTTPS.
 | The Google account unlinks every week | Google app left in *Testing* mode | Switch it to *In production* |
 | “Shared Anthropic key not offered to this profile” | Profile not ticked | *Shared keys → Who may use the Anthropic key* |
 | A section does not update any faster | The section's interval | Lower it in the section's settings |
+| “Preparing the … schedule” lasts | First preparation of a large schedule (several minutes on a small server) | Wait: the card updates by itself. The container log says if the archive is unreadable or too large |
+| *Public transit*: “Real time: HTTP error 401” or 403 | Real-time key missing or refused | Check the key; the card shows the scheduled times meanwhile |
+| “Real-time data is out of date” | The agency no longer updates its real-time feed | Nothing to do: the card shows the scheduled times |
+| An MCP assistant gets “Unknown MCP key” | Key replaced or removed; or, behind `LOOKOUT_PASSWORD`, key sent in `Authorization` | Create the key again (*My account → Assistant (MCP)*); behind the global password, use the `X-Lookout-Key` header |
 
 The container log (`docker logs lookout`) names each failing source and each rejected notification.

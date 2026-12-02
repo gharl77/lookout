@@ -2,6 +2,112 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.4
+
+### Français
+
+**Nouveautés**
+
+- **Transport en commun** (nouvelle section) : les prochains passages aux arrêts de votre choix, d'après l'horaire GTFS de la société
+  (STM, exo, STL, RTL, RTC, OC Transpo, TTC, TransLink ou une autre), calculés sur votre serveur et corrigés par son temps réel quand elle
+  le publie : retards, avances, annulations. Les arrêts se cherchent par nom, par rue ou par le numéro affiché ; une station de métro
+  réunit tous ses quais.
+- **L'essentiel** : la couverture complète d'une nouvelle, tous ses articles rangés par média, et, avec une clé Anthropic, ce que tous
+  rapportent, ce que chacun ajoute et où ils divergent. *Écouter les nouvelles* lit celles d'une carte l'une après l'autre, par la voix
+  de l'appareil.
+- **Infolettres** : un dossier de courriel se lit comme un fil, sans que rien n'y change ; chaque message s'ouvre dans le lecteur, sans
+  pixels espions ni lignes de désabonnement.
+- **Pages suivies** (nouvelle section) : ce qui apparaît ou disparaît d'une page web, ou d'une partie de la page, avec notification, au
+  besoin seulement quand certains mots paraissent. Une page sans fil se suit aussi par ses liens d'articles.
+- **Règles automatiques** : selon des mots, garder un article pour plus tard (avec une étiquette), le marquer comme lu ou être prévenu,
+  même quand Lookout est fermé.
+- **Wikipédia du jour** (nouvelle section) : l'image et l'article du jour, les événements de pareille date, les plus lus, en six langues.
+- **Recherche web** (nouvelle section) : une boîte vers le moteur de votre choix (DuckDuckGo, Google, SearXNG…), avec des raccourcis
+  comme « !yt » ou « !w », et les vôtres ; au choix, aussi dans la fenêtre de recherche.
+- **Assistant (MCP)** : Claude ou un autre assistant lit votre tableau de bord pour vous répondre, et ajoute à vos listes, à votre
+  agenda ou à « À lire plus tard », avec une clé propre à chaque profil.
+- **Mesures** : un Prometheus qui suit plusieurs machines les trouve et demande laquelle ; chaque mesure porte le nom de sa machine, et
+  une seule tuile peut les montrer toutes, une ligne chacune, ses seuils jugeant la pire. Modèles pour Windows (*windows_exporter*). Ce
+  qu'une machine ne fournit pas est grisé.
+- **MySpeed** (nouvelle source de mesures) : débit reçu, débit envoyé et latence du dernier test de vitesse, avec la courbe de la journée.
+- **Médias** : ce qui se télécharge (Sonarr, Radarr, Bookshelf), avec sa progression et l'heure de fin prévue, mis à jour toutes les deux
+  minutes pendant un téléchargement ; les livres à paraître (Bookshelf, Readarr).
+- **Code** : une analyse de sécurité (CodeQL) à chaque envoi sur GitHub.
+
+**Corrections**
+
+- **Mesures** : avec plusieurs machines, les modèles *node_exporter* faisaient la moyenne de toutes, ou nommaient les lignes par leur
+  adresse. *Disque* lisait la partition « / », souvent la petite partition du système d'un NAS : il donne maintenant le disque le plus plein, et
+  dit lequel ; *Disques* en montre une ligne par disque. Les modèles *cAdvisor* ne sont plus proposés sans mesures de conteneurs.
+- **Seerr** : une demande terminée s'affiche « Disponible ».
+- **Consultation d'un profil** : un administrateur voit aussi ses affiches et les icônes de ses liens.
+- **Journal des notifications** : après la restauration d'une sauvegarde, c'est celui de la sauvegarde qui s'affiche.
+
+**Sécurité**
+
+- Une clé ou un jeton envoyé en en-tête (section *API JSON*, Home Assistant, courriels) ne suit plus une redirection vers un autre
+  serveur : la demande s'arrête et dit où le service renvoie.
+- Une image d'une section garde son type exact.
+- Les infolettres, les pages suivies et les pages sans fil se lisent vite même mal formées (des milliers de balises jamais refermées) : un
+  message piégé ne peut pas bloquer le serveur.
+- Un horaire de transport en commun démesuré ou piégé (une petite archive qui ferait des centaines de Go une fois décompressée) s'arrête à
+  une borne claire, sans remplir la mémoire.
+
+**Documentation** : les captures ne montrent plus que des médias et des nouvelles inventés ; une capture du journal des notifications
+et une du transport en commun ; les nouveautés dans les trois guides.
+
+### English
+
+**New**
+
+- **Public transit** (new section): the next departures at the stops you choose, from the agency's GTFS schedule (STM, exo, STL, RTL,
+  RTC, OC Transpo, TTC, TransLink or another), worked out on your server and corrected by its real-time feed when it publishes one:
+  delays, early running, cancellations. Stops are searched by name, by street or by the number shown; a metro station gathers all its
+  platforms.
+- **Biggest stories**: the full coverage of a story, all its articles grouped by outlet, and, with an Anthropic key, what they all
+  report, what each one adds and where they differ. *Listen to the stories* reads a card's stories one after another, in the device's
+  voice.
+- **Newsletters**: a mail folder is read like a feed, leaving it unchanged; each message opens in the reader, without tracking pixels or
+  unsubscribe lines.
+- **Watched pages** (new section): what appears on or disappears from a web page, or part of a page, with notifications, if you like
+  only when certain words appear. A page without a feed can also be followed through its article links.
+- **Automatic rules**: based on words, keep an article for later (with a label), mark it as read or be notified, even when Lookout is
+  closed.
+- **Wikipedia today** (new section): the picture and featured article of the day, events on this date, the most read, in six languages.
+- **Web search** (new section): a box to the engine of your choice (DuckDuckGo, Google, SearXNG…), with shortcuts like “!yt” or “!w”,
+  and your own; if you like, in the search window too.
+- **Assistant (MCP)**: Claude or another assistant reads your dashboard to answer you, and adds to your lists, your calendar or *Read
+  later*, with a key specific to each profile.
+- **Metrics**: a Prometheus server that watches several machines has them found and asks which one; each metric bears its machine's
+  name, and a single tile can show them all, one line each, its thresholds judging the worst. Ready-made ones for Windows
+  (*windows_exporter*). What a machine does not provide is greyed out.
+- **MySpeed** (new metrics source): download, upload and latency of the latest speed test, with the day's curve.
+- **Media**: what is downloading (Sonarr, Radarr, Bookshelf), with its progress and expected finish time, refreshed every two minutes
+  while something downloads; upcoming books (Bookshelf, Readarr).
+- **Code**: a security analysis (CodeQL) on every push to GitHub.
+
+**Fixes**
+
+- **Metrics**: with several machines, the *node_exporter* ready-made metrics averaged them all, or named lines by their address. *Disk* read
+  the "/" partition, often a NAS's small system partition: it now gives the fullest disk, and says which one; *Disks* shows one line per
+  disk. The *cAdvisor* ready-made metrics are no longer offered without container metrics.
+- **Seerr**: a completed request shows as “Available”.
+- **Viewing a profile**: an administrator also sees its posters and the icons of its links.
+- **Notification log**: after a backup is restored, the backup's log is the one shown.
+
+**Security**
+
+- A key or token sent in a header (*JSON API* section, Home Assistant, mail) no longer follows a redirect to another server: the request
+  stops and says where the service redirects.
+- An image from a section keeps its exact type.
+- Newsletters, watched pages and pages without a feed are read quickly even when malformed (thousands of never-closed tags): a
+  booby-trapped message cannot stall the server.
+- An oversized or booby-trapped transit schedule (a small archive that would unpack to hundreds of GB) stops at a clear limit, without
+  filling the memory.
+
+**Documentation**: screenshots now only show invented outlets and news; a screenshot of the notification log and one of public
+transit; the new features in all three guides.
+
 ## 2026.12.3
 
 ### Français

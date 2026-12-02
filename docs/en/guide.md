@@ -16,8 +16,10 @@ the [administration guide](administration.md); for external services and their k
 - [Search](#search)
 - [Read later](#read-later)
 - [Reading history](#reading-history)
+- [Automatic rules](#automatic-rules)
 - [Email summary](#email-summary)
 - [Notifications](#notifications)
+- [Assistant (MCP)](#assistant-mcp)
 - [Display mode](#display-mode)
 - [Settings](#settings)
 - [Keyboard shortcuts](#keyboard-shortcuts)
@@ -155,7 +157,7 @@ condition. A card you are using does not vanish under your fingers.
 
 ## Section types
 
-*Add a section* offers twenty types, plus three shortcuts: *YouTube*, *Follow a site or a topic…* and *Feeds by category…*.
+*Add a section* offers twenty-four types, plus three shortcuts: *YouTube*, *Follow a site or a topic…* and *Feeds by category…*.
 
 Wherever an address is expected, `https://` can be left out. Searches and keywords ignore accents and the shape of
 apostrophes: “quebec” finds “Québec”.
@@ -191,6 +193,14 @@ outlets pick it up, and fades with time. Everything happens on your server, with
 ![The Biggest stories card](../images/en/l-essentiel.jpg)
 
 - Each story says how many outlets cover it, and names a few: a click on a name opens its article.
+- **Full coverage**: the number of outlets (or *Full coverage*, in the story's `⋯` menu) shows every article about it, grouped by
+  outlet, each with the time of its first article. *Read them all here* opens them in the reader, from one outlet to the next. With
+  an Anthropic key, *Compare the outlets* reads one article per outlet in full (eight at most) and asks Claude what they all report,
+  what each one adds and where they differ. The answer says how many articles could be read in full, and is to be checked against
+  the articles. Each comparison is billed by use, a few cents at most; it is not redone as long as the articles stay the same.
+- **Listen to the stories** (the card's `⋯` menu): the device's voice reads the stories one after another — the headline, what the
+  feed says about it and how many outlets cover it — in a bar at the bottom of the page: previous, pause, next, stop. The story being
+  read is marked on the card. Everything happens in the browser. A feed card can be listened to the same way.
 - **Period**: 6 to 48 hours. **Outlets needed**: two to six. Two feeds from the same outlet count as one.
 - **Feeds considered**: all, except those you untick. Each section's filters also apply; videos and podcasts are left out.
 - **Notification**, if you like: when three outlets or more cover the same story.
@@ -206,6 +216,7 @@ outlets pick it up, and fades with time. Everything happens on your server, with
 |---|---|
 | A site address (`theverge.com`) | Its feed, or its feeds if it has several: tick the ones you want |
 | A feed address | That feed (RSS, Atom or JSON Feed) |
+| A page without a feed (a site's section that publishes none) | Its article links, if you choose *Follow its links* |
 | A Mastodon or Bluesky account, a subreddit | Its posts |
 | A GitHub repository | Its releases |
 | A YouTube channel, video or playlist | The videos of the channel or playlist |
@@ -213,7 +224,8 @@ outlets pick it up, and fades with time. Everything happens on your server, with
 | The name of a podcast (“Front Burner”, “podcast science”) | The podcast, found in Apple's directory |
 | A few words (“Montreal Canadiens”) | The week's news on that topic, through Google News and Bing News |
 
-The same field adds a source to a feed section. Comment feeds and empty feeds are only offered for want of anything better, and a
+A page without a feed is read again at the section's interval, like a feed: each of its links to an article becomes one, dated from
+when Lookout saw it appear. The same field adds a source to a feed section. Comment feeds and empty feeds are only offered for want of anything better, and a
 name that looks like an address (“Node.js”) gives the news on that topic. Some sites have no feed, or refuse to be read by a
 server; Reddit often limits requests. Lookout says so, and the feed can be added anyway: it will be read as soon as the site
 allows it. A site that stops answering keeps its last articles in the card for a day.
@@ -244,6 +256,17 @@ The latest videos from your channels, as thumbnails. No key is needed.
 - **Play videos inside Lookout**: a click opens the video over the dashboard. `Cmd`-click or `Ctrl`-click opens
   it on youtube.com.
 - **Hide Shorts and live streams**.
+
+### Wikipedia today
+
+What Wikipedia features on its main page, in the language you choose (French, English, Spanish, German, Italian or Portuguese): the
+picture of the day, today's featured article, events on this date and, if you like, yesterday's most-read articles and what is in
+the news. A click opens the page on Wikipedia.
+
+- The card is renewed every day shortly after midnight, server time. Each part can be turned on or off; *Rows per heading* sets how
+  many events or articles each one shows.
+- The featured article only exists in English and German. The most read are yesterday's, as they are, unsorted.
+- The text and pictures stay on Wikipedia and Wikimedia Commons, under their licenses; no key is needed.
 
 ### Weather
 
@@ -288,6 +311,28 @@ roadworks. What merely crosses the route is left out.
 **Alert.** With TomTom or Home Assistant, *Tell me about an unusually long commute* watches your routes on the days and at the
 hours you choose, and sends a notification when one takes at least 5 to 30 minutes longer than usual; at most one per route
 and per day. TomTom knows the usual time for that day and hour; with Home Assistant, Lookout learns it within a few days.
+
+### Public transit
+
+The next departures at the stops you choose: for each line and each direction, the next three departures, in minutes. Hovering
+over a departure shows its time.
+
+![The Public transit card](../images/en/transport.jpg)
+
+- **Agency**: STM (Montréal), exo (commuter trains), STL (Laval), RTL (Longueuil), RTC (Quebec City), OC Transpo (Ottawa), TTC
+  (Toronto), TransLink (Vancouver), or *Other agency*: the address of its GTFS schedule (a `.zip` archive, often in its open data)
+  and, if it publishes one, of its real-time feed (GTFS-realtime).
+- **Schedule**: Lookout downloads the schedule the agency publishes, checks it again every day and works out the next departures
+  itself, with no service in between. The first time, preparing it can take a minute or two: the card says so. If the agency lets
+  its schedule end without publishing a new one, the card says that too.
+- **Real time**: when the agency publishes its predictions, they correct the schedule. A departure in green is given in real time
+  (delay or early running included); a struck-through departure is cancelled. STM, OC Transpo and TransLink ask for a free key (see
+  [Sources and keys](sources.md#public-transit)); without a key, the card shows the scheduled times. With real time, it updates every
+  minute.
+- **Stops**: *Choose stops…* searches by name, by street or by the number shown at the stop; eight stops at most. A bus stop often
+  serves a single direction: choose the one on the side of the street where you get on. A metro station gathers all its platforms.
+  *Lines to keep* (“24, 51”) shows only those; each stop can have the name of your choice.
+- **Look ahead**: from 30 minutes to 3 hours. *Lines per stop* sets how many lines each stop shows.
 
 ### Gas prices
 
@@ -429,12 +474,17 @@ What is coming to your home, from your own services:
 
 | Service | What it gives |
 |---|---|
-| Sonarr, Radarr | Upcoming episodes and movies, and whether they are already there |
+| Sonarr, Radarr | Upcoming episodes and movies, and whether they are already there; what is downloading |
+| Bookshelf (Readarr) | Upcoming books; what is downloading |
 | Emby, Jellyfin | The latest additions |
 | Seerr (Overseerr, Jellyseerr) | Requests, those to approve first |
 
 For each: its address, its API key and, if different, the address to open on click. Lookout's server queries them, read-only; an address
 on your local network is fine. Posters go through it, and the key is only used at the address that accepted it.
+
+**Downloads.** What Sonarr, Radarr and Bookshelf are downloading, with its progress and expected finish time; a whole season fits on one
+line, and what is stuck (blocked import, unreachable client) comes first, in red. The part only appears when something is in progress; it
+can be turned off in the section's settings. While something is downloading, the card refreshes every two minutes.
 
 ### Memories
 
@@ -448,16 +498,44 @@ Numbers, gauges and curves:
 
 | Source | Metrics |
 |---|---|
-| Prometheus | Any PromQL query; ready-made ones for *node_exporter* and *cAdvisor* |
+| Prometheus | Any PromQL query; ready-made ones for *node_exporter* (Linux), *windows_exporter* and *cAdvisor* |
 | Pi-hole (5 or 6) | Queries, share blocked, devices, domains |
 | Portainer | Running, stopped and unhealthy containers, or the state of a given one |
+| MySpeed | Download, upload and latency of the latest speed test, with the day's curve |
 | JSON API | A value, by its path (`data.temperature`) |
+
+**Several machines.** When a Prometheus server watches several, Lookout finds them and asks which one first: each metric added then bears
+its name (*CPU — NAS*). *All of them, one line per machine* gives a single tile, one line per machine, named as in Prometheus; its
+thresholds judge the worst one. What a machine does not provide (no temperature sensor) is greyed out, and what Prometheus does not have
+(the *cAdvisor* ready-made metrics, without container metrics) is not offered.
+
+**Disks.** *Disk* gives the machine's fullest disk, and says which one: on a NAS, the data volume (`/volume1`) is what matters, not the
+small system partition. *Disks* gives one line per disk. Memory-backed disks, system images and Docker mounts are left out, and a disk
+mounted in several places (a NAS's shares) makes a single line.
+
+**UPS.** Go through Home Assistant: its NUT integration gives the battery charge and runtime, which a Home Assistant card shows like any
+other sensor.
 
 - **Display**: a number, a gauge, or a curve of the last 24 hours. A query that returns several series shows them all, with a bar each.
 - **Unit**: free; `bytes`, `bytes/s`, `bits/s` and `duration` are scaled (3.2 GB, 12 d 4 h).
 - **Thresholds**: *warning* and *alert*, above or below. A notification, if you like, on the second reading in a row, and another when it
   is back to normal.
 - Lookout's server must be able to reach these addresses. A self-signed certificate is accepted service by service.
+
+### Web search
+
+A box to search the web: `Enter` opens the chosen engine in a new tab. A word starting with “!” searches elsewhere: “!yt cats” on
+YouTube, “!w Quebec” in Wikipedia, “!gm” in Google Maps, “!gt” in Google Translate… A shortcut Lookout does not know goes to
+DuckDuckGo, which knows thousands of them (“!imdb”, “!amazon”).
+
+- **Engine**: *Settings → General → Web search*: DuckDuckGo, Google, Bing, Brave Search, Startpage, Ecosia, Qwant, Kagi, or the
+  address of your SearXNG or Whoogle instance.
+- **Your shortcuts**: in the same place, a word (“imdb”), a name and an address where `%s` is replaced by the words searched. They
+  come before Lookout's own.
+- **In the search window**: *Also search the web from the search window* adds a row to the magnifying glass's results that searches
+  the web for the same words, shortcuts included; no card is needed for that.
+- On a computer, the box can take the cursor when the page opens. Nothing goes through Lookout's server: the browser opens the
+  engine.
 
 ### Links and services
 
@@ -475,6 +553,19 @@ Your favourite addresses, as tiles or as a list, and the status of your services
   to expire, three days before the end, then once expired.
 - Two services on the same machine, at different paths (`nas/photos`, `nas/music`), each have their own icon. The icon of a
   service that is off is requested again a few minutes later.
+
+### Watched pages
+
+Be told when a web page changes: a price, availability, a notice, a list of listings. At the section's interval (30 minutes by
+default), Lookout's server reads each page again and compares its text with the previous time; the card shows the lines that
+appeared and disappeared, and how long the page has gone unchanged.
+
+- **Page**: a name, its address and, if needed, the **part of the page** to watch, written as in CSS: a tag (`main`), an id
+  (`#price`) or a class (`.listings`). It keeps a time or an ad that changes on every visit from passing for a change.
+- **Only if these words appear** (“in stock, available”): a change that does not make them appear is noted without being reported.
+- **Tell me when it changes**: a notification, if you allowed them (see [Notifications](#notifications)).
+- To follow the new articles of a page without a feed, add its address to a feed section instead (see
+  [Following a site or a topic](#following-a-site-or-a-topic)).
 
 ### Images and cameras
 
@@ -506,6 +597,13 @@ The number of unread messages in your mailboxes and the latest of them. A click 
   the message can be shown too.
 - Messages are never kept on the server's disk, and an administrator who looks at your dashboard does not see them (nor your
   notes). Sent to another profile, a mail section leaves without its password.
+
+**Newsletters.** For a folder where your newsletters are filed (by a rule in your mail, for example “Newsletters”), turn on *Read
+messages as articles*: the messages of the last thirty days, read or not, become articles that open in Lookout's reader, without
+tracking pixels or unsubscribe lines; *Online version* opens the sender's, if there is one. The card then works like a feed card
+(layout, filters, notifications), and its newsletters show up in search, though not in *Biggest stories*. Lookout changes nothing in
+the mailbox: a message read here is read only in Lookout. Images come from the sender, who can see they were requested: turn off
+*Images* to ask nothing of them. A newsletter has no address other than the reader: *Read later* does not keep it.
 
 ## Reading articles
 
@@ -569,6 +667,9 @@ The magnifying glass, or the `/` key, searches the articles of **all** your sect
 events of your calendars, *Read later* and the reading history. With several words, all must be present; accents do not
 matter.
 
+If you turn it on (*Settings → General → Web search*), a row at the top of the results also searches the web for the same words,
+with your engine; a shortcut like “!yt” works there too (see [Web search](#web-search)).
+
 ![Search](../images/en/recherche.jpg)
 
 ## Read later
@@ -599,6 +700,20 @@ on demand. Remove an article, clear the list, or turn the history off under *Set
 as read.
 
 ![The reading history](../images/en/historique.jpg)
+
+## Automatic rules
+
+*Settings → Reading and filters → Automatic rules.* When an article arriving in your feeds contains one of a rule's words, Lookout
+does what the rule asks, even when no page is open:
+
+- **Keep for later**: the article goes into *Read later*, with the chosen label, and its text is kept;
+- **Mark as read**: the article is dimmed everywhere, as if you had read it;
+- **Notify me**: a notification, of the *Followed keywords* kind. More than three articles at once make a single one.
+
+Words are separated by commas and are searched like a section's filters (headline and summary, ignoring accents). A rule applies to
+all your feeds or to a single section, newsletters included (a newsletter is never kept for later, though: it has no address). It
+only takes articles received after it was created, each one once; thirty rules at most. To hide articles, use *Hide everywhere* or a
+section's filters instead.
 
 ## Email summary
 
@@ -657,10 +772,13 @@ An older *Daily summary* card is converted into these settings by itself, then r
 - the **start of a game** of a team you follow, its **final score** and its **goals** (hockey, soccer) if you turn them on;
 - a **big story**, in a *Biggest stories* section where you chose how many outlets it takes;
 - an **episode** of a series you follow; a **gas price** under your threshold;
-- a **new article** in a section where you turned on *Notify about new articles*. Tapping the notification opens the article (inside
+- a **watched page** that changes, if you asked for it;
+- a **new article** in a section where you turned on *Notify about new articles* (*Notify new newsletters*, for a newsletter
+  folder). Tapping the notification opens the article (inside
   Lookout, if that is your choice), marks it as read and adds it to the history. Beyond three new items at once, a single notification
   announces them;
-- an article containing one of your **followed keywords**, in any of your feeds (except YouTube).
+- an article containing one of your **followed keywords**, in any of your feeds (except YouTube), or that an
+  [automatic rule](#automatic-rules) is to report.
 
 **Quiet hours.** During the chosen range (10 p.m. to 7 a.m. by default) nothing is sent, and nothing is sent later to catch up, except
 what is still true: a weather alert, a service or a certificate to look at, a metric, a power outage. Reminders (events, due dates) and
@@ -669,6 +787,8 @@ in the log.
 
 **Log.** The notifications of the last thirty days, two hundred at most: account menu, or the `N` key. A click opens the article or the card.
 Those held back by quiet hours are there too.
+
+![The notification log](../images/en/journal.jpg)
 
 **Morning summary.** At the chosen time, one notification brings together the weather, today's events, due dates and peak demand events,
 and the top headlines of your first sections.
@@ -682,6 +802,25 @@ How quickly an article notification arrives depends on the section's interval.
 **Number of new items.** The same pane sets the number shown in the tab title (new articles) and on the Lookout icon, once added to the
 Home Screen or the Dock (notifications received since it was last opened). On iPhone, the icon only shows a number if notifications are
 allowed.
+
+## Assistant (MCP)
+
+*Settings → My account → Assistant (MCP).* Through the MCP protocol, Claude or another assistant (Claude Desktop, Claude Code,
+Cursor, VS Code…) reads your dashboard to answer you: “What's going on this morning?”, “Do I have an appointment on Thursday?”, “Add
+milk to the grocery list”.
+
+- **MCP key**: *Create* makes a key and opens the how-to, which shows it. It is only shown at that moment: create it again if you no
+  longer have it. *Replace…* or *Remove* cuts off the assistants that used it. Each profile has its own key; the pane says when it
+  was last used.
+- **How to…** gives the command for Claude Code, or the address (`https://…/mcp`) and the header to give other assistants. An
+  assistant that cannot add a header can be given an address that contains the key; it may then show up in a proxy's log.
+- **What the assistant reads**: the glance and the current news, each section, a search of your articles, the calendar, your lists
+  and notes, *Read later*. This includes the sender and subject of your unread mail. What it reads goes to its provider.
+- **What it can do**: add an item to a list or check it off, keep a page for later, add an appointment to a calendar that allows it.
+  It deletes nothing and does not change your settings.
+
+The server must be reachable by the assistant: at home, the local network address is enough for an app on the computer; an
+assistant in the cloud (a custom connector on claude.ai, for example) needs a public HTTPS address.
 
 ## Display mode
 
@@ -712,11 +851,11 @@ answer, the header says so and saving is tried again.
 | Dashboard | Sections and pages | The tree of pages and their sections: add, drag from one page to another, rename or delete a page (`⋯` menu), configure, duplicate or delete each section |
 | | Appearance | Theme, accent colour, backdrop, density, text size, number of columns, tabs on a phone |
 | | Display mode | Duration of each page; start the mode |
-| Preferences | General | Language, units, greeting and glance, offline copy, single-key shortcuts, default update interval |
-| | Reading and filters | Dim read articles; duplicates; history; saving a page from elsewhere; built-in reader; hidden words and followed keywords in every feed |
+| Preferences | General | Language, units, greeting and glance, offline copy, single-key shortcuts, web search (engine and “!” shortcuts), default update interval |
+| | Reading and filters | Dim read articles; duplicates; history; saving a page from elsewhere; built-in reader; hidden words and followed keywords in every feed; automatic rules |
 | | Email summary | Time, days, address, pages and sections covered, model, spending this month; send now |
 | | Notifications | Subscribe this device and choose what it receives; log; choose what triggers a notification; number of new items; quiet hours; morning summary |
-| Account | My account | Password, passkeys, sign-out, signed-in devices |
+| Account | My account | Password, passkeys, sign-out, signed-in devices, an assistant's MCP key |
 | | My data | Export, import or reset your own configuration; go back to a previous version; export or import your feeds (OPML) |
 | — | About | Version, location of your settings, data sources, links |
 
@@ -731,9 +870,9 @@ and dark alike.
 they stay on the server and the page only shows a mask.
 
 **Updating sources.** Each source is queried at most once per interval, even if you reload the page more
-often: this keeps sites from blocking you. The default interval is 30 minutes; scores, commutes, Home Assistant, mail, services and
-metrics use 5 minutes, Biggest stories 10; the calendar, stocks, gas prices, media and Hydro-Québec use 15 minutes, YouTube, standings
-and memories one hour, releases 2 hours. Each section
+often: this keeps sites from blocking you. The default interval is 30 minutes; scores, commutes, public transit, Home Assistant, mail,
+services and metrics use 5 minutes, Biggest stories 10; the calendar, stocks, gas prices, media and Hydro-Québec use 15 minutes, watched
+pages 30, YouTube, standings, memories and Wikipedia one hour, releases 2 hours. Each section
 can have its own. A failing source is retried twice, two minutes apart, then at the normal pace. When data is due for renewal,
 the card first shows what it has, then updates a few seconds later. After a server restart, the last data received is shown
 right away.

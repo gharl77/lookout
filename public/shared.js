@@ -1,6 +1,6 @@
 // Modèle de configuration partagé par le serveur et le navigateur.
 
-import { t } from './i18n.js';
+import { t, getLang } from './i18n.js';
 import { tidyDue } from './due.js';
 
 export function uuid() {
@@ -15,8 +15,10 @@ export function uuid() {
 export const KINDS = {
   feed: { label: 'Fils RSS', detail: 'Articles de un ou plusieurs fils RSS / Atom', icon: 'newspaper.fill', color: '#EF4444', maxItems: 6 },
   top: { label: 'L’essentiel', detail: 'Les nouvelles dont le plus de médias parlent, dans tous vos fils', icon: 'chart.bar.fill', color: '#EF4444', maxItems: 8 },
+  wiki: { label: 'Wikipédia du jour', detail: 'L’image du jour, ce qui s’est passé à pareille date, les articles les plus lus', icon: 'book.fill', color: '#64748B', maxItems: 5 },
   weather: { label: 'Météo', detail: 'Conditions et prévisions (API Open-Meteo)', icon: 'cloud.sun.fill', color: '#0EA5E9', maxItems: 1 },
   commute: { label: 'Trajets', detail: 'Temps de parcours (API OSRM, TomTom ou Home Assistant)', icon: 'car.fill', color: '#10B981', maxItems: 4 },
+  transit: { label: 'Transport en commun', detail: 'Prochains passages aux arrêts de votre choix (horaire GTFS de la société, en temps réel quand elle le publie)', icon: 'tram.fill', color: '#10B981', maxItems: 4 },
   gas: { label: 'Essence', detail: 'Les prix à la pompe autour de vous (Régie de l’énergie du Québec)', icon: 'fuelpump.fill', color: '#0EA5E9', maxItems: 5 },
   sports: { label: 'Pointages sportifs', detail: 'Résultats et matchs à venir (API ESPN, HockeyTech ou API-Sports)', icon: 'sportscourt.fill', color: '#F59E0B', maxItems: 8 },
   standings: { label: 'Classements et statistiques', detail: 'Classement complet et meneurs de vos ligues (ESPN, HockeyTech)', icon: 'trophy.fill', color: '#F59E0B', maxItems: 5 },
@@ -28,14 +30,16 @@ export const KINDS = {
   releases: { label: 'Sorties', detail: 'Films en salle et nouvelles saisons de séries (TMDB, TVmaze)', icon: 'film.fill', color: '#F97316', maxItems: 12 },
   media: { label: 'Médias', detail: 'Épisodes et films à venir, derniers ajouts, demandes (Sonarr, Radarr, Emby, Jellyfin, Seerr)', icon: 'play.tv.fill', color: '#8B5CF6', maxItems: 8 },
   mail: { label: 'Courriels non lus', detail: 'Derniers messages non lus de vos boîtes (IMAP ou JMAP)', icon: 'envelope.fill', color: '#3B82F6', maxItems: 6 },
+  search: { label: 'Recherche web', detail: 'Une boîte pour chercher sur le web, avec des raccourcis comme !yt ou !w (DuckDuckGo, Google, SearXNG…)', icon: 'globe.americas.fill', color: '#3B82F6', maxItems: 1 },
   links: { label: 'Liens et services', detail: 'Vos adresses favorites, avec l’état de vos services', icon: 'square.grid.2x2.fill', color: '#6366F1', maxItems: 24 },
+  watch: { label: 'Pages suivies', detail: 'Être prévenu quand une page web change : un prix, une disponibilité, un avis', icon: 'doc.text.fill', color: '#64748B', maxItems: 8 },
   metrics: { label: 'Mesures', detail: 'Chiffres, jauges et courbes (Prometheus, Pi-hole, Portainer, API JSON)', icon: 'gauge', color: '#6366F1', maxItems: 12 },
   image: { label: 'Images et caméras', detail: 'Webcam, caméra ou image qui se met à jour', icon: 'camera.fill', color: '#64748B', maxItems: 4 },
   photos: { label: 'Souvenirs', detail: 'Vos photos prises ce jour-là, les autres années (Immich)', icon: 'photo.fill', color: '#F97316', maxItems: 12 },
   notes: { label: 'Notes et listes', detail: 'Une note libre, ou une liste à cocher', icon: 'checklist', color: '#F59E0B', maxItems: 30 },
 };
 /** Sections sans source de données : leur contenu est dans les réglages, ou vient directement de son adresse. */
-export const LOCAL_KINDS = new Set(['notes', 'image']);
+export const LOCAL_KINDS = new Set(['notes', 'image', 'search']);
 
 export const SWATCHES = ['#EF4444', '#F97316', '#F59E0B', '#22C55E', '#10B981', '#14B8A6', '#0EA5E9', '#3B82F6', '#6366F1', '#8B5CF6', '#EC4899', '#64748B'];
 
@@ -279,7 +283,7 @@ export const REFRESH_CHOICES = [5, 10, 15, 30, 60, 120];
  * Intervalle propre à un type de section, en minutes ; 0 = suivre l'intervalle par défaut des réglages.
  * Les pointages et les trajets changent vite : ils sont interrogés plus souvent que les nouvelles.
  */
-export const KIND_REFRESH = { feed: 0, weather: 0, api: 0, commute: 5, sports: 5, releases: 120, calendar: 15, hass: 5, stocks: 15, standings: 60, mail: 5, links: 5, image: 0, notes: 0, hydro: 15, top: 10, gas: 15, media: 15, photos: 60, metrics: 5 };
+export const KIND_REFRESH = { search: 0, wiki: 60, watch: 30, feed: 0, weather: 0, api: 0, commute: 5, transit: 5, sports: 5, releases: 120, calendar: 15, hass: 5, stocks: 15, standings: 60, mail: 5, links: 5, image: 0, notes: 0, hydro: 15, top: 10, gas: 15, media: 15, photos: 60, metrics: 5 };
 
 export const PROVIDER_LABELS = { espn: 'ESPN', hockeytech: 'HockeyTech', cfl: 'cfl.ca', apisports: 'API-Sports' };
 
@@ -297,6 +301,10 @@ const GENERAL = { displayName: '', showGreeting: true, showGlance: true, appeara
   keepHistory: true,      // les articles ouverts sont retenus dans l'historique de lecture
   readerDefault: false,   // un clic sur un article l'ouvre dans le lecteur intégré plutôt que dans un nouvel onglet
   muteKeywords: '', highlightKeywords: '',   // filtres appliqués à tous les fils
+  rules: [],              // règles automatiques des articles qui arrivent : garder, marquer comme lu, notifier (voir lib/rules.js)
+  webSearch: true,        // la fenêtre de recherche cherche aussi sur le web (touche Entrée, raccourcis « !yt »)
+  searchEngine: 'duckduckgo', searchURL: '',   // moteur de recherche web ; « custom » : une adresse à soi (SearXNG…)
+  bangs: [],              // raccourcis de recherche à soi : [{ id, bang, name, url }] (voir webSearch)
   displaySeconds: 30,     // mode affichage : durée de chaque page (0 = ne pas changer de page)
   glance: ['weather', 'commute', 'event', 'game', 'peak', 'outage', 'service', 'task'],   // ce que montre le coup d'œil
   notifyAlerts: true, notifyGameStart: true, notifyGameEnd: false,   // ce qui déclenche une notification
@@ -317,11 +325,11 @@ const FEED = { sources: [], layout: 'list', ordering: 'balanced', showImages: tr
 export const GLANCE_ITEMS = [['weather', 'Météo'], ['commute', 'Premier trajet'], ['event', 'Prochain rendez-vous'], ['game', 'Match d’une équipe suivie'], ['peak', 'Événement de pointe'], ['outage', 'Panne de courant'], ['service', 'Service qui ne répond pas'], ['task', 'Échéances du jour']];
 /** Sortes de notifications : [code, nom]. Chaque appareil peut refuser celles qu'il ne veut pas. */
 export const NOTICE_KINDS = [['alert', 'Alertes météo'], ['rain', 'Pluie ou neige qui approche'], ['event', 'Rendez-vous'], ['task', 'Échéances des listes'], ['commute', 'Trajets'], ['hydro', 'Pannes et événements de pointe'], ['service', 'Services surveillés'], ['measure', 'Mesures'],
-  ['match', 'Début et fin des matchs'], ['goal', 'Buts'], ['top', 'Grandes nouvelles'], ['article', 'Nouveaux articles'], ['keyword', 'Mots-clés suivis'], ['show', 'Épisodes des séries suivies'], ['gas', 'Prix de l’essence'], ['brief', 'Résumé du matin']];
+  ['match', 'Début et fin des matchs'], ['goal', 'Buts'], ['top', 'Grandes nouvelles'], ['article', 'Nouveaux articles'], ['keyword', 'Mots-clés suivis'], ['show', 'Épisodes des séries suivies'], ['gas', 'Prix de l’essence'], ['page', 'Pages qui changent'], ['brief', 'Résumé du matin']];
 /** Quand une carte s'affiche : toujours, seulement quand elle a quelque chose à dire, ou certains jours à certaines heures. */
 const WHEN = { mode: 'always', start: '06:00', end: '09:30', days: [1, 2, 3, 4, 5] };
 /** Types de section qui savent dire s'ils ont quelque chose à signaler. */
-export const TELLING_KINDS = new Set(['weather', 'commute', 'sports', 'calendar', 'hass', 'hydro', 'links', 'mail', 'notes', 'metrics', 'media', 'photos', 'top', 'gas']);
+export const TELLING_KINDS = new Set(['weather', 'commute', 'sports', 'calendar', 'hass', 'hydro', 'links', 'mail', 'notes', 'metrics', 'media', 'photos', 'top', 'gas', 'watch']);
 const WEATHER = { locationName: 'Montréal, Québec', latitude: 45.5019, longitude: -73.5674, showDetails: true,
   showHourly: true, hourlyCount: 12, showDaily: true, dailyCount: 7, showAlerts: true,
   showAmounts: true, showAir: true, showRadar: true, showSoon: true, notifyRain: false,   // quantités de neige et de pluie, qualité de l'air, bouton du radar
@@ -600,6 +608,18 @@ export function outletOf(article) {
   const parts = host.split('.');
   return parts.slice(parts.length > 2 && /^(co|com|org|net|gov|gc|gouv|qc|on)$/.test(parts.at(-2)) ? -3 : -2).join('.');
 }
+/** Articles d'une nouvelle, par média : celui du titre d'abord, puis les plus récents. Un même titre ne revient pas deux fois. */
+export function coverageGroups(article) {
+  const all = article.members?.some((m) => m.link) ? article.members.filter((m) => m.link) : [article, ...(article.others ?? [])].filter((a) => a.link);
+  const groups = new Map(), lead = outletOf(article);
+  for (const a of [...all].sort((x, y) => Number(y.id === article.id) - Number(x.id === article.id) || (y.date ?? 0) - (x.date ?? 0))) {
+    const outlet = outletOf(a);
+    if (!groups.has(outlet)) groups.set(outlet, { name: a.source || outlet.replace(/^s:/, ''), articles: [] });
+    const group = groups.get(outlet);
+    if (!group.articles.some((x) => x.link === a.link || x.title === a.title)) group.articles.push(a);
+  }
+  return [...groups].sort(([a], [b]) => Number(b === lead) - Number(a === lead)).map(([, group]) => group);
+}
 
 const CALENDAR = { calendars: [], days: 7, showLocation: true, showEnded: false, remind: 0, view: 'list',
   canAdd: true,                            // on peut y ajouter un rendez-vous (compte CalDAV, Home Assistant)
@@ -625,7 +645,8 @@ const IMAGE = { items: [], seconds: 60 };
 export const imageItem = (name = '', url = '') => ({ id: uuid(), name, url, enabled: true, link: '', proxy: false });
 const NOTES = { mode: 'list', text: '', items: [] };
 export const noteItem = (text = '') => ({ id: uuid(), text, done: false, due: '', time: '', repeat: '', remind: '' });
-const MAIL = { accounts: [], webmail: '', showSender: true, showPreview: false };
+const MAIL = { accounts: [], webmail: '', showSender: true, showPreview: false,
+  letters: false };   // infolettres : les derniers messages du dossier, lus ou non, comme des articles qu'on lit dans le lecteur
 export const mailAccount = () => ({ id: uuid(), name: '', enabled: true, protocol: 'imap', host: '', port: 993, security: 'tls', user: '', password: '', folder: '' });
 /** Offres d'Hydro-Québec qui comptent des événements de pointe (données ouvertes) : [code, nom]. */
 export const HYDRO_OFFERS = [['CPC-D', 'Crédit hivernal (tarif D)'], ['TPC-DPC', 'Tarif Flex D'], ['CPC-G', 'Crédit hivernal (tarif G)'], ['TPC-GPC', 'Tarif Flex G'], ['GDP-Affaires', 'Gestion de la demande (affaires)']];
@@ -643,13 +664,13 @@ export const GAS_TYPES = [['regular', 'Ordinaire'], ['super', 'Super'], ['diesel
 export const GAS_RADIUS = [2, 5, 10, 25, 50];
 const GAS = { locationName: '', latitude: null, longitude: null, precise: false, radius: 5, type: 'regular', sort: 'price', notifyBelow: 0 };
 /** Services de la carte « Médias » : [code, nom, adresse habituelle]. */
-export const MEDIA_SERVICES = [['sonarr', 'Sonarr', 'http://192.168.1.10:8989'], ['radarr', 'Radarr', 'http://192.168.1.10:7878'], ['emby', 'Emby', 'http://192.168.1.10:8096'], ['jellyfin', 'Jellyfin', 'http://192.168.1.10:8096'], ['seerr', 'Seerr (Overseerr, Jellyseerr)', 'http://192.168.1.10:5055']];
-const MEDIA = { services: [], days: 7, showUpcoming: true, showAdded: true, showRequests: true };
+export const MEDIA_SERVICES = [['sonarr', 'Sonarr', 'http://192.168.1.10:8989'], ['radarr', 'Radarr', 'http://192.168.1.10:7878'], ['bookshelf', 'Bookshelf (Readarr)', 'http://192.168.1.10:8787'], ['emby', 'Emby', 'http://192.168.1.10:8096'], ['jellyfin', 'Jellyfin', 'http://192.168.1.10:8096'], ['seerr', 'Seerr (Overseerr, Jellyseerr)', 'http://192.168.1.10:5055']];
+const MEDIA = { services: [], days: 7, showUpcoming: true, showQueue: true, showAdded: true, showRequests: true };
 export const mediaService = (type = 'sonarr') => ({ id: uuid(), type, name: '', url: '', web: '', key: '', enabled: true, insecure: false });   // `web` : adresse à ouvrir dans le navigateur, si ce n'est pas la même
 const PHOTOS = { url: '', web: '', key: '', insecure: false, seconds: 30, showDate: true };
 export const PHOTO_SECONDS = [0, 10, 30, 60, 300];
 /** D'où viennent les mesures : [code, nom, adresse habituelle]. */
-export const METRIC_SOURCES = [['prometheus', 'Prometheus', 'http://192.168.1.10:9090'], ['pihole', 'Pi-hole', 'http://192.168.1.10'], ['portainer', 'Portainer', 'https://192.168.1.10:9443'], ['json', 'API JSON', 'https://exemple.com/api/valeur']];
+export const METRIC_SOURCES = [['prometheus', 'Prometheus', 'http://192.168.1.10:9090'], ['pihole', 'Pi-hole', 'http://192.168.1.10'], ['portainer', 'Portainer', 'https://192.168.1.10:9443'], ['myspeed', 'MySpeed', 'http://192.168.1.10:5216'], ['json', 'API JSON', 'https://exemple.com/api/valeur']];
 const METRICS = { sources: [], items: [] };
 export const metricSource = (type = 'prometheus') => ({ id: uuid(), type, name: '', url: '', key: '', enabled: true, insecure: false });
 export const metricItem = (source = '', values = {}) => ({ id: uuid(), source, name: '', query: '', unit: '', decimals: 1, display: 'number', min: 0, max: 100, warn: null, alert: null, below: false, notify: false, enabled: true, ...values });
@@ -680,11 +701,103 @@ export function metricText(item, value, number) {
   const shown = number(value, item.decimals);
   return unit === '%' ? t('{0} %', shown) : unit === '°' ? `${shown}°` : unit ? `${shown}\u00a0${unit}` : shown;
 }
-const OWN = { links: LINKS, image: IMAGE, notes: NOTES, mail: MAIL, hydro: HYDRO, top: TOP, gas: GAS, media: MEDIA, photos: PHOTOS, metrics: METRICS };
+/** Pages suivies : chacune relue de temps en temps, en entier ou une partie (`part` : « #prix », « .annonces »). `words` : ne compter
+ * que les changements qui font paraître ces mots. */
+const WATCH = { pages: [] };
+export const watchedPage = (name = '', url = '') => ({ id: uuid(), name, url, enabled: true, part: '', words: '', notify: true });
+/** Recherche web : la carte n'a qu'un réglage, le moteur et les raccourcis sont ceux du profil (réglages généraux). */
+const SEARCH = { focus: false };   // curseur dans la boîte dès l'ouverture de la page (sur un ordinateur)
+/** Moteurs de recherche offerts : [code, nom, adresse]. « %s » : les mots cherchés. « custom » : une adresse à soi (SearXNG, Whoogle…). */
+export const SEARCH_ENGINES = [['duckduckgo', 'DuckDuckGo', 'https://duckduckgo.com/?q=%s'], ['google', 'Google', 'https://www.google.com/search?q=%s'],
+  ['bing', 'Bing', 'https://www.bing.com/search?q=%s'], ['brave', 'Brave Search', 'https://search.brave.com/search?q=%s'], ['startpage', 'Startpage', 'https://www.startpage.com/do/search?q=%s'],
+  ['ecosia', 'Ecosia', 'https://www.ecosia.org/search?q=%s'], ['qwant', 'Qwant', 'https://www.qwant.com/?q=%s'], ['kagi', 'Kagi', 'https://kagi.com/search?q=%s'], ['custom', 'Autre adresse (SearXNG, Whoogle…)', '']];
+/**
+ * Raccourcis de recherche connus : [raccourci, nom, adresse]. « {lang} » : la langue de l'interface. Ceux de la personne passent
+ * devant ; un raccourci inconnu part chez DuckDuckGo, qui en connaît des milliers (« !imdb », « !amazon »…).
+ */
+export const BANGS = [['g', 'Google', 'https://www.google.com/search?q=%s'], ['ddg', 'DuckDuckGo', 'https://duckduckgo.com/?q=%s'], ['b', 'Bing', 'https://www.bing.com/search?q=%s'],
+  ['w', 'Wikipédia', 'https://{lang}.wikipedia.org/w/index.php?search=%s'], ['wfr', 'Wikipédia en français', 'https://fr.wikipedia.org/w/index.php?search=%s'], ['wen', 'Wikipédia en anglais', 'https://en.wikipedia.org/w/index.php?search=%s'],
+  ['yt', 'YouTube', 'https://www.youtube.com/results?search_query=%s'], ['gm', 'Google Maps', 'https://www.google.com/maps/search/%s'], ['osm', 'OpenStreetMap', 'https://www.openstreetmap.org/search?query=%s'],
+  ['gi', 'Google Images', 'https://www.google.com/search?tbm=isch&q=%s'], ['gt', 'Google Traduction', 'https://translate.google.com/?sl=auto&op=translate&text=%s'],
+  ['a', 'Amazon', 'https://www.amazon.ca/s?k=%s'], ['gh', 'GitHub', 'https://github.com/search?q=%s'], ['r', 'Reddit', 'https://www.reddit.com/search/?q=%s'],
+  ['rc', 'Radio-Canada', 'https://ici.radio-canada.ca/recherche?q=%s']];
+/** Raccourci tapé : « !yt » -> « yt ». */
+const bangWord = (word) => (/^![\p{L}\p{N}._-]{1,30}$/u.test(word) ? word.slice(1).toLowerCase() : null);
+/** Le moteur du profil : { name, url }. Une adresse à soi sans « %s » reçoit « /search?q=%s » (SearXNG, Whoogle). */
+export function searchEngine(general = {}) {
+  const [id, name, url] = SEARCH_ENGINES.find(([x]) => x === general.searchEngine) ?? SEARCH_ENGINES[0];
+  if (id !== 'custom') return { name, url };
+  const own = String(general.searchURL ?? '').trim();
+  let host;
+  try { host = new URL(own.replaceAll('%s', 'x')).hostname; } catch { host = null; }
+  if (!host || !/^https?:\/\//i.test(own)) return { name: SEARCH_ENGINES[0][1], url: SEARCH_ENGINES[0][2] };
+  return { name: host.replace(/^www\./, ''), url: own.includes('%s') ? own : `${own.replace(/\/+$/, '')}/search?q=%s` };
+}
+/**
+ * Adresse d'une recherche sur le web : { url, name, bang } ou null s'il n'y a rien à chercher. « !yt chats » (ou « chats !yt »)
+ * cherche sur YouTube ; « !yt » seul ouvre YouTube ; sans raccourci, c'est le moteur du profil. `lang` : celle de l'interface.
+ */
+export function webSearch(query, general = {}, lang = 'fr') {
+  const words = String(query ?? '').trim().split(/\s+/).filter(Boolean), at = words.findIndex(bangWord);
+  if (!words.length) return null;
+  const fill = (url, text) => url.replaceAll('{lang}', lang === 'en' ? 'en' : 'fr').replaceAll('%s', encodeURIComponent(text));
+  if (at < 0) { const engine = searchEngine(general); return { url: fill(engine.url, words.join(' ')), name: engine.name, bang: null }; }
+  const bang = bangWord(words[at]), terms = words.filter((_, i) => i !== at).join(' ');
+  const own = (Array.isArray(general.bangs) ? general.bangs : []).find((x) => x.bang === bang && /^https?:\/\//i.test(x.url));
+  const [, name, url] = own ? [own.bang, own.name || own.bang, own.url] : BANGS.find(([x]) => x === bang) ?? [];
+  if (!url) return { url: fill('https://duckduckgo.com/?q=%s', words.join(' ')), name: 'DuckDuckGo', bang };
+  if (!terms) { try { return { url: new URL(fill(url, '')).origin, name, bang }; } catch { return null; } }
+  return { url: fill(url, terms), name, bang };
+}
+/** Un raccourci de recherche à soi : « !mot », un nom, une adresse où « %s » sera remplacé par les mots cherchés. */
+export const searchBang = (bang = '', name = '', url = '') => ({ id: uuid(), bang, name, url });
+/** Wikipédia du jour : la langue de Wikipédia, et ce que la carte montre. L'article du jour n'existe qu'en anglais et en allemand. */
+export const WIKI_LANGS = [['fr', 'Français'], ['en', 'English'], ['es', 'Español'], ['de', 'Deutsch'], ['it', 'Italiano'], ['pt', 'Português']];
+const WIKI = { lang: 'fr', showImage: true, showFeatured: true, showEvents: true, showRead: false, showNews: false };
+/**
+ * Transport en commun : une société de transport (son horaire GTFS et, si elle en publie, son temps réel), les arrêts choisis, et
+ * jusqu'où regarder, en minutes. « custom » : une autre société, par les adresses de ses données ouvertes. La clé du temps réel part
+ * dans l'en-tête `realtimeHeader`, ou dans l'adresse à la place de « {key} ».
+ */
+const TRANSIT = { agency: 'stm', gtfsURL: '', realtimeURL: '', realtimeHeader: '', realtimeKey: '', stops: [], minutes: 60 };
+/**
+ * Un arrêt choisi : son identifiant dans l'horaire, le nom affiché (celui de l'horaire, qu'on peut changer), le numéro affiché à l'arrêt,
+ * et les lignes à garder (« 24, 51 » ; vide : toutes).
+ */
+export const transitStop = (stop = '', name = '', code = '') => ({ id: uuid(), stop, name, code, routes: '', enabled: true });
+export const TRANSIT_MINUTES = [30, 60, 90, 120, 180];
+/**
+ * Sociétés connues : [code, nom, horaire GTFS, temps réel, en-tête de la clé, page où obtenir une clé]. Toutes ces adresses ont été
+ * vérifiées ; une société peut bien sûr en changer, et « Autre société » permet alors de donner la nouvelle.
+ */
+export const TRANSIT_AGENCIES = [
+  ['stm', 'STM (Montréal)', 'https://www.stm.info/sites/default/files/gtfs/gtfs_stm.zip', 'https://api.stm.info/pub/od/gtfs-rt/ic/v2/tripUpdates', 'apiKey', 'https://portail.developpeurs.stm.info/'],
+  ['exo-trains', 'exo – trains de banlieue', 'https://exo.quebec/uploads/ressources-telechargeables/a-propos/donnees-ouvertes/trains/google_transit.zip', '', '', ''],
+  ['stl', 'STL (Laval)', 'https://stlaval.ca/datas/opendata/GTF_STL.zip', '', '', ''],
+  ['rtl', 'RTL (Longueuil)', 'https://www.rtl-longueuil.qc.ca/transit/latestfeed/RTL.zip', '', '', ''],
+  ['rtc', 'RTC (Québec)', 'https://cdn.rtcquebec.ca/Site_Internet/DonneesOuvertes/googletransit.zip', '', '', ''],
+  ['octranspo', 'OC Transpo (Ottawa)', 'https://oct-gtfs-emasagcnfmcgeham.z01.azurefd.net/public-access/GTFSExport.zip', 'https://nextrip-public-api.azure-api.net/octranspo/gtfs-rt-tp/beta/v1/TripUpdates', 'Ocp-Apim-Subscription-Key', 'https://www.octranspo.com/en/plan-your-trip/travel-tools/developers'],
+  ['ttc', 'TTC (Toronto)', 'https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/7795b45e-e65a-4465-81fc-c36b9dfff169/resource/cfb6b2b8-6191-41e3-bda1-b175c51148cb/download/opendata_ttc_schedules.zip', '', '', ''],
+  ['translink', 'TransLink (Vancouver)', 'https://gtfs-static.translink.ca/gtfs/google_transit.zip', 'https://gtfsapi.translink.ca/v3/gtfsrealtime?apikey={key}', '', 'https://www.translink.ca/about-us/doing-business-with-translink/app-developer-resources/gtfs/gtfs-realtime'],
+  ['custom', 'Autre société', '', '', '', ''],
+];
+/** Les données d'une section : celles de la société choisie, ou les adresses données. { id, name, gtfs, realtime, header, keys } */
+export function transitSource(o = {}) {
+  const known = TRANSIT_AGENCIES.find(([id]) => id === o.agency && id !== 'custom');
+  if (known) { const [id, name, gtfs, realtime, header, keys] = known; return { id, name, gtfs, realtime, header, keys }; }
+  return { id: 'custom', name: '', gtfs: String(o.gtfsURL ?? '').trim(), realtime: String(o.realtimeURL ?? '').trim(), header: String(o.realtimeHeader ?? '').trim(), keys: '' };
+}
+/** Le temps réel de cette section demande-t-il une clé ? */
+export const transitNeedsKey = (source) => Boolean(source.realtime) && (Boolean(source.header) || source.realtime.includes('{key}'));
+const OWN = { links: LINKS, image: IMAGE, notes: NOTES, mail: MAIL, hydro: HYDRO, top: TOP, gas: GAS, media: MEDIA, photos: PHOTOS, metrics: METRICS, watch: WATCH, wiki: WIKI, search: SEARCH, transit: TRANSIT };
 /** Intervalles offerts pour une image, en secondes. */
 export const IMAGE_SECONDS = [10, 30, 60, 300, 900, 3600];
 /** Ce qu'une section peut contenir au plus. L'interface s'arrête là et le dit : rien ne se perd sans un mot. */
-export const LIMITS = { links: 60, images: 20, notes: 500, noteItem: 300, note: 20000, mailboxes: 8, entities: 60, symbols: 40, places: 6, services: 8, metrics: 40, shows: 60, labels: 8 };
+export const LIMITS = { bangs: 30, pages: 20, links: 60, images: 20, notes: 500, noteItem: 300, note: 20000, mailboxes: 8, entities: 60, symbols: 40, places: 6, services: 8, metrics: 40, shows: 60, labels: 8, rules: 30, stops: 8 };
+/** Sections dont les données sont des articles (L'essentiel à part) : fils, API JSON, et dossiers d'infolettres. */
+export const articleSection = (s) => s.kind === 'feed' || s.kind === 'api' || (s.kind === 'mail' && s.mail?.letters === true);
+/** Une règle automatique : des mots, une section (ou tous les fils), et ce qu'on fait des articles qui les contiennent. */
+export const articleRule = (words = '') => ({ id: uuid(), words, section: '', keep: true, label: '', read: false, notify: false, enabled: true, created: Date.now() });
 /** Liste pleine : ce qui est déjà coché cède la place, le plus ancien d'abord. Sans élément coché, ce qui dépasse. */
 export function trimNotes(list) {
   const out = [...list];
@@ -741,7 +854,7 @@ function ownOptions(s, raw) {
     o.services = items(o.services, mediaService, LIMITS.services);
     for (const x of o.services) { texts(x, ['name']); texts(x, ['url', 'web'], 2000); texts(x, ['key'], 4000); x.insecure = x.insecure === true; if (!MEDIA_SERVICES.some(([id]) => id === x.type)) x.type = 'sonarr'; }
     if (![1, 3, 7, 14, 30].includes(o.days)) o.days = MEDIA.days;
-    for (const key of ['showUpcoming', 'showAdded', 'showRequests']) o[key] = o[key] !== false;
+    for (const key of ['showUpcoming', 'showQueue', 'showAdded', 'showRequests']) o[key] = o[key] !== false;
   } else if (s.kind === 'photos') {
     texts(o, ['url', 'web'], 2000);
     texts(o, ['key'], 4000);
@@ -761,6 +874,22 @@ function ownOptions(s, raw) {
       for (const key of ['warn', 'alert']) x[key] = x[key] === null || x[key] === '' || !Number.isFinite(Number(x[key])) ? null : Number(x[key]);
       for (const key of ['below', 'notify']) x[key] = x[key] === true;
     }
+  } else if (s.kind === 'search') {
+    o.focus = o.focus === true;
+  } else if (s.kind === 'wiki') {
+    if (!WIKI_LANGS.some(([id]) => id === o.lang)) o.lang = WIKI.lang;
+    for (const key of ['showImage', 'showFeatured', 'showEvents', 'showRead', 'showNews']) o[key] = typeof o[key] === 'boolean' ? o[key] : WIKI[key];
+  } else if (s.kind === 'transit') {
+    if (!TRANSIT_AGENCIES.some(([id]) => id === o.agency)) o.agency = TRANSIT.agency;
+    texts(o, ['gtfsURL', 'realtimeURL'], 2000);
+    texts(o, ['realtimeKey'], 500);
+    o.realtimeHeader = /^[A-Za-z0-9-]{1,100}$/.test(String(o.realtimeHeader ?? '').trim()) ? String(o.realtimeHeader).trim() : '';
+    if (!TRANSIT_MINUTES.includes(o.minutes)) o.minutes = TRANSIT.minutes;
+    o.stops = items(o.stops, transitStop, LIMITS.stops);
+    for (const x of o.stops) { texts(x, ['stop'], 200); texts(x, ['name', 'routes'], 120); texts(x, ['code'], 40); x.enabled = x.enabled !== false; }
+  } else if (s.kind === 'watch') {
+    o.pages = items(o.pages, watchedPage, LIMITS.pages);
+    for (const x of o.pages) { texts(x, ['name', 'part'], 200); texts(x, ['url'], 2000); texts(x, ['words'], 300); x.enabled = x.enabled !== false; x.notify = x.notify !== false; }
   } else {
     o.accounts = items(o.accounts, mailAccount, LIMITS.mailboxes);
     for (const x of o.accounts) {
@@ -771,6 +900,7 @@ function ownOptions(s, raw) {
       x.port = Math.min(65535, Math.max(1, Math.round(Number(x.port)) || 993));
     }
     texts(o, ['webmail']);
+    o.letters = o.letters === true;
   }
 }
 const STOCKS = { symbols: [], showChange: true, curve: '1d' };   // courbe : du jour, du mois, ou aucune
@@ -794,6 +924,7 @@ export const alertName = (alert) => (alertColor(alert) ? `${alert.name} (${alert
 /** Jour d'un instant, dans un fuseau : « 2026-12-01 ». */
 /** Un article s'ouvre-t-il dans Lookout (vidéo, épisode, lecteur choisi par défaut), ou sur son site ? */
 export function opensHere(article, section, general) {
+  if (article.letter) return true;   // une infolettre n'a pas d'autre page que le lecteur
   if (section?.feed?.playInline !== false && (youtubeVideoID(article.link) || article.audio)) return true;
   return Boolean(general?.readerDefault && article.link && !youtubeVideoID(article.link) && article.link !== article.audio);
 }
@@ -928,7 +1059,7 @@ export function buildOPML(config) {
 export function sectionFromFeeds(name, feeds, page) {
   const s = feeds.every((f) => youtubeChannelID(f.url)) ? youtubeSection() : newSection('feed', { title: name });
   Object.assign(s, { title: name || s.title, page });
-  s.feed.sources = feeds.map((f) => feedSource(f.name, f.url));
+  s.feed.sources = feeds.map((f) => ({ ...feedSource(f.name, f.url), ...(f.page ? { page: true } : {}) }));   // `page` : une page sans fil, suivie par ses liens
   return s;
 }
 
@@ -941,6 +1072,8 @@ export function template(kind) {
   if (kind === 'standings') s.standings.leagues = [league('LNH', 'hockey/nhl')];
   if (kind === 'links') s.links.items = [['Radio-Canada', 'https://ici.radio-canada.ca/'], ['Wikipédia', 'https://fr.wikipedia.org/'], ['GitHub', 'https://github.com/']].map(([name, url]) => linkItem(name, url));
   if (kind === 'mail') s.mail.accounts = [mailAccount()];
+  if (kind === 'watch') s.watch.pages = [watchedPage()];
+  if (kind === 'wiki') s.wiki.lang = getLang();
   if (kind === 'stocks') s.stocks.symbols = [['S&P/TSX', '^GSPTSE'], ['S&P 500', '^GSPC'], ['USD → CAD', 'USDCAD=X'], ['EUR → CAD', 'EURCAD=X']].map(([name, symbol]) => stockSymbol(symbol, name));
   if (kind === 'api') {
     s.title = 'Hacker News';
@@ -1021,6 +1154,12 @@ export function normalize(input) {
   if (!['', 'mine', 'all'].includes(config.general.notifyGoals)) config.general.notifyGoals = '';
   config.general.glance = (Array.isArray(config.general.glance) ? config.general.glance : GENERAL.glance).filter((x, i, all) => GLANCE_ITEMS.some(([id]) => id === x) && all.indexOf(x) === i);
   for (const [key, fallback] of [['quietStart', GENERAL.quietStart], ['quietEnd', GENERAL.quietEnd], ['morningTime', GENERAL.morningTime]]) config.general[key] = clockTime(config.general[key], fallback);
+  // Recherche web : un moteur offert, et des raccourcis faits d'un mot sans espace ni « ! ».
+  config.general.webSearch = config.general.webSearch !== false;
+  if (!SEARCH_ENGINES.some(([id]) => id === config.general.searchEngine)) config.general.searchEngine = GENERAL.searchEngine;
+  config.general.searchURL = String(config.general.searchURL ?? '').trim().slice(0, 2000);
+  config.general.bangs = items(config.general.bangs, () => searchBang(), LIMITS.bangs).map((x) => ({ id: x.id, bang: String(x.bang ?? '').replace(/^!+/, '').replace(/\s+/g, '').toLowerCase().slice(0, 30),
+    name: String(x.name ?? '').slice(0, 80), url: String(x.url ?? '').trim().slice(0, 2000) }));
   for (const raw of input.sections) {
     if (!raw || !KINDS[raw.kind]) continue;
     const s = newSection(raw.kind, { ...raw });
@@ -1088,6 +1227,11 @@ export function normalize(input) {
     if (!config.pages.some((p) => p.id === s.page)) s.page = config.pages[0].id;   // page inconnue ou supprimée
     config.sections.push(s);
   }
+  // Règles automatiques. Celle d'une section disparue ne s'étend pas à tous les fils : elle s'arrête.
+  config.general.rules = items(config.general.rules, () => articleRule(), LIMITS.rules).map((r) => ({ id: r.id, words: String(r.words ?? '').slice(0, 300),
+    section: typeof r.section === 'string' ? r.section.slice(0, 100) : '', keep: r.keep === true, label: String(r.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 30),
+    read: r.read === true, notify: r.notify === true, enabled: r.enabled !== false, created: Number(r.created) || 0 }));
+  for (const r of config.general.rules) if (r.section && !config.sections.some((s) => s.id === r.section)) Object.assign(r, { section: '', enabled: false });
   // Résumé par courriel. Une ancienne carte « Résumé du jour » est convertie en ces réglages, puis disparaît.
   const legacy = input.sections.find((raw) => raw?.kind === 'summary');
   const digest = { ...DIGEST, ...(input.digest && typeof input.digest === 'object' ? input.digest : legacy ? digestFromLegacy(legacy, config.sections) : {}) };
@@ -1125,11 +1269,14 @@ export function fetchSignature(s, units) {
     : s.kind === 'stocks' ? [s.stocks.symbols.map((x) => [x.id, x.symbol, x.enabled]), s.stocks.curve]
     : s.kind === 'top' ? [s.top.hours, s.top.min, s.top.exclude]
     : s.kind === 'gas' ? [s.gas.latitude, s.gas.longitude, s.gas.radius, s.gas.type, s.gas.sort]
-    : s.kind === 'media' ? [s.media.services, s.media.days, s.media.showUpcoming, s.media.showAdded, s.media.showRequests]
+    : s.kind === 'media' ? [s.media.services, s.media.days, s.media.showUpcoming, s.media.showQueue, s.media.showAdded, s.media.showRequests]
     : s.kind === 'photos' ? [s.photos.url, s.photos.key, s.photos.insecure]
     : s.kind === 'metrics' ? [s.metrics.sources, s.metrics.items.map((x) => [x.id, x.source, x.query, x.enabled, x.display])]
     : s.kind === 'links' ? [s.links.check, s.links.items.map((x) => [x.id, x.url, x.enabled, x.check, x.checkURL])]
-    : s.kind === 'mail' ? s.mail.accounts
+    : s.kind === 'watch' ? s.watch.pages.map((x) => [x.id, x.url, x.part, x.words, x.enabled])
+    : s.kind === 'wiki' ? [s.wiki.lang]
+    : s.kind === 'transit' ? [transitSource(s.transit), s.transit.realtimeKey, s.transit.stops.map((x) => [x.stop, x.routes, x.enabled]), s.transit.minutes]
+    : s.kind === 'mail' ? [s.mail.accounts, s.mail.letters]
     : s.kind === 'hydro' ? [s.hydro.latitude, s.hydro.longitude, s.hydro.radius, s.hydro.showOutages, s.hydro.showPlanned, s.hydro.offer]
     : LOCAL_KINDS.has(s.kind) ? []
     : [s.api, s.title];

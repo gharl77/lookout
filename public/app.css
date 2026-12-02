@@ -329,7 +329,12 @@ button.notice-main { cursor: pointer; } button.notice-main:hover { background: v
   .media .rows.grid.posters { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); }   /* trois affiches par colonne : la grille tient dans une colonne */
 }
 .media-part > h3 { margin: 0 0 4px; font-size: calc(12px * var(--ts)); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text2); }
-.media .shows { margin-bottom: 0; } .media .day-label { margin-top: 4px; text-transform: none; letter-spacing: 0; }
+.media .shows { margin-bottom: 0; }
+/* Téléchargements : une barre fine sous le titre ; en pause ou en importation, elle pâlit ; un problème se voit en rouge. */
+.show.download .dl-state { white-space: normal; }
+.show.download .bar { display: block; height: 4px; margin-top: 5px; border-radius: 2px; background: var(--fill); overflow: hidden; } .show.download .bar > span { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
+.show.download.is-paused .bar > span, .show.download.is-importing .bar > span { background: var(--text2); opacity: 0.5; }
+.show.download.is-problem .dl-state { color: var(--danger); } .show.download.is-problem .bar > span { background: var(--danger); } .media .day-label { margin-top: 4px; text-transform: none; letter-spacing: 0; }
 .show .have { flex: none; color: #16a34a; font-size: calc(16px * var(--ts)); display: grid; } :root[data-theme="dark"] .show .have { color: #4ade80; }
 .show .state { flex: none; padding: 2px 8px; border-radius: 999px; background: var(--fill); color: var(--text2); font-size: calc(12px * var(--ts)); white-space: nowrap; }
 .show .state.is-warn { background: color-mix(in srgb, var(--warning) 14%, transparent); color: var(--warning); } .show .state.is-alert { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); } .show .state.is-ok { background: color-mix(in srgb, #16a34a 14%, transparent); color: #166534; } :root[data-theme="dark"] .show .state.is-ok { color: #4ade80; }
@@ -429,6 +434,14 @@ button.m-day:hover { background: var(--hover); }
 .see-all:hover { background: var(--hover); }
 .a-outlets { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 999px; background: var(--fill); color: var(--text); font-size: calc(11px * var(--ts)); font-weight: 600; line-height: 1.6; }
 .compact .a-outlets { margin-right: 0; }
+/* Le nombre de médias ouvre la couverture complète : au-dessus du lien de la rangée, qui la couvre toute. */
+button.a-outlets { position: relative; z-index: 1; border: 0; font-family: inherit; cursor: pointer; }
+button.a-outlets:hover { background: color-mix(in srgb, var(--accent) 22%, var(--fill)); color: var(--accent-text); }
+button.a-outlets:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+.story-list .story-item a { padding: 6px 0 8px; }
+.story-list .story-item .a-summary { font-size: calc(13px * var(--ts)); }
+.story-compare h3 + ul, .story-compare h3 + p { margin-bottom: 10px; }
+.story-compare p { margin: 0; }
 .dialog.browse { width: min(880px, calc(100vw - 32px)); height: calc(100dvh - 48px); display: flex; flex-direction: column; gap: 10px; padding: 16px 0 0; overflow: hidden; }
 .browse-head, .browse-tools, .dialog.browse > .actions { padding: 0 18px; }
 .browse-head { display: flex; align-items: center; gap: 10px; }
@@ -573,6 +586,57 @@ body.is-dragging .card:not(.dragging) { pointer-events: none; }
   vertical-align: 1px; color: var(--on-accent); background: var(--accent-fill); font-variant-numeric: tabular-nums; }
 .page-tab .new-count { margin-left: 7px; vertical-align: 0; }
 .page-tab[aria-current="page"] .new-count { background: var(--on-accent); color: var(--accent-fill); }
+/* Pages suivies : les lignes apparues (+) et disparues (−) au dernier changement. */
+.watch-page { display: flex; flex-direction: column; gap: 2px; }
+.watch-line { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(13px * var(--ts)); color: var(--text2); }
+.watch-line.add::before { content: '+ '; color: var(--success); font-weight: 700; }
+.watch-line.del::before { content: '− '; color: var(--danger); font-weight: 700; }
+.watch-line.del { text-decoration: line-through; text-decoration-color: var(--text3); }
+.watch-line.more { color: var(--text3); }
+.watch-error { color: var(--warning); }
+/* Recherche web */
+.search-card { display: flex; align-items: center; gap: 6px; }
+.search-web .a-title { color: var(--accent-text); }
+.search-web .a-title svg { width: 1em; height: 1em; vertical-align: -0.12em; }
+.search-card .search-box { flex: 1; min-width: 0; font-size: max(16px, calc(15px * var(--ts))); }
+.search-hint { margin: 4px 0 0; min-height: 1.3em; color: var(--accent-text); }
+.search-hint:empty { display: none; }
+/* Wikipédia du jour */
+/* Transport en commun : arrêt par arrêt, une ligne par ligne et direction, les prochains départs à droite. */
+.transit { display: flex; flex-direction: column; gap: 12px; }
+.transit-stop { display: flex; flex-direction: column; gap: 4px; }
+.transit-stop h3 { margin: 0; display: flex; align-items: baseline; gap: 8px; font-size: calc(13px * var(--ts)); font-weight: 600; color: var(--text2); }
+.transit-stop h3 > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transit-stop h3 small { flex: none; font-weight: 400; color: var(--text3); font-variant-numeric: tabular-nums; }
+.transit-lines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.transit-lines li { display: flex; align-items: center; gap: 10px; padding: calc(3px + var(--row-gap) / 2) 0; font-size: calc(14px * var(--ts)); }
+.transit-lines li + li { border-top: 0.5px solid var(--sep); }
+.transit-route { flex: none; min-width: 2.4em; padding: 2px 6px; border-radius: 6px; text-align: center; font-weight: 700; font-size: calc(13px * var(--ts)); font-variant-numeric: tabular-nums; background: var(--fill); color: var(--text); }
+.transit-route.colored { background: var(--route); color: var(--route-text); }
+.transit-sign { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transit-times { flex: none; display: flex; gap: 10px; font-variant-numeric: tabular-nums; }
+.transit-times > span { white-space: nowrap; color: var(--text2); }
+.transit-times > span:first-child { color: var(--text); font-weight: 600; }
+.transit-times > .live { color: var(--success); }
+.transit-times > span.live:first-child { color: var(--success); }
+.transit-times > .cancelled { color: var(--danger); text-decoration: line-through; }
+.pick small.transit-found { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; white-space: normal; }   /* plus précis que « .pick small », qui le mettrait en bloc */
+.pick .transit-chip { flex: none; display: inline-flex; align-items: center; gap: 3px; }   /* « .pick span » les étirerait */
+.transit-chip .transit-route { flex: none; min-width: 0; padding: 0 4px; border-radius: 4px; font-size: calc(11px * var(--ts)); }
+.wiki { display: flex; flex-direction: column; gap: 10px; }
+.wiki-image { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.wiki-image img { display: block; width: 100%; height: auto; max-height: 280px; object-fit: cover; border-radius: 12px; background: var(--fill); }
+.wiki-image figcaption { display: flex; flex-direction: column; gap: 2px; font-size: calc(12.5px * var(--ts)); color: var(--text2); }
+.wiki-caption { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.wiki-part { display: flex; flex-direction: column; gap: 2px; }
+.wiki-part h3 { margin: 0 0 2px; font-size: calc(12px * var(--ts)); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text2); }
+.wiki-featured { display: flex; gap: 10px; align-items: flex-start; color: inherit; text-decoration: none; }
+.wiki-featured img { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; flex: none; background: var(--fill); }
+.wiki-text, .wiki-line { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.wiki-extract { font-size: calc(13px * var(--ts)); color: var(--text2); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.wiki-row { display: flex; gap: 10px; align-items: baseline; padding: calc(3px + var(--row-gap) / 2) 0; color: inherit; text-decoration: none; font-size: calc(14px * var(--ts)); }
+a.wiki-row:hover .wiki-line, .wiki-featured:hover .a-title { text-decoration: underline; }
+.wiki-year { flex: none; min-width: 2.8em; font-variant-numeric: tabular-nums; font-weight: 600; font-size: calc(13px * var(--ts)); color: var(--accent-text); }
 .new-pill { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 999px; font-size: calc(10.5px * var(--ts)); font-weight: 700; line-height: 1.6;
   letter-spacing: 0.02em; text-transform: uppercase; color: var(--accent-text); background: color-mix(in srgb, var(--accent) 16%, transparent); flex: none; }
 
@@ -730,6 +794,9 @@ a.link-tile[href]:hover { background: var(--hover); }
 .player-time { flex: none; min-width: 38px; font-size: calc(12px * var(--ts)); color: var(--text2); font-variant-numeric: tabular-nums; }
 .player-time:last-child { text-align: right; }
 .player-close { grid-column: 4; grid-row: 1; }
+/* Écoute de L'essentiel : la nouvelle lue, sur sa carte. */
+.article-row.spoken { background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 10px; }
+.player.briefing .player-cover[hidden] + .player-text { grid-column: 1 / 3; }
 body.has-player main { padding-bottom: 130px; }
 body.has-player .toast { bottom: calc(118px + env(safe-area-inset-bottom)); }
 @media (max-width: 560px) { .player { grid-template-columns: auto minmax(0, 1fr) auto; } .player-cover { width: 38px; height: 38px; grid-row: 1; } .player-keys { grid-column: 1 / 4; grid-row: 3; justify-content: center; gap: 14px; } .player-line { grid-column: 1 / 4; grid-row: 2; } .player-close { grid-column: 3; }
@@ -1033,6 +1100,10 @@ select.field { width: auto; max-width: 100%; padding-right: 26px; appearance: no
 .item.top { align-items: flex-start; }
 .item .fields .check-line { gap: 7px; margin-top: 3px; }
 .item .fields .check-line input[type=checkbox] { width: 15px; height: 15px; margin: 0; flex: none; accent-color: var(--accent); }
+.rule .rule-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.transit-urls .sub-line .lbl { flex: none; min-width: 9.5em; font-size: calc(12.5px * var(--ts)); color: var(--text2); }
+.transit-urls .sub-line input { flex: 1; }
+.rule .sub-line .lbl { font-size: calc(13px * var(--ts)); color: var(--text2); margin-right: 8px; }
 .item .fields .check-line span { flex: none; }
 .item .fields .check-line .sub { flex: 1; min-width: 60px; }
 .item .fields .pair { gap: 8px; }

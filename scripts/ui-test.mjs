@@ -12,8 +12,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchChrome, sleep } from './browser.mjs';
-import { KINDS, newPage, newSection, feedSource, youtubeSection, league, hassEntity, commuteRoute, calendarSource, stockSymbol, linkItem, imageItem, noteItem, mailAccount, mediaService, metricSource, metricItem, followedShow } from '../public/shared.js';
+import { KINDS, newPage, newSection, feedSource, youtubeSection, league, hassEntity, commuteRoute, calendarSource, stockSymbol, linkItem, imageItem, noteItem, mailAccount, mediaService, metricSource, metricItem, followedShow, watchedPage } from '../public/shared.js';
 import { dateKey } from '../public/due.js';
+import { zip } from '../tests/fixtures/gtfs.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const ACCOUNT = { name: 'Alex', password: 'essai-interface-1' };
@@ -27,15 +28,37 @@ function check(what, ok, detail = '') {
 }
 const step = (title) => console.log(`\n${title}`);
 
+// --- Transport en commun : un autobus aux 10 minutes, jour et nuit (trajet « à fréquence ») ---
+const GTFS = zip([
+  ['agency.txt', 'agency_id,agency_name,agency_url,agency_timezone\nE,Transport d’essai,https://exemple.test,America/Toronto\n'],
+  ['routes.txt', 'route_id,agency_id,route_short_name,route_long_name,route_type,route_color,route_text_color\nR7,E,7,Des Pins,3,009EE0,FFFFFF\n'],
+  ['stops.txt', 'stop_id,stop_code,stop_name,stop_lat,stop_lon,location_type,parent_station\nP1,50001,Des Pins / Du Parc,0,0,0,\nP2,50002,Terminus des Pins,0,0,0,\n'],
+  ['trips.txt', 'route_id,service_id,trip_id,trip_headsign,direction_id\nR7,TOUS,B7,Ouest,0\n'],
+  ['stop_times.txt', 'trip_id,arrival_time,departure_time,stop_id,stop_sequence\nB7,00:00:00,00:00:00,P1,1\nB7,00:10:00,00:10:00,P2,2\n'],
+  ['frequencies.txt', 'trip_id,start_time,end_time,headway_secs\nB7,00:00:00,24:00:00,600\n'],
+  ['calendar.txt', 'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nTOUS,1,1,1,1,1,1,1,20200101,20991231\n'],
+]);
+
 // --- Fils : trois sources, douze articles chacune, dont un commun aux deux premières ---
 const feeds = http.createServer((q, r) => {
+  // L'horaire de transport, et une page à suivre.
+  if (q.url === '/gtfs.zip') { r.writeHead(200, { 'Content-Type': 'application/zip' }); return r.end(GTFS); }
+  if (q.url === '/suivie') { r.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return r.end('<html><head><title>Billets</title></head><body><main><h1>Billets du concert</h1><ul><li>Vendredi : complet</li><li>Samedi : 12 billets</li></ul></main></body></html>'); }
   // Un site qui annonce son fil, et une image : pour « Suivre un site » et les cartes d'images.
   if (q.url === '/site') { r.writeHead(200, { 'Content-Type': 'text/html' }); return r.end('<html><head><title>Un site</title><link rel="alternate" type="application/rss+xml" title="Le fil du site" href="/fil/7"></head><body></body></html>'); }
   if (q.url.startsWith('/image')) { r.writeHead(200, { 'Content-Type': 'image/png' }); return r.end(fs.readFileSync(path.join(ROOT, 'public', 'lookout-180.png'))); }
   if (q.url === '/service') return r.end('ok');
   // Une page à garder, et une maison : Sonarr, Immich, une API de mesures.
   if (q.url === '/page') { r.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return r.end(`<html><head><title>Une recette de tourtière</title></head><body><article><h1>Une recette de tourtière</h1>${'<p>Mélanger la viande hachée, les oignons et les épices, puis laisser mijoter à feu doux pendant une bonne demi-heure.</p>'.repeat(8)}</article></body></html>`); }
-  const url = new URL(q.url, 'http://x'), keyed = q.headers['x-api-key'] === 'cle-maison', reply = (value) => { r.writeHead(keyed || url.pathname === '/mesures' ? 200 : 401, { 'Content-Type': 'application/json' }); return r.end(JSON.stringify(value)); };
+  const url = new URL(q.url, 'http://x'), keyed = q.headers['x-api-key'] === 'cle-maison', reply = (value) => { r.writeHead(keyed || url.pathname === '/mesures' || url.pathname.startsWith('/prom/') ? 200 : 401, { 'Content-Type': 'application/json' }); return r.end(JSON.stringify(value)); };
+  // Un téléchargement en cours ; un Prometheus qui suit deux machines (la seconde sans capteur de température).
+  if (url.pathname === '/sonarr/api/v3/queue') return reply({ records: [{ id: 5, downloadId: 'd5', series: { title: 'La série du soir' }, episode: { seasonNumber: 2, episodeNumber: 4, title: 'La suite' }, size: 100, sizeleft: 38, status: 'downloading', trackedDownloadState: 'downloading', estimatedCompletionTime: new Date(Date.now() + 30 * 60e3).toISOString() }] });
+  if (url.pathname === '/prom/api/v1/query') {
+    const query = url.searchParams.get('query') ?? '', vector = (list) => ({ status: 'success', data: { resultType: 'vector', result: list.map(([metric, value]) => ({ metric, value: [Date.now() / 1000, String(value)] })) } });
+    const machines = [{ job: 'Maison', instance: 'maison:9100', nodename: 'maison' }, { job: 'NAS', instance: 'nas:9100', nodename: 'nas' }];
+    return reply(query === 'node_uname_info' ? vector(machines.map((m) => [m, 1])) : query.includes('windows_os_info') || query.includes('container_cpu_usage_seconds_total') ? vector([]) : query.includes('node_hwmon_temp_celsius') && query.startsWith('count') ? vector([[{ instance: 'maison:9100' }, 2]])
+      : query.startsWith('count by (instance) (node_filesystem') ? vector(machines.map((m) => [{ instance: m.instance }, 1])) : vector([[{}, 12]]));
+  }
   if (url.pathname === '/sonarr/api/v3/calendar') return reply([{ id: 1, seriesId: 7, seasonNumber: 2, episodeNumber: 3, title: 'Le retour', airDateUtc: new Date(Date.now() + 3600e3).toISOString(), hasFile: true, series: { title: 'La série du soir', titleSlug: 'la-serie', network: 'ICI Télé' } }]);
   if (/^\/sonarr\/api\/v3\/mediacover\/7\/|^\/immich\/api\/assets\/.*\/thumbnail$/.test(url.pathname)) { r.writeHead(keyed ? 200 : 401, { 'Content-Type': 'image/png' }); return r.end(fs.readFileSync(path.join(ROOT, 'public', 'lookout-180.png'))); }
   if (url.pathname === '/immich/api/memories') return reply([2021, 2019].map((year, i) => ({ type: 'on_this_day', data: { year }, assets: [{ id: `00000000-0000-4000-8000-00000000000${i}`, type: 'IMAGE', localDateTime: `${year}-12-01T10:00:00.000Z` }] })));
@@ -46,6 +69,14 @@ const feeds = http.createServer((q, r) => {
     return r.end(['BEGIN:VCALENDAR', ...event('a', 'Réunion d’équipe', 5, 65, 'X-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij'), ...event('b', 'Dentiste', 24 * 60, 25 * 60, 'LOCATION:123\\, rue des Érables', 'DESCRIPTION:Apporter la carte.\\nPlan : https://exemple.test/plan'), 'END:VCALENDAR'].join('\r\n'));
   }
   const n = Number(/\d+/.exec(q.url)?.[0] ?? 0), now = Date.now();
+  // Les fils 20 et 21 sont deux médias (deux sites) qui racontent une même nouvelle, chacun à sa façon (un titre repris mot pour mot
+  // serait une dépêche, qui ne compte pas comme un second média) : pour L'essentiel et sa couverture complète.
+  if (n >= 20) {
+    const titles = n === 20 ? ['Le nouveau pont du port ouvrira au printemps', 'Les pommiers fleurissent tôt cette année'] : ['Le nouveau pont du port ouvrira ses voies au printemps', 'Un orchestre de jeunes part en tournée'];
+    const site = n === 20 ? 'courrier-essai.test' : 'gazette-essai.test';
+    r.writeHead(200, { 'Content-Type': 'application/rss+xml; charset=utf-8' });
+    return r.end(`<rss><channel><title>Média ${n}</title>${titles.map((title, i) => `<item><title>${title}</title><link>https://${site}/${i}</link><guid>m${n}-${i}</guid><description>Ce que le média ${n} en dit.</description><pubDate>${new Date(now - (i + 1) * 900e3 - n * 1000).toUTCString()}</pubDate></item>`).join('')}</channel></rss>`);
+  }
   const items = Array.from({ length: 12 }, (_, i) => {
     const shared = i === 0 && n < 2, title = shared ? 'Une tempête de neige paralyse la région de Québec' : `Nouvelle numéro ${i} du fil ${n}, avec un titre assez long pour être coupé sur deux lignes au moins`;
     return `<item><title>${title}</title><link>http://127.0.0.1/${n}/${i}</link><guid>${n}-${i}</guid><description>Chapeau de la nouvelle ${i}.</description><pubDate>${new Date(now - (i + 1) * 600e3 - n * 1000).toUTCString()}</pubDate></item>`;
@@ -436,7 +467,7 @@ try {
   const put = (kind, title, fill) => { const x = newSection(kind, { title, page: fresh.id }); fill?.(x); seventh.sections.push(x); return x; };
   const top = put('top', 'Grands titres', (x) => { x.top.min = 2; }), due = put('notes', 'À faire', (x) => { x.notes.items = [{ ...noteItem('Sortir le bac'), due: dateKey(new Date(Date.now() - 864e5)), repeat: 'week', remind: 'eve' }, { ...noteItem('Plus tard'), due: dateKey(new Date(Date.now() + 40 * 864e5)) }]; });
   const media = put('media', 'Médias', (x) => { x.media.services = [{ ...mediaService('sonarr'), url: `${H}/sonarr`, key: 'cle-maison' }]; }), memories = put('photos', 'Souvenirs', (x) => Object.assign(x.photos, { url: `${H}/immich`, key: 'cle-maison', seconds: 0 }));
-  const gauges = put('metrics', 'Mesures', (x) => { const m = { ...metricSource('json'), url: `${H}/mesures` }; x.metrics.sources = [m]; x.metrics.items = [metricItem(m.id, { name: 'Disque', query: 'disque', unit: '%', decimals: 0, display: 'gauge', warn: 80, alert: 90 }), metricItem(m.id, { name: 'Salon', query: 'salon', unit: '°C' })]; });
+  const gauges = put('metrics', 'Mesures', (x) => { const m = { ...metricSource('json'), url: `${H}/mesures` }; x.metrics.sources = [m, { ...metricSource('prometheus'), url: `${H}/prom` }]; x.metrics.items = [metricItem(m.id, { name: 'Disque', query: 'disque', unit: '%', decimals: 0, display: 'gauge', warn: 80, alert: 90 }), metricItem(m.id, { name: 'Salon', query: 'salon', unit: '°C' })]; });
   const quietCard = put('links', 'Tout va bien', (x) => { x.when.mode = 'useful'; x.links.items = [linkItem('Ici', `${H}/service`)]; }), nightCard = put('notes', 'La nuit', (x) => { const hour = new Date().getHours(), two = (n) => String(n % 24).padStart(2, '0'); x.notes.items = [noteItem('Dormir')]; x.when = { mode: 'hours', start: `${two(hour + 5)}:00`, end: `${two(hour + 6)}:00`, days: [0, 1, 2, 3, 4, 5, 6] }; });
   const month = put('calendar', 'Mon mois', (x) => { x.calendar.view = 'month'; x.calendar.calendars = [calendarSource('Perso', `${H}/agenda.ics`)]; });
   seventh.pages.push(fresh);
@@ -462,7 +493,27 @@ try {
   await run(`document.querySelector('${card(memories)} [aria-label="Photo suivante"]').click()`);
   await until(`document.querySelector('.memory-at').textContent === '2 / 2'`, 'photo suivante');
   check('une affiche et des souvenirs', /Il y a \d+ ans/.test(await run(`return document.querySelector('.memory-text').textContent`)));
+  check('un téléchargement en cours : sa progression et l’heure de fin', await run(`const row = document.querySelector('${card(media)} .show.download'); return Boolean(row) && /62.%/.test(row.textContent) && /fin vers/.test(row.textContent) && row.querySelector('[role=progressbar]').getAttribute('aria-valuenow') === '62'`));
+  const mediaNow = await call(`/api/section/${media.id}`);
+  check('une carte Médias qui télécharge se met à jour toutes les deux minutes', mediaNow.nextUpdateAt - mediaNow.updatedAt <= 2 * 60e3 + 1000, `${Math.round((mediaNow.nextUpdateAt - mediaNow.updatedAt) / 1000)} s`);
   check('une mesure au-dessus de son seuil', await run(`const m = document.querySelector('${card(gauges)} .metric.is-alert'); return /93.%/.test(m.textContent) && m.querySelector('[role=meter]').getAttribute('aria-valuenow') === '93.4'`));
+  // Mesures : un Prometheus qui suit deux machines. On choisit la machine, puis la mesure ; ce qu'elle ne fournit pas est grisé.
+  await run(`document.querySelector('${card(gauges)} [data-act=options]').click()`);
+  await until(`document.querySelector('.menu')`, 'menu de la carte Mesures');
+  await run(`[...document.querySelectorAll('.menu button')].find((x) => /^Configurer/.test(x.textContent)).click()`);
+  await until(`[...document.querySelectorAll('.settings button')].some((x) => x.textContent.trim() === 'Prometheus')`, 'réglages de la carte Mesures');
+  await run(`[...document.querySelectorAll('.settings button')].find((x) => x.textContent.trim() === 'Prometheus').click()`);
+  await until(`[...document.querySelectorAll('.menu button')].some((x) => x.textContent.startsWith('NAS'))`, 'machines du Prometheus');
+  check('les machines d’un Prometheus, et toutes à la fois', await run(`const items = [...document.querySelectorAll('.menu button')].map((x) => x.textContent); return items.some((x) => x.startsWith('Maison')) && items.some((x) => x.startsWith('NAS')) && items.some((x) => /Toutes, une ligne par machine/.test(x))`));
+  check('sans mesures de conteneurs, pas de modèles cAdvisor', await run(`const menu = document.querySelector('.menu'); return !/cAdvisor/.test(menu.textContent) && /Cibles en panne/.test(menu.textContent)`));
+  await run(`[...document.querySelectorAll('.menu button')].find((x) => x.textContent.startsWith('NAS')).click()`);
+  await until(`[...document.querySelectorAll('.menu button')].some((x) => x.textContent.startsWith('Processeur — NAS'))`, 'mesures de la machine');
+  check('ce qu’une machine ne fournit pas est grisé', await run(`const b = [...document.querySelectorAll('.menu button')].find((x) => x.textContent.startsWith('Température — NAS')); return Boolean(b) && b.disabled && /Aucune donnée/.test(b.textContent)`));
+  await run(`[...document.querySelectorAll('.menu button')].find((x) => x.textContent.startsWith('Processeur — NAS')).click()`);
+  const addedMetric = async () => (await call('/api/config')).sections.find((x) => x.id === gauges.id).metrics.items.find((x) => x.name === 'Processeur — NAS');
+  for (let i = 0; i < 30 && !(await addedMetric()); i++) await sleep(150);
+  check('la mesure ajoutée vise sa machine', (await addedMetric())?.query.includes('instance="nas:9100"'), (await addedMetric())?.query);
+  await press('Escape');
   // Échéances : en retard, reportée une fois cochée, et l'on peut annuler.
   const dues = async () => (await call('/api/config')).sections.find((x) => x.id === due.id).notes.items.map((x) => x.due);
   check('une échéance en retard', await run(`return document.querySelector('${card(due)} .due.late') !== null`));
@@ -546,6 +597,123 @@ try {
   eighth.pages = eighth.pages.filter((x) => x.id !== fresh.id);
   eighth.general.groupTopics = true;
   await call('/api/config', 'PUT', eighth);
+  await run(`localStorage.setItem('lookout.page', '${config.pages[0].id}')`);
+
+  step('Nouvelles et lecture, et outils');
+  const ninth = await call('/api/config'), tools = newPage('Outils');
+  const place = (kind, title, fill) => { const x = newSection(kind, { title, page: tools.id }); fill?.(x); ninth.sections.push(x); return x; };
+  place('feed', 'Deux médias', (x) => { x.feed.sources = [feedSource('Le Courrier', `${H}/fil/20`), feedSource('La Gazette', `${H}/fil/21`)]; });
+  const essential = place('top', 'Grands titres', (x) => { x.top.min = 2; }), watched = place('watch', 'Pages suivies', (x) => { x.watch.pages = [watchedPage('Billets du concert', `${H}/suivie`)]; });
+  const wikiCard = place('wiki', 'Wikipédia du jour'), bus = place('transit', 'Autobus', (x) => Object.assign(x.transit, { agency: 'custom', gtfsURL: `${H}/gtfs.zip` })), web = place('search', 'Recherche web');
+  ninth.pages.push(tools);
+  await call('/api/config', 'PUT', ninth);
+  // Wikipédia ne se joint pas d'ici : la page reçoit le flux du jour tel que le serveur le lui donnerait.
+  const today = dateKey(), wikiPayload = { kind: 'wiki', error: null, sourceErrors: {}, updatedAt: Date.now(), nextUpdateAt: Date.now() + 3600e3,
+    wiki: { lang: 'fr', day: today, date: today, image: null, featured: { title: 'Le castor', url: 'https://fr.wikipedia.org/wiki/Castor', description: 'Rongeur semi-aquatique', extract: 'Le castor est un grand rongeur.', image: null },
+      events: [{ year: 1867, text: 'Un événement d’essai.', url: 'https://fr.wikipedia.org/wiki/1867', page: '1867' }], read: [], news: [] } };
+  const { identifier } = await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: `{ const real = window.fetch, answer = ${JSON.stringify(JSON.stringify(wikiPayload))};
+    window.fetch = (u, o) => (String(u).startsWith('/api/section/${wikiCard.id}') ? Promise.resolve(new Response(answer, { headers: { 'Content-Type': 'application/json' } })) : real(u, o)); }` });
+  await browser.open('/', 600);
+  await settled();
+  await run(`document.querySelector('.page-tab[data-page="${tools.id}"]').click()`);
+  for (const [what, selector] of [['page suivie', `${card(watched)} .watch-page`], ['Wikipédia du jour', `${card(wikiCard)} .wiki`], ['nouvelle de L’essentiel', `${card(essential)} [data-act=story]`], ['carte Transport en commun', `${card(bus)} .hint`]]) {
+    await until(`document.querySelector('${selector}')`, `${what} : ${selector}`, 20000);
+  }
+  check('Pages suivies, Wikipédia du jour et Transport en commun ont leur carte, pas un squelette', await run(`return ['${watched.id}', '${wikiCard.id}', '${bus.id}'].every((id) => !document.querySelector('.card[data-id="' + id + '"] .skeleton'))
+    && document.querySelector('${card(watched)} .watch-page .a-title').textContent === 'Billets du concert' && document.querySelector('${card(wikiCard)} .wiki-featured').textContent.includes('Le castor')`));
+  await audit('page des outils');
+  // Recherche web : « !w » mène à Wikipédia, dans un nouvel onglet.
+  await run(`window.opened = []; window.open = (url) => { window.opened.push(url); return null; }; document.querySelector('${card(web)} .search-box').focus()`);
+  await type('!w Québec');
+  await until(`document.querySelector('${card(web)} .search-hint').textContent.includes('Wikipédia')`, 'raccourci reconnu');
+  await press('Enter');
+  check('la recherche web suit son raccourci (« !w ») et ouvre un onglet', (await run(`return window.opened.join()`)) === 'https://fr.wikipedia.org/w/index.php?search=Qu%C3%A9bec', await run(`return window.opened.join()`));
+  // Couverture complète : les articles d'une nouvelle de L'essentiel, rangés par média.
+  await run(`document.querySelector('${card(essential)} [data-act=story]').click()`);
+  await until(`document.querySelectorAll('.dialog .story-list .day-label').length >= 2`, 'couverture complète');
+  check('la couverture complète d’une nouvelle montre ses articles, par média', await run(`const d = document.querySelector('.dialog'); return d.querySelectorAll('.story-item').length === 2 && d.querySelectorAll('.day-label').length === 2 && d.textContent.includes('Le nouveau pont du port ouvrira ses voies au printemps') && d.textContent.includes('Le nouveau pont du port ouvrira au printemps')`));
+  await audit('couverture complète');
+  await press('Escape');
+  await until(`!document.querySelector('.dialog')`, 'couverture fermée');
+  // Écouter les nouvelles : la voix de l'appareil est remplacée ici, et elle ne finit jamais sa phrase.
+  await run(`window.said = []; Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { getVoices: () => [{ lang: 'fr-CA', localService: true, name: 'Essai' }], cancel() {}, pause() {}, resume() {}, speak(line) { window.said.push(line.text); }, addEventListener() {} } });
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+    document.querySelector('${card(essential)} [data-act=options]').click();`);
+  await until(`[...document.querySelectorAll('.menu button')].some((x) => x.textContent.includes('Écouter les nouvelles'))`, 'menu de L’essentiel');
+  await run(`[...document.querySelectorAll('.menu button')].find((x) => x.textContent.includes('Écouter les nouvelles')).click()`);
+  await until(`document.querySelector('.player.briefing') && window.said.length > 0`, 'écoute des nouvelles');
+  check('« Écouter les nouvelles » lit la nouvelle de la carte, et la barre la nomme', (await run(`return window.said[0]`)).includes('Le nouveau pont du port ouvrira') && (await run(`return document.querySelector('.player.briefing').textContent`)).includes('Le nouveau pont'), await run(`return window.said.join(' | ')`));
+  await audit('écoute des nouvelles');
+  await run(`document.querySelector('.player.briefing .player-close').click()`);
+  await until(`!document.querySelector('.player.briefing')`, 'écoute arrêtée');
+  // Transport en commun : un arrêt se cherche dans l'horaire de la société, puis la carte montre ses prochains passages.
+  await run(`document.querySelector('${card(bus)} [data-act=options]').click()`);
+  await until(`document.querySelector('.menu')`, 'menu de la carte Transport');
+  await run(`[...document.querySelectorAll('.menu button')].find((x) => /^Configurer/.test(x.textContent)).click()`);
+  await until(`[...document.querySelectorAll('.settings button')].some((x) => x.textContent.includes('Choisir des arrêts'))`, 'réglages du transport');
+  await audit('réglages du transport en commun');
+  await run(`[...document.querySelectorAll('.settings button')].find((x) => x.textContent.includes('Choisir des arrêts')).click()`);
+  await until(`document.querySelector('.dialog input[aria-label="Chercher un arrêt"]')`, 'choix des arrêts');
+  await run(`document.querySelector('.dialog input[aria-label="Chercher un arrêt"]').focus()`);
+  await type('pins parc');
+  const found = `[...document.querySelectorAll('.dialog .pick')].find((x) => x.textContent.includes('Des Pins / Du Parc'))`;
+  await until(found, 'arrêt trouvé', 30000);
+  check('un arrêt se trouve par ses rues, avec son numéro et ses lignes', await run(`const b = ${found}; return b.textContent.includes('arrêt 50001') && b.querySelector('.transit-route')?.textContent === '7' && b.textContent.includes('Ouest')`));
+  await audit('choix des arrêts');
+  await run(`${found}.click()`);
+  await until(`document.querySelector('.dialog .pick[aria-checked="true"]')`, 'arrêt choisi');
+  await run(`[...document.querySelectorAll('.dialog .btn.primary')].find((x) => x.textContent.trim() === 'Terminé').click()`);
+  await until(`!document.querySelector('.dialog input[aria-label="Chercher un arrêt"]')`, 'choix fermé');
+  const stopsNow = async () => (await call('/api/config')).sections.find((x) => x.id === bus.id).transit.stops.map((x) => `${x.stop} ${x.name} ${x.code}`).join();
+  for (let i = 0; i < 30 && (await stopsNow()) === ''; i++) await sleep(150);
+  check('l’arrêt choisi est gardé', (await stopsNow()) === 'P1 Des Pins / Du Parc 50001', await stopsNow());
+  await press('Escape');
+  await until(`document.querySelector('${card(bus)} .transit-stop .transit-lines li')`, 'prochains passages', 40000);
+  check('la carte Transport en commun montre les prochains passages de l’arrêt', await run(`const c = document.querySelector('${card(bus)}'); return c.querySelector('.transit-stop h3').textContent.includes('Des Pins / Du Parc') && c.querySelector('.transit-route').textContent === '7'
+    && c.querySelector('.transit-sign').textContent === 'Ouest' && c.querySelectorAll('.transit-times > span').length >= 3 && c.textContent.includes('Transport d’essai')`));
+  // Règles automatiques, dans « Lecture et filtres ».
+  await run(`document.getElementById('btn-settings').click()`);
+  await until(`document.querySelector('.s-nav-item')`, 'réglages');
+  await run(`[...document.querySelectorAll('.s-nav-item')].find((x) => x.textContent.trim() === 'Lecture et filtres').click()`);
+  await until(`[...document.querySelectorAll('.settings button')].some((x) => x.textContent.includes('Ajouter une règle'))`, 'règles automatiques');
+  await run(`[...document.querySelectorAll('.settings button')].find((x) => x.textContent.includes('Ajouter une règle')).click()`);
+  await until(`document.querySelector('.settings input[aria-label="Mots de la règle"]')`, 'nouvelle règle');
+  await run(`document.querySelector('.settings input[aria-label="Mots de la règle"]').focus()`);
+  await type('pont');
+  await audit('règles automatiques');
+  const rulesNow = async () => (await call('/api/config')).general.rules ?? [];
+  for (let i = 0; i < 30 && !(await rulesNow()).some((x) => x.words === 'pont'); i++) await sleep(150);
+  check('une règle automatique s’ajoute : ses mots, et « Garder pour plus tard »', (await rulesNow()).some((x) => x.words === 'pont' && x.keep && x.enabled), await rulesNow());
+  // Assistant (MCP) : une clé se crée dans « Mon compte », et un assistant s'en sert pour lire le tableau de bord.
+  await run(`[...document.querySelectorAll('.s-nav-item')].find((x) => x.textContent.trim() === 'Mon compte').click()`);
+  const inMcp = `[...([...document.querySelectorAll('.settings .group')].find((g) => g.querySelector('h3')?.textContent.trim() === 'Assistant (MCP)')?.querySelectorAll('button') ?? [])]`;
+  await until(`${inMcp}.some((x) => x.textContent.trim() === 'Créer')`, 'clé MCP à créer');
+  await run(`${inMcp}.find((x) => x.textContent.trim() === 'Créer').click()`);
+  await until(`document.querySelector('.dialog .copy-row code')`, 'marche à suivre de l’assistant');
+  await audit('brancher un assistant');
+  const mcpKey = await run(`return [...document.querySelectorAll('.dialog .copy-row code')].map((x) => x.textContent.split('/mcp/')[1]).find(Boolean)`);
+  check('la clé MCP est dans la marche à suivre, et pas dans les réglages', typeof mcpKey === 'string' && mcpKey.length >= 20 && !JSON.stringify(await call('/api/config')).includes(mcpKey));
+  const rpc = async (method, params = {}) => {
+    const response = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${mcpKey}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+    return { status: response.status, ...(await response.json().catch(() => ({}))) };
+  };
+  const listed = await rpc('tools/list');
+  check('un assistant lit les outils de Lookout avec cette clé', listed.result?.tools?.some((x) => x.name === 'get_briefing'), listed.status);
+  const sections = await rpc('tools/call', { name: 'list_sections', arguments: {} });
+  check('et les sections du tableau de bord', JSON.stringify(sections.result ?? {}).includes('Pages suivies'), sections.status);
+  await run(`[...document.querySelectorAll('.dialog .btn.primary')].find((x) => x.textContent.trim() === 'Fermer').click()`);
+  await until(`${inMcp}.some((x) => x.textContent.trim() === 'Retirer')`, 'clé MCP à retirer');
+  await run(`${inMcp}.find((x) => x.textContent.trim() === 'Retirer').click()`);
+  for (let i = 0; i < 30 && (await rpc('tools/list')).status !== 401; i++) await sleep(150);
+  check('une clé retirée ne donne plus accès', (await rpc('tools/list')).status === 401);
+  await press('Escape');
+  // La suite attend les mêmes pages qu'avant, sans règle.
+  await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+  const tenth = await call('/api/config');
+  tenth.sections = tenth.sections.filter((x) => x.page !== tools.id);
+  tenth.pages = tenth.pages.filter((x) => x.id !== tools.id);
+  tenth.general.rules = [];
+  await call('/api/config', 'PUT', tenth);
   await run(`localStorage.setItem('lookout.page', '${config.pages[0].id}')`);
 
   step('Téléphone');

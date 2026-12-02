@@ -378,6 +378,8 @@ await check('maison : clés jamais renvoyées, photos cachées à un administrat
   const view = { headers: { 'X-View-As': me.id } };
   expect((await (await request(`/api/section/${photos.id}`, view, there)).json()).private === true, 'un administrateur voit les souvenirs d’un autre profil');
   expect((await request(`/api/photos/image?section=${photos.id}&id=00000000-0000-4000-8000-000000000001`, view, there)).status >= 400, 'et ses photos');
+  // Ses affiches se voient (la carte Médias n'a rien de privé) : la demande passe ; ici, seul le service injoignable répond une erreur.
+  expect((await request(`/api/media/image?section=${media.id}&service=s1&ref=1`, view, there)).status !== 403, 'les affiches d’un profil consulté sont refusées');
   expect((await (await request('/api/config', {}, there)).json()).sections.find((s) => s.kind === 'photos').photos.key === '', 'la copie d’un profil emporte la clé de ses photos');
   expect((await request(`/api/users/${other.id}`, { method: 'DELETE' })).status === 200, 'suppression refusée');
   expect((await request('/api/config?replace=1', { method: 'PUT', ...json(config) })).status === 200, 'remise en état refusée');
@@ -397,6 +399,90 @@ await check('garder une page d’ailleurs : avec sa clé seulement ; le journal 
   expect(Array.isArray(journal.list) && (await request('/api/notices', {}, '')).status === 401, 'journal mal protégé');
   expect((await (await request('/api/notices', { method: 'POST', ...json({ clear: true }) })).json()).unseen === 0, 'journal non effacé');
   expect((await (await request('/api/push/prefs', { method: 'POST', ...json({ endpoint: 'https://web.push.apple.com/inconnu', mute: ['goal'] }) })).json()).mute === null, 'choix gardés pour un appareil inconnu');
+});
+await check('assistant (MCP) : avec sa clé seulement ; il lit le tableau de bord et ajoute à une liste, rien d’autre', async () => {
+  expect((await (await request('/api/mcp/key')).json()).key === null, 'une clé MCP existe déjà');
+  const { made, key } = await (await request('/api/mcp/key', { method: 'POST', ...json({}) })).json();
+  expect(/^lookout_mcp_/.test(made) && key.createdAt && !JSON.stringify(await (await request('/api/mcp/key')).json()).includes(made), 'clé MCP montrée plus d’une fois');
+  const rpc = (body, headers = {}, path = '/mcp') => fetch(base + path, { method: 'POST', signal: AbortSignal.timeout(20000), body: typeof body === 'string' ? body : JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...headers } });
+  const bearer = { Authorization: `Bearer ${made}` }, hello = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fumée', version: '1' } } };
+  const anonymous = await rpc(hello);
+  expect(anonymous.status === 401 && /Bearer/.test(anonymous.headers.get('www-authenticate') ?? ''), `MCP sans clé → ${anonymous.status}`);
+  expect((await rpc(hello, { Authorization: 'Bearer lookout_mcp_fausse' })).status === 401, 'MCP avec une fausse clé');
+  expect((await fetch(`${base}/mcp`, { headers: bearer })).status === 405, 'GET devrait être refusé (pas de flux)');
+  expect((await rpc(hello, { ...bearer, Origin: 'https://ailleurs.exemple' })).status === 403, 'une page d’un autre site parle au serveur MCP');
+  expect((await rpc(hello, { ...bearer, 'MCP-Protocol-Version': '1999-01-01' })).status === 400, 'version du protocole inconnue acceptée');
+  const started = await rpc(hello, bearer), greeting = await started.json();
+  expect(started.status === 200 && greeting.result?.protocolVersion === '2025-06-18' && greeting.result.serverInfo?.name === 'lookout' && greeting.result.capabilities?.tools, `initialize : ${JSON.stringify(greeting).slice(0, 200)}`);
+  expect(!greeting.result.instructions.includes(ADMIN.name), 'le nom du profil part chez l’assistant');
+  expect((await rpc({ jsonrpc: '2.0', method: 'notifications/initialized' }, bearer)).status === 202, 'une notification attend 202, sans corps');
+  expect((await rpc('{ pas du json', bearer)).status === 400, 'corps illisible accepté');
+  const tools = (await (await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, bearer)).json()).result?.tools ?? [];
+  expect(tools.some((x) => x.name === 'get_briefing') && tools.some((x) => x.name === 'add_list_item'), 'outils absents');
+  const call = async (name, args = {}, headers = bearer, path = '/mcp') => {
+    const answer = await (await rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name, arguments: args } }, headers, path)).json();
+    return { error: answer.result?.isError, value: answer.result?.isError ? answer.result.content[0].text : JSON.parse(answer.result?.content?.[0]?.text ?? 'null') };
+  };
+  expect((await call('list_sections')).value?.pages?.length > 0, 'sections illisibles');
+  expect((await call('add_list_item', { text: 'Lait' })).error, 'ajout sans liste accepté');
+  // Une liste à cocher, ajoutée comme la page le ferait, puis remplie et cochée par l'assistant.
+  const own = await (await request('/api/config')).json(), list = { ...structuredClone(own.sections[0]), id: crypto.randomUUID(), kind: 'notes', title: 'Épicerie', enabled: true, notes: { mode: 'list', text: '', items: [] } };
+  own.sections.push(list);
+  expect((await request('/api/config', { method: 'PUT', ...json(own) })).status === 200, 'liste non enregistrée');
+  const added = await call('add_list_item', { text: 'Lait 2 %' });
+  expect(!added.error && added.value.list === 'Épicerie', `ajout refusé : ${JSON.stringify(added)}`);
+  expect((await (await request('/api/config')).json()).sections.find((x) => x.id === list.id)?.notes.items.some((x) => x.text === 'Lait 2 %'), 'ajout absent des réglages du profil');
+  expect((await call('check_list_item', { item: 'lait' })).value?.item?.done === true, 'élément non coché');
+  expect((await call('get_lists')).value?.lists?.some((x) => x.title === 'Épicerie' && x.items[0].done), 'liste illisible');
+  expect((await call('save_for_later', { url: 'javascript:alert(1)' })).error, 'adresse dangereuse gardée');
+  const batch = await (await rpc([{ jsonrpc: '2.0', id: 7, method: 'ping' }, { jsonrpc: '2.0', method: 'notifications/initialized' }], bearer)).json();
+  expect(Array.isArray(batch) && batch.length === 1 && batch[0].id === 7, 'lot de messages');
+  expect((await call('get_lists', {}, {}, `/mcp/${made}`)).value?.lists, 'clé dans l’adresse refusée');
+  expect((await fetch(`${base}/api/config`, { headers: bearer })).status === 401, 'la clé MCP ouvre autre chose');
+  expect((await (await request('/api/mcp/key', { method: 'POST', ...json({ remove: true }) })).json()).key === null && (await rpc(hello, bearer)).status === 401, 'clé MCP retirée encore bonne');
+  const after = await (await request('/api/config')).json();
+  after.sections = after.sections.filter((x) => x.id !== list.id);
+  expect((await request('/api/config', { method: 'PUT', ...json(after) })).status === 200, 'liste non retirée');
+});
+await check('transport en commun : horaire préparé en arrière-plan, arrêts cherchés, clé du temps réel jamais renvoyée', async () => {
+  // Un horaire fabriqué, servi ici même : rien ne part sur Internet.
+  const { createServer } = await import('node:http'), { zip, FEED } = await import('../tests/fixtures/gtfs.mjs'), archive = zip(FEED);
+  const asked = [], local = createServer((q, r) => {
+    asked.push({ url: q.url, key: q.headers['x-cle'] });
+    if (q.url === '/gtfs.zip') { r.writeHead(200, { 'Content-Type': 'application/zip' }); r.end(archive); } else { r.writeHead(q.url === '/rt' ? 401 : 404); r.end(); }
+  });
+  await new Promise((resolve) => local.listen(0, '127.0.0.1', resolve));
+  try {
+    const at = `http://127.0.0.1:${local.address().port}`, own = await (await request('/api/config')).json();
+    const section = { ...structuredClone(own.sections[0]), id: crypto.randomUUID(), kind: 'transit', title: 'Autobus', enabled: true,
+      transit: { agency: 'custom', gtfsURL: `${at}/gtfs.zip`, realtimeURL: `${at}/rt`, realtimeHeader: 'X-Cle', realtimeKey: 'SECRET-TRANSIT-1', stops: [], minutes: 180 } };
+    own.sections.push(section);
+    const saved = await (await request('/api/config', { method: 'PUT', ...json(own) })).text();
+    expect(!saved.includes('SECRET-TRANSIT-1') && !(await (await request('/api/config')).text()).includes('SECRET-TRANSIT-1'), 'la clé du temps réel est renvoyée');
+    expect((await request('/api/transit/stops?section=inconnue&q=x')).status >= 400, 'recherche dans une section inconnue');
+    let found = null;
+    for (let i = 0; i < 100 && found?.state !== 'ready'; i++) {
+      found = await (await request(`/api/transit/stops?section=${section.id}&q=sherbrooke`)).json();
+      if (found.state !== 'ready') await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect(found.state === 'ready' && found.stops.some((x) => x.name === 'Sherbrooke / Saint-Denis' && x.code === '51001'), `recherche d’arrêts : ${JSON.stringify(found).slice(0, 200)}`);
+    const next = await (await request('/api/config')).json();
+    next.sections.find((x) => x.id === section.id).transit.stops = [{ stop: 'S1', name: '', code: '51001' }];
+    expect((await request('/api/config', { method: 'PUT', ...json(next) })).status === 200, 'arrêt non enregistré');
+    let answer = null, text = '';
+    for (let i = 0; i < 100 && !(answer?.transit?.stops); i++) {
+      text = await (await request(`/api/section/${section.id}`)).text();
+      answer = JSON.parse(text);
+      if (!answer.transit?.stops) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect(answer.transit?.stops?.[0]?.name === 'Sherbrooke / Saint-Denis' && Array.isArray(answer.transit.stops[0].lines), `passages : ${text.slice(0, 200)}`);
+    expect(!text.includes('SECRET-TRANSIT-1') && /401/.test(answer.sourceErrors?.realtime ?? ''), 'temps réel refusé mal signalé, ou clé renvoyée');
+    expect(asked.some((x) => x.url === '/rt' && x.key === 'SECRET-TRANSIT-1'), 'la clé n’est pas partie dans son en-tête');
+    const after = await (await request('/api/config')).json();
+    after.sections = after.sections.filter((x) => x.id !== section.id);
+    expect((await request('/api/config', { method: 'PUT', ...json(after) })).status === 200, 'section non retirée');
+  } finally { local.closeAllConnections(); local.close(); }
 });
 await check('ouverture : tout ce qu’il faut d’un coup, rien sans connexion', async () => {
   const closed = await (await request('/api/start', {}, '')).json();

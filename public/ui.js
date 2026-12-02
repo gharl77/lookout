@@ -50,6 +50,8 @@ export const fmt = {
   },
   /** Nombre dans la langue de l'interface, avec au plus `digits` décimales. */
   number(value, digits = 1) { return new Intl.NumberFormat(locale(), { maximumFractionDigits: digits }).format(value); },
+  /** Nombre abrégé : « 2,1 M », « 64 k ». */
+  compact(value) { return new Intl.NumberFormat(locale(), { notation: 'compact', maximumFractionDigits: 1 }).format(value); },
   /** « 42 % » en français (espace insécable), « 42% » en anglais. */
   percent(value) { return getLang() === 'en' ? `${value}%` : `${value}\u00a0%`; },
   duration(seconds) {
@@ -327,6 +329,8 @@ export const passkeyDismissed = (error) => ['NotAllowedError', 'AbortError'].inc
 
 // --- Lecture hors connexion ---
 /** La page peut-elle se garder une copie pour quand le serveur ne répond pas ? (HTTPS, et pas de mot de passe global.) */
+/** Lookout est derrière son mot de passe global (LOOKOUT_PASSWORD) : le serveur le dit à la page. */
+export const behindPassword = () => Boolean(document.querySelector('meta[name="lookout-mot-de-passe"]'));
 export const copyOffered = () => Boolean(window.isSecureContext && 'serviceWorker' in navigator && window.caches && !document.querySelector('meta[name="lookout-copie"][content="non"]'));
 let copyWanted = true;
 /**

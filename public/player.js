@@ -68,13 +68,19 @@ function build() {
   audio.addEventListener('error', () => { if (episode) status.textContent = t('Cet épisode ne peut pas être lu ici.'); });
   audio.addEventListener('ended', () => { const kept = read(KEPT, {}); delete kept[episode.audio]; write(KEPT, kept); finished(episode); });
   window.addEventListener('pagehide', () => remember(true));
+}
+/** Les commandes de l'écran verrouillé : reprises à chaque épisode, car l'écoute de L'essentiel (voir briefing.js) a les siennes. */
+function bindSession() {
   const session = navigator.mediaSession;
-  if (session) for (const [action, run] of [['play', () => audio.play()], ['pause', () => audio.pause()], ['seekbackward', () => jump(-15)], ['seekforward', () => jump(30)], ['seekto', (d) => { audio.currentTime = d.seekTime; }]]) { try { session.setActionHandler(action, run); } catch { /* action inconnue de ce navigateur */ } }
+  if (session) for (const [action, run] of [['play', () => audio.play()], ['pause', () => audio.pause()], ['seekbackward', () => jump(-15)], ['seekforward', () => jump(30)], ['seekto', (d) => { audio.currentTime = d.seekTime; }], ['previoustrack', null], ['nexttrack', null]]) { try { session.setActionHandler(action, run); } catch { /* action inconnue de ce navigateur */ } }
 }
 
 /** Lit un épisode ({ title, audio, image, source, duration }), là où on l'avait laissé. `onEnd` : appelé une fois fini. */
 export function playAudio(article, onEnd = () => {}) {
   if (!bar) build();
+  // Une seule écoute à la fois : la lecture de L'essentiel s'arrête.
+  document.dispatchEvent(new CustomEvent('lookout:audio', { detail: 'balado' }));
+  bindSession();
   finished = onEnd;
   if (episode?.audio === article.audio) { if (audio.paused) audio.play().catch(() => {}); else audio.pause(); return; }
   remember(true);

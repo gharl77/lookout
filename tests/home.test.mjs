@@ -89,7 +89,7 @@ test('médias : ce qui arrive, ce qui est ajouté, ce qui est demandé', async (
   await assert.rejects(fetchMedia({ ...options, services: [service('sonarr', { key: 'autre' })] }, { now: NOW }), /Clé refusée/);
   await assert.rejects(fetchMedia({ ...options, services: [] }), /Ajoutez un service/);
   asked.length = 0;
-  await fetchMedia({ ...options, showUpcoming: false, showRequests: false }, { now: NOW });
+  await fetchMedia({ ...options, showUpcoming: false, showRequests: false, showQueue: false }, { now: NOW });
   assert.deepEqual([...new Set(asked.map((x) => x.path))].sort(), ['/emby/Items', '/jellyfin/Items']);   // ce qu'on ne montre pas n'est pas demandé
   assert.deepEqual([span([3, 1, 2]), span([1, 4]), span([5])], [{ from: 1, to: 3 }, { list: [1, 4] }, { list: [5] }]);
 });

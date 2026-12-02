@@ -1,7 +1,7 @@
 # Lookout
 
 [![Image Docker](https://github.com/gharl77/lookout/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/lookout/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.12.3-blue)
+![Version](https://img.shields.io/badge/version-2026.12.4-blue)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 ![Plateformes](https://img.shields.io/badge/plateformes-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
@@ -22,15 +22,18 @@ ordre, leur taille, leurs sources — sans rien écrire dans un fichier.
 - Thèmes clair et sombre, couleur d'accent, densité et nombre de colonnes réglables
 - Plusieurs pages (onglets), disposition par glisser-déposer avec annulation, et pastille sur les articles parus depuis votre dernière visite
 - Suivre un site ou un sujet en collant son adresse ou quelques mots ; importer et exporter ses fils (OPML) ; écouter ses balados
-- L'essentiel : les nouvelles dont le plus de médias parlent, tirées de vos propres fils, sans intelligence artificielle
+- L'essentiel : les nouvelles dont le plus de médias parlent, tirées de vos propres fils, sans intelligence artificielle ; la couverture complète de chacune, média par média (et, avec une clé Anthropic, ce que chacun ajoute) ; à écouter l'une après l'autre, par la voix de l'appareil
+- Infolettres lues comme des articles, sans pixels espions ; pages suivies, pour être prévenu quand un prix ou une disponibilité change ; pages sans fil suivies par leurs liens ; règles automatiques qui gardent, marquent comme lu ou annoncent les articles qui contiennent vos mots
 - Lecteur d'article intégré (texte, images, écoute, traduction et résumé), recherche dans tous les articles et les agendas, liste « À lire plus tard » lisible sans connexion (une page de n'importe quel site s'y garde, même depuis un iPhone), historique de lecture, filtres et mots-clés suivis
 - Agenda (iCal, CalDAV, Home Assistant) au mois, avec rappels, réunions en ligne, ajout de rendez-vous et heure de partir ; Home Assistant en direct (états, commandes, listes, caméras, courbes), Bourse et devises, classements et meneurs de vos ligues, pannes et événements de pointe d'Hydro-Québec
-- Liens et état de vos services, mesures (Prometheus, Pi-hole, Portainer), médias (Sonarr, Radarr, Emby, Jellyfin, Seerr), souvenirs (Immich), images et caméras, notes et listes avec échéances, courriels non lus
+- Transport en commun : les prochains passages à vos arrêts, en temps réel quand la société le publie (STM, OC Transpo, TransLink…) ; Wikipédia du jour ; recherche web avec des raccourcis comme « !yt » ou « !w »
+- Liens et état de vos services, mesures (Prometheus, Pi-hole, Portainer, MySpeed), médias (Sonarr, Radarr, Bookshelf, Emby, Jellyfin, Seerr), souvenirs (Immich), images et caméras, notes et listes avec échéances, courriels non lus
 - Des cartes qui n'apparaissent que si elles ont quelque chose à dire, ou à certaines heures ; un coup d'œil qui prend ce qui compte dans toutes les pages
-- Notifications sur iPhone, iPad, Mac et PC : alertes météo, matchs de vos équipes, nouveaux articles, trajets anormalement longs, pluie qui approche, rendez-vous, buts, grandes nouvelles, échéances, pannes de courant ou de vos services, résumé du matin, heures calmes ; chaque appareil choisit les siennes, et un journal les garde
+- Notifications sur iPhone, iPad, Mac et PC : alertes météo, matchs de vos équipes, nouveaux articles, trajets anormalement longs, pluie qui approche, rendez-vous, buts, grandes nouvelles, échéances, pannes de courant ou de vos services, pages qui changent, résumé du matin, heures calmes ; chaque appareil choisit les siennes, et un journal les garde
 - S'ouvre aussitôt, même sans connexion, avec les dernières données reçues ; ce qu'on y fait hors ligne part au retour du réseau
 - Versions précédentes de ses réglages, et annulation de chaque suppression
 - Connexion par mot de passe ou par clé d'accès (Face ID, Touch ID)
+- Serveur MCP : Claude ou un autre assistant lit votre tableau de bord pour vous répondre, et ajoute à vos listes, à votre agenda ou à « À lire plus tard »
 - Mode affichage pour un écran mural ou une télé
 - Un nouveau profil est accueilli par quelques questions qui préparent son tableau de bord
 - Interface bilingue (français / anglais)
@@ -42,9 +45,11 @@ ordre, leur taille, leurs sources — sans rien écrire dans un fichier.
 |---|---|---|
 | Fils RSS et balados | N'importe quel fil RSS, Atom ou JSON Feed, trouvé à partir de l'adresse du site ; sujets suivis par Google Actualités et Bing ; filtres par mots-clés et quatre présentations ; catalogue de 24 catégories et plus de 170 fils | Non |
 | YouTube | Dernières vidéos de vos chaînes, lues dans Lookout ; liste tenue à la main, importée de Google Takeout ou synchronisée avec un compte Google | Non (identifiant client Google pour la synchronisation) |
-| L'essentiel | Vos propres fils : les nouvelles dont le plus de médias parlent | Non |
+| L'essentiel | Vos propres fils : les nouvelles dont le plus de médias parlent, leur couverture complète, à lire ou à écouter | Non (clé Anthropic pour comparer les médias) |
+| Wikipédia du jour | L'image du jour, l'article du jour, les événements de pareille date, les plus lus, en six langues | Non |
 | Météo | [Open-Meteo](https://open-meteo.com) et le modèle canadien (relève : MET Norway), conditions mesurées et bulletin d'Environnement Canada, plusieurs lieux, avec les quantités, les deux prochaines heures, la qualité de l'air, les alertes et le radar d'Environnement Canada | Non |
 | Trajets | OSRM, TomTom (circulation en direct) ou capteur Home Assistant, avec l'état des routes (Québec 511) et une alerte quand un trajet est anormalement long | TomTom seulement |
+| Transport en commun | Les prochains passages à vos arrêts, d'après l'horaire GTFS de la société (STM, exo, STL, RTL, RTC, OC Transpo, TTC, TransLink ou une autre), corrigé par son temps réel quand elle le publie | Clé gratuite pour le temps réel de la STM, d'OC Transpo et de TransLink |
 | Essence | Les prix à la pompe autour d'un lieu (Régie de l'énergie du Québec) | Non |
 | Pointages | ESPN, HockeyTech (LHJMQ, LPHF, OHL, WHL, LAH), cfl.ca (LCF), API-Sports — choix des équipes par ligue, classement, matchs en direct mis à jour chaque minute, chaîne de télé et marqueurs de la LNH | API-Sports seulement |
 | Classements et statistiques | ESPN, HockeyTech, cfl.ca — classements, course aux séries, meneurs, fiche de vos équipes | Non |
@@ -54,13 +59,15 @@ ordre, leur taille, leurs sources — sans rien écrire dans un fichier.
 | Hydro-Québec | Pannes autour d'une adresse, interruptions planifiées, événements de pointe (données ouvertes) | Non |
 | API JSON | N'importe quelle API qui renvoie une liste, par chemin de champs | Selon l'API |
 | Sorties | Séries suivies et nouvelles saisons (TVmaze), films en salle ou à venir (TMDB) | TMDB seulement |
-| Médias | Sonarr, Radarr, Emby, Jellyfin, Seerr : ce qui arrive, ce qui vient d'être ajouté, ce qui est demandé | Clé d'API de chacun |
+| Médias | Sonarr, Radarr, Bookshelf, Emby, Jellyfin, Seerr : ce qui arrive, ce qui se télécharge, ce qui vient d'être ajouté, ce qui est demandé | Clé d'API de chacun |
 | Souvenirs | Immich : vos photos prises un jour comme aujourd'hui, les années passées | Clé d'API |
-| Mesures | Prometheus, Pi-hole, Portainer ou une API JSON : chiffres, jauges, courbes, seuils | Selon la source |
+| Mesures | Prometheus (une ou plusieurs machines), Pi-hole, Portainer, MySpeed ou une API JSON : chiffres, jauges, courbes, seuils | Selon la source |
+| Recherche web | Une boîte vers le moteur de votre choix (DuckDuckGo, Google, SearXNG…), avec des raccourcis comme « !yt » ou « !w », et les vôtres | Non |
 | Liens et services | Vos adresses favorites, avec l'état de chaque service et de son certificat | Non |
+| Pages suivies | Ce qui apparaît ou disparaît d'une page web, ou d'une partie de la page (un prix, une disponibilité), avec notification | Non |
 | Images et caméras | Toute image qui se met à jour : webcam, caméra du réseau local, carte | Non |
 | Notes et listes | Une note libre ou une liste à cocher, à réordonner, avec échéances et rappels, sur tous vos appareils | Non |
-| Courriels non lus | Vos boîtes IMAP ou JMAP, en lecture seule | Mot de passe d'application |
+| Courriels non lus | Vos boîtes IMAP ou JMAP, en lecture seule ; un dossier d'infolettres se lit comme un fil, dans le lecteur | Mot de passe d'application |
 | Résumé par courriel | L'essentiel de vos pages et sections chaque matin, par Claude (API d'Anthropic) ; se règle dans les réglages, sans carte | Oui, payante à l'usage |
 
 ## Démarrage rapide
@@ -168,7 +175,7 @@ Le conteneur tourne avec l'UID/GID `1000:1000` et doit pouvoir écrire dans `/da
 | Étiquette | Description |
 |---|---|
 | `latest` | Dernière construction de la branche `main` |
-| `2026.12.3` | Une version précise |
+| `2026.12.4` | Une version précise |
 | `test` | Branche de développement, pour essayer avant une version |
 
 Les images sont construites pour `linux/amd64` et `linux/arm64`.

@@ -1,0 +1,37 @@
+# Analyse de sécurité du code (CodeQL, gratuite pour un dépôt public) : à chaque envoi sur main et dev, à chaque demande de fusion, et
+# chaque semaine avec les règles les plus récentes. Ses alertes paraissent dans l'onglet « Security » du dépôt ; elles ne bloquent ni les
+# essais ni la publication de l'image. Les essais et les scripts d'outillage, qui montent de faux serveurs, ne sont pas analysés.
+name: Analyse CodeQL
+
+on:
+  push:
+    branches: [main, dev]
+    paths-ignore: ['**.md', 'docs/**', 'compose.yaml']
+  pull_request:
+    branches: [main, dev]
+  schedule:
+    - cron: '41 5 * * 3'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyse:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+          config: |
+            paths-ignore:
+              - tests
+              - scripts
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:javascript-typescript

@@ -1,30 +1,12 @@
 // Réglages des sections L'essentiel, Essence, Médias, Souvenirs et Mesures ; séries suivies, affichage conditionnel, pages gardées
 // d'ailleurs. `kit` : les contrôles de la fenêtre des réglages (voir settings.js).
-import { h, raw, icon, fmt, t, api, openMenu, openDialog, confirmDialog, refill, copyText } from './ui.js';
-import { TOP_HOURS, GAS_TYPES, GAS_RADIUS, MEDIA_SERVICES, mediaService, PHOTO_SECONDS, METRIC_SOURCES, METRIC_UNITS, metricSource, metricItem, metricState, metricText, followedShow, TELLING_KINDS, LIMITS, uuid } from './shared.js';
+import { h, raw, icon, fmt, t, api, openMenu, openDialog, confirmDialog, refill, copyText, behindPassword } from './ui.js';
+import { READY, NODE, NODE_ALL, WINDOWS, scoped } from './metric-presets.js';
+import { TOP_HOURS, GAS_TYPES, GAS_RADIUS, MEDIA_SERVICES, mediaService, PHOTO_SECONDS, METRIC_SOURCES, METRIC_UNITS, metricSource, metricItem, metricState, metricText, followedShow, articleRule, TELLING_KINDS, LIMITS, uuid, articleSection, watchedPage, WIKI_LANGS, SEARCH_ENGINES, BANGS, searchBang, searchEngine, TRANSIT_AGENCIES, TRANSIT_MINUTES, transitStop, transitSource, transitNeedsKey } from './shared.js';
 
 // Mesures prêtes à l'emploi, par sorte de source.
-const READY = {
-  prometheus: [['Serveur (node_exporter)'],
-    ['Processeur', { query: '100 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100', unit: '%', display: 'curve', warn: 75, alert: 90 }],
-    ['Mémoire', { query: '(1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100', unit: '%', display: 'gauge', decimals: 0, warn: 80, alert: 92 }],
-    ['Disque', { query: '100 - node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} * 100', unit: '%', display: 'gauge', decimals: 0, warn: 80, alert: 90 }],
-    ['Charge', { query: 'node_load5', decimals: 2 }],
-    ['En marche depuis', { query: 'time() - node_boot_time_seconds', unit: 'durée' }],
-    ['Réseau reçu', { query: 'sum(rate(node_network_receive_bytes_total{device!~"lo|veth.*|br-.*|docker.*"}[5m]))', unit: 'octets/s', display: 'curve' }],
-    ['Réseau envoyé', { query: 'sum(rate(node_network_transmit_bytes_total{device!~"lo|veth.*|br-.*|docker.*"}[5m]))', unit: 'octets/s', display: 'curve' }],
-    ['Température', { query: 'max(node_hwmon_temp_celsius)', unit: '°C', decimals: 0, warn: 75, alert: 90 }],
-    ['Conteneurs (cAdvisor)'],
-    ['Conteneurs les plus actifs', { query: 'topk(5, sum by (name) (rate(container_cpu_usage_seconds_total{name!=""}[5m])) * 100)', unit: '%' }],
-    ['Mémoire des conteneurs', { query: 'topk(5, sum by (name) (container_memory_working_set_bytes{name!=""}))', unit: 'octets' }],
-    ['Prometheus'],
-    ['Cibles en panne', { query: 'count(up == 0) or vector(0)', decimals: 0, alert: 1 }]],
-  pihole: [['Requêtes bloquées', { query: 'percent', unit: '%', display: 'gauge' }], ['Requêtes du jour', { query: 'queries', decimals: 0 }], ['Bloquées du jour', { query: 'blocked', decimals: 0 }], ['Appareils actifs', { query: 'clients', decimals: 0 }], ['Domaines bloqués', { query: 'domains', decimals: 0 }]],
-  portainer: [['Conteneurs en marche', { query: 'running', decimals: 0 }], ['Conteneurs arrêtés', { query: 'stopped', decimals: 0 }], ['Conteneurs en difficulté', { query: 'unhealthy', decimals: 0, alert: 1 }]],
-  json: [],
-};
-const KEYS = { sonarr: 'Clé d’API (Sonarr : Settings → General)', radarr: 'Clé d’API (Radarr : Settings → General)', emby: 'Clé d’API (Emby : Réglages → Clés d’API)', jellyfin: 'Clé d’API (Jellyfin : Tableau de bord → Clés d’API)', seerr: 'Clé d’API (Seerr : Paramètres → Général)' };
-const SOURCE_KEYS = { prometheus: 'Jeton, ou nom:motdepasse (facultatif)', pihole: 'Mot de passe, ou mot de passe d’application', portainer: 'Jeton d’accès (Portainer : My account → Access tokens)', json: 'Jeton, ou nom:motdepasse (facultatif)' };
+const KEYS = { sonarr: 'Clé d’API (Sonarr : Settings → General)', radarr: 'Clé d’API (Radarr : Settings → General)', bookshelf: 'Clé d’API (Bookshelf : Settings → General)', emby: 'Clé d’API (Emby : Réglages → Clés d’API)', jellyfin: 'Clé d’API (Jellyfin : Tableau de bord → Clés d’API)', seerr: 'Clé d’API (Seerr : Paramètres → Général)' };
+const SOURCE_KEYS = { prometheus: 'Jeton, ou nom:motdepasse (facultatif)', pihole: 'Mot de passe, ou mot de passe d’application', portainer: 'Jeton d’accès (Portainer : My account → Access tokens)', myspeed: 'Mot de passe (s’il y en a un)', json: 'Jeton, ou nom:motdepasse (facultatif)' };
 
 export function moreEditors(kit) {
   const { app, config, commit, render, group, line, text, toggle, select, secret, rowControls, statusDot, full, fullNote, completeOn, placeSearch, daysRow, noteView } = kit;
@@ -48,7 +30,7 @@ export function moreEditors(kit) {
       o.mode === 'hours' && line('Jours', daysRow(o, 'days'))];
   }
   const USEFUL = { weather: 'une alerte, ou de la pluie ou de la neige qui approche', commute: 'un incident, une fermeture, ou un retard', sports: 'un match de vos équipes aujourd’hui', calendar: 'un rendez-vous aujourd’hui ou demain', hass: 'une porte ouverte, une fuite, une alarme', hydro: 'une panne, une interruption planifiée d’ici deux jours ou un événement de pointe', links: 'un service qui ne répond pas, ou un certificat qui expire',
-    mail: 'un message non lu', notes: 'un élément à faire', metrics: 'une mesure qui passe un seuil', media: 'une sortie aujourd’hui, ou une demande à approuver', photos: 'une photo à montrer', top: 'une nouvelle non lue', gas: 'un prix sous votre seuil, ou en baisse d’au moins deux cents' };
+    mail: 'un message non lu', watch: 'une page qui a changé depuis hier', notes: 'un élément à faire', metrics: 'une mesure qui passe un seuil', media: 'une sortie aujourd’hui, ou une demande à approuver', photos: 'une photo à montrer', top: 'une nouvelle non lue', gas: 'un prix sous votre seuil, ou en baisse d’au moins deux cents' };
   const whenNote = (s) => (s.when.mode === 'useful' ? t('Cette carte n’apparaît que s’il y a {0}. Une ligne au bas de la page permet de la voir quand même.', t(USEFUL[s.kind] ?? '')) : s.when.mode === 'hours' ? t('Une plage peut passer minuit. Une ligne au bas de la page permet de voir la carte quand même.') : null);
 
   // --- L'essentiel ---
@@ -95,10 +77,11 @@ export function moreEditors(kit) {
           /^https:/i.test(x.url) && unsafe(x)),
         statusDot(s, x.id, x.enabled), rowControls(list, x))),
       h('div', { class: 'line wrap' }, h('button', { class: 'btn', disabled: full(list, LIMITS.services), 'aria-haspopup': 'menu', onClick: (e) => openMenu(e.currentTarget, MEDIA_SERVICES.map(([id, name]) => ({ label: name, action: () => { list.push(mediaService(id)); commit(); render(); } }))) }, icon('plus'), 'Ajouter un service'), fullNote(list, LIMITS.services)),
-    ], 'Sonarr et Radarr donnent ce qui arrive ; Emby et Jellyfin, ce qui vient d’être ajouté ; Seerr, les demandes. C’est le serveur de Lookout qui les interroge, en lecture seule : une adresse du réseau local convient. Une clé enregistrée reste sur le serveur, n’est plus affichée, et ne sert qu’à cette adresse.'),
+    ], 'Sonarr, Radarr et Bookshelf donnent ce qui arrive et ce qui se télécharge ; Emby et Jellyfin, ce qui vient d’être ajouté ; Seerr, les demandes. C’est le serveur de Lookout qui les interroge, en lecture seule : une adresse du réseau local convient. Une clé enregistrée reste sur le serveur, n’est plus affichée, et ne sert qu’à cette adresse.'),
     group('Affichage', [
-      line('À venir (Sonarr, Radarr)', toggle(o, 'showUpcoming', { label: 'À venir', rerender: true })),
+      line('À venir (Sonarr, Radarr, Bookshelf)', toggle(o, 'showUpcoming', { label: 'À venir', rerender: true })),
       o.showUpcoming && line('Période', select(o, 'days', [[1, '1 jour'], [3, '3 jours'], [7, '7 jours'], [14, '14 jours'], [30, '30 jours']], { label: 'Période' })),
+      line('Téléchargements en cours (Sonarr, Radarr, Bookshelf)', toggle(o, 'showQueue', { label: 'Téléchargements en cours' })),
       line('Demandes (Seerr)', toggle(o, 'showRequests', { label: 'Demandes' })),
       line('Ajouts récents (Emby, Jellyfin)', toggle(o, 'showAdded', { label: 'Ajouts récents' })),
     ])];
@@ -120,9 +103,10 @@ export function moreEditors(kit) {
   }
 
   // --- Mesures ---
+  const machineLists = new Map();   // machines d'un Prometheus, par source et par adresse
   const sourceOf = (s, item) => s.metrics.sources.find((x) => x.id === item.source);
   const sourceName = (x) => (x ? x.name || typeName(METRIC_SOURCES, x.type) : '—');
-  const queryName = (source, item) => (source?.type === 'pihole' || source?.type === 'portainer' ? t(READY[source.type].find(([, v]) => v?.query === item.query)?.[0] ?? '') || item.query.replace(/^container:/i, '') : item.query);
+  const queryName = (source, item) => (['pihole', 'portainer', 'myspeed'].includes(source?.type) ? t(READY[source.type].find(([, v]) => v?.query === item.query)?.[0] ?? '') || item.query.replace(/^container:/i, '') : item.query);
   /** Une mesure, dans une fenêtre : ce qu'elle lit, comment elle se montre, ses seuils. */
   function metricDialog(s, item) {
     openDialog((close) => {
@@ -133,7 +117,7 @@ export function moreEditors(kit) {
       let containers = null;
       const draw = () => {
         const source = sourceOf(s, item), type = source?.type, now = app.state.data.get(s.id)?.metrics?.find((x) => x.id === item.id), error = app.state.data.get(s.id)?.sourceErrors?.[item.id];
-        const query = type === 'pihole' ? pick('query', [...READY.pihole.map(([name, v]) => [v.query, name]), ...(READY.pihole.some(([, v]) => v.query === item.query) ? [] : [[item.query, item.query || '—']])], 'Mesure')
+        const query = type === 'pihole' || type === 'myspeed' ? pick('query', [...READY[type].map(([name, v]) => [v.query, name]), ...(READY[type].some(([, v]) => v.query === item.query) ? [] : [[item.query, item.query || '—']])], 'Mesure')
           : type === 'portainer' ? h('select', { class: 'field', 'aria-label': 'Mesure', onChange: (e) => { item.query = e.target.value; commit(); } }, [...READY.portainer.map(([name, v]) => [v.query, t(name)]), ...[...new Set([...(containers ?? []), ...(/^container:(.+)/i.exec(item.query)?.slice(1) ?? [])])].map((name) => [`container:${name}`, name])].map(([value, name]) => h('option', { value, selected: item.query === value }, raw(name))))
             : type === 'json' ? plain('query', { class: 'field mono', placeholder: 'ex. data.temperature', 'aria-label': 'Chemin dans le JSON' })
               : h('textarea', { class: 'field mono', rows: '3', spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'Requête PromQL', placeholder: 'ex. node_load5', onInput: (e) => { item.query = e.target.value; commit(); } }, document.createTextNode(item.query));
@@ -160,8 +144,39 @@ export function moreEditors(kit) {
   function metricsEditor(s) {
     const o = s.metrics, sources = o.sources, list = o.items, data = app.state.data.get(s.id)?.metrics ?? [];
     const add = (source, name, values = {}) => { const item = metricItem(source.id, { name: t(name), ...values, unit: t(values.unit ?? '') }); list.push(item); commit(); render(); return item; };
-    const ideas = (source) => [...READY[source.type].map(([name, values]) => (values ? { label: name, disabled: list.some((x) => x.source === source.id && x.query === values.query), action: () => add(source, name, values) } : { heading: name })), ...(READY[source.type].length ? ['-'] : []),
+    const taken = (source, query) => list.some((x) => x.source === source.id && x.query === query);
+    /** Préréglages d'une machine (ou de toutes, sans `machine`) ; avec plusieurs machines, le nom de la mesure dit laquelle. */
+    const presets = (source, ready, machine, many) => ready.map(([name, { needs, ...values }]) => {
+      const query = scoped(values.query, machine?.matcher), label = many ? t('{0} — {1}', t(name), machine.name) : t(name), none = Boolean(needs && machine?.missing?.includes(needs));
+      return { label: raw(label), detail: none ? 'Aucune donnée sur cette machine' : null, disabled: none || taken(source, query), action: () => add(source, label, { ...values, query }) };
+    });
+    /**
+     * Prometheus : d'abord la machine, s'il y en a plusieurs ; une seule, ses mesures tout de suite. Rien de ce qu'il n'a pas (cAdvisor sans mesures
+     * de conteneurs). Sans réponse de sa part, tous les préréglages.
+     */
+    const machinesMenu = (source, found, anchor) => {
+      if (!found?.machines) return null;
+      const machines = found.machines;
+      const group = (heading, kind, ready, all) => {
+        const these = machines.filter((m) => m.kind === kind);
+        if (!these.length) return [];
+        if (these.length === 1) return [{ heading: raw(t('{0} : {1}', t(heading), these[0].name)) }, ...presets(source, ready, these[0], false)];
+        return [{ heading }, ...these.map((m) => ({ label: raw(m.name), detail: raw(m.instance), action: () => openMenu(anchor, presets(source, ready, m, true)) })),
+          ...(all ? [{ label: 'Toutes, une ligne par machine', action: () => openMenu(anchor, presets(source, all, null, false)) }] : [])];
+      };
+      const from = (name) => READY.prometheus.findIndex(([heading]) => heading === name);
+      const rest = READY.prometheus.slice(from(found.containers ? 'Conteneurs (cAdvisor)' : 'Prometheus'));
+      return [...group('Linux (node_exporter)', 'node', NODE, NODE_ALL), ...group('Windows (windows_exporter)', 'windows', WINDOWS, null),
+        ...rest.map(([name, values]) => (values ? { label: name, disabled: taken(source, values.query), action: () => add(source, name, values) } : { heading: name }))];
+    };
+    const ideas = (source, machines = null, anchor = null) => [...(machinesMenu(source, machines, anchor) ?? READY[source.type].map(([name, values]) => (values ? { label: name, disabled: taken(source, values.query), action: () => add(source, name, values) } : { heading: name }))), ...(READY[source.type].length ? ['-'] : []),
       { label: source.type === 'portainer' ? 'Un conteneur…' : source.type === 'json' ? 'Une valeur…' : 'Autre mesure…', icon: icon('edit'), action: () => metricDialog(s, add(source, '', source.type === 'portainer' ? { query: 'running', decimals: 0 } : {})) }];
+    /** Les machines d'un Prometheus, demandées une fois par adresse. */
+    const machinesOf = async (source) => {
+      const key = `${source.id}|${source.url}`;
+      if (!machineLists.has(key)) machineLists.set(key, app.saveNow().then(() => api('/api/metrics/choices', { method: 'POST', body: { section: s.id, source: source.id } })).catch(() => { machineLists.delete(key); return null; }));   // un échec se redemande
+      return machineLists.get(key);
+    };
     return [group('Sources', [
       sources.map((x) => h('div', { class: 'item top tall' },
         toggle(x, 'enabled', { label: t('Activer {0}', sourceName(x)), rerender: true }),
@@ -177,7 +192,10 @@ export function moreEditors(kit) {
         toggle(x, 'enabled', { label: t('Activer {0}', x.name || x.query), rerender: true }),
         h('div', { class: 'fields' }, h('button', { class: 'metric-open', type: 'button', 'aria-label': t('Modifier {0}', x.name || x.query), onClick: () => metricDialog(s, x) }, h('span', {}, raw(x.name || t('Sans nom'))), h('small', {}, raw([sourceName(sourceOf(s, x)), queryName(sourceOf(s, x), x)].filter(Boolean).join(' · '))))),
         now && h('span', { class: `metric-now is-${state}` }, raw(now.text ?? metricText(x, now.value, (n, d) => fmt.number(n, d)))), statusDot(s, x.id, x.enabled), rowControls(list, x)); }),
-      h('div', { class: 'line wrap' }, sources.map((x) => h('button', { class: 'btn', disabled: full(list, LIMITS.metrics), 'aria-haspopup': 'menu', onClick: (e) => openMenu(e.currentTarget, ideas(x)) }, icon('plus'), raw(sourceName(x)))), fullNote(list, LIMITS.metrics)),
+      h('div', { class: 'line wrap' }, sources.map((x) => h('button', { class: 'btn', disabled: full(list, LIMITS.metrics), 'aria-haspopup': 'menu', onClick: async (e) => {
+        const button = e.currentTarget, machines = x.type === 'prometheus' && x.url.trim() ? await machinesOf(x) : null;
+        if (button.isConnected) openMenu(button, ideas(x, machines, button));
+      } }, icon('plus'), raw(sourceName(x)))), fullNote(list, LIMITS.metrics)),
     ], 'Touchez une mesure pour régler sa présentation et ses seuils. Une requête Prometheus qui donne plusieurs séries les montre toutes, avec une barre chacune.')];
   }
 
@@ -226,10 +244,12 @@ export function moreEditors(kit) {
     try { const answer = await api('/api/keep/key', { method: 'POST', body }); keep.key = answer.key; keep.made = answer.made ?? null; keep.note = { text: t(done), ok: true }; } catch (error) { keep.note = { text: error.message, ok: false }; }
     render();
   }
+  /** Ligne d'une marche à suivre : un texte à copier tel quel, et son bouton. */
+  const copyRow = (label, value) => h('div', { class: 'form-row' }, h('span', {}, label), h('div', { class: 'copy-row' }, h('code', {}, raw(value)),
+    h('button', { class: 'btn small', type: 'button', onClick: async (e) => { const button = e.currentTarget; await copyText(value); button.replaceChildren(icon('check'), document.createTextNode(` ${t('Copié')}`)); } }, icon('copy'), 'Copier')));
   function iphoneHelp(key) {
     const url = `${keepAddress()}api/keep`, STEPS = ['Ouvrez l’app Raccourcis, touchez « + », puis « Ajouter une action ».', 'Cherchez « Obtenir le contenu de l’URL » et ajoutez cette action.', 'À la place de l’URL, collez l’adresse ci-dessous. Touchez la flèche : Méthode « POST », Corps « JSON ».', 'Ajoutez un champ Texte nommé « key », avec la clé ; puis un champ Texte nommé « url », avec la variable « Entrée du raccourci ».', 'Touchez le nom du raccourci, en haut, puis « Renommer » (« Garder dans Lookout ») ; dans ses détails (i), activez « Afficher dans la feuille de partage » et ne gardez que « URL » et « Pages web Safari » parmi les types.', 'Dans Safari ou une autre app : Partager → Garder dans Lookout. La première fois, iOS demande la permission de joindre votre serveur.'];
-    const row = (label, value) => h('div', { class: 'form-row' }, h('span', {}, label), h('div', { class: 'copy-row' }, h('code', {}, raw(value)), h('button', { class: 'btn small', type: 'button', onClick: async (e) => { const button = e.currentTarget; await copyText(value); button.replaceChildren(icon('check'), document.createTextNode(` ${t('Copié')}`)); } }, icon('copy'), 'Copier')));
-    openDialog((close) => [h('h3', {}, 'Un raccourci pour l’iPhone'), h('ol', { class: 'steps' }, STEPS.map((x) => h('li', {}, x))), row('Adresse', url), key ? row('Clé', key) : h('p', {}, 'La clé n’est montrée qu’à sa création : recréez-la si vous ne l’avez plus.'),
+    openDialog((close) => [h('h3', {}, 'Un raccourci pour l’iPhone'), h('ol', { class: 'steps' }, STEPS.map((x) => h('li', {}, x))), copyRow('Adresse', url), key ? copyRow('Clé', key) : h('p', {}, 'La clé n’est montrée qu’à sa création : recréez-la si vous ne l’avez plus.'),
       h('p', {}, 'Cette clé ne permet qu’une chose : ajouter une page à votre liste. Retirez-la ici si vous perdez l’appareil.'), h('div', { class: 'actions' }, h('button', { class: 'btn primary', onClick: close }, 'Fermer'))], { cls: 'dialog wide' });
   }
   function keepGroup() {
@@ -247,5 +267,187 @@ export function moreEditors(kit) {
     ], 'Une page de n’importe quel site entre dans « À lire plus tard », avec son texte quand le site le permet. Vous pouvez aussi coller son adresse dans la liste même. Sur Android, Lookout installé sur l’écran d’accueil figure parmi les apps de partage.');
   }
 
-  return { whenRows, whenNote, topEditor, topNotices, gasEditor, mediaEditor, photosEditor, metricsEditor, showsGroup, placesGroup, keepGroup, chips };
+  // --- Assistant (MCP) : Claude ou un autre assistant lit le tableau de bord (voir lib/mcp.js) ---
+  const mcp = { key: undefined, made: null, note: null };
+  async function changeMcpKey(body, done) {
+    try { const answer = await api('/api/mcp/key', { method: 'POST', body }); mcp.key = answer.key; mcp.made = answer.made ?? null; mcp.note = { text: t(done), ok: true }; } catch (error) { mcp.note = { text: error.message, ok: false }; }
+    render();
+  }
+  function mcpHelp(key) {
+    // Derrière le mot de passe global, l'en-tête Authorization lui revient : la clé passe par un autre.
+    const url = `${keepAddress()}mcp`, secret = key ?? t('VOTRE-CLÉ'), gate = behindPassword(), header = gate ? `X-Lookout-Key: ${secret}` : `Authorization: Bearer ${secret}`;
+    const command = `claude mcp add --transport http lookout ${url} --header "${header}"${gate ? ' --header "Authorization: Basic …"' : ''}`;
+    openDialog((close) => [h('h3', {}, 'Brancher un assistant'),
+      h('p', {}, 'Claude Code : collez cette commande dans un terminal.'), copyRow('Commande', command),
+      h('p', {}, 'Claude Desktop, Cursor, VS Code et les autres : ajoutez un serveur MCP de type HTTP (« Streamable HTTP ») à cette adresse, avec cet en-tête.'),
+      copyRow('Adresse', url), copyRow('En-tête', header),
+      gate ? h('p', {}, 'Lookout est protégé par un mot de passe global : l’assistant doit aussi l’envoyer, dans l’en-tête « Authorization: Basic ». Un assistant qui ne permet pas d’ajouter des en-têtes ne pourra pas s’y brancher.')
+        : [h('p', {}, 'Un assistant qui ne permet pas d’ajouter un en-tête (un connecteur personnalisé de Claude, par exemple) : donnez-lui plutôt l’adresse qui contient la clé. Elle peut alors paraître dans le journal d’un proxy. Un assistant qui se branche depuis Internet a besoin que Lookout y soit joignable, en HTTPS.'),
+          copyRow('Adresse avec la clé', `${url}/${secret}`)],
+      !key && h('p', {}, 'La clé n’est montrée qu’à sa création : recréez-la si vous ne l’avez plus.'),
+      h('p', {}, 'L’assistant lit tout ce que votre tableau de bord montre, y compris les expéditeurs et les sujets de vos courriels non lus, et ce qu’il lit part chez son fournisseur. Il peut ajouter à vos listes, à votre agenda et à « À lire plus tard », rien d’autre : ni vos réglages, ni vos mots de passe, ni vos clés. Retirez la clé pour lui couper l’accès.'),
+      h('div', { class: 'actions' }, h('button', { class: 'btn primary', onClick: close }, 'Fermer'))].flat().filter(Boolean), { cls: 'dialog wide' });
+  }
+  function mcpGroup() {
+    if (mcp.key === undefined) { mcp.key = null; api('/api/mcp/key').then((answer) => { mcp.key = answer.key; render(); }).catch(() => {}); }
+    const note = noteView(mcp.note), made = mcp.made;
+    mcp.note = null;
+    return group('Assistant (MCP)', [
+      line('Clé MCP', mcp.key ? h('span', { class: 'sub-line' }, t('créée {0}', fmt.ago(mcp.key.createdAt)), mcp.key.lastUsedAt ? ` · ${t('utilisée {0}', fmt.ago(mcp.key.lastUsedAt))}` : '') : h('span', { class: 'sub-line' }, 'aucune'),
+        h('button', { class: 'btn', onClick: async () => { if (mcp.key && !await confirmDialog('Remplacer la clé ?', 'Les assistants branchés avec l’ancienne n’auront plus accès.', 'Remplacer')) return; await changeMcpKey({}, 'Clé créée : elle est dans la marche à suivre, tant que les réglages restent ouverts.'); if (mcp.made) mcpHelp(mcp.made); } }, mcp.key ? 'Remplacer…' : 'Créer'),
+        mcp.key && h('button', { class: 'btn', onClick: () => changeMcpKey({ remove: true }, 'Clé retirée.') }, 'Retirer')),
+      line('Brancher Claude ou un autre assistant', h('button', { class: 'btn', onClick: () => mcpHelp(made) }, icon('link'), 'Marche à suivre…')),
+      note && h('div', { class: 'line' }, note),
+    ], 'Par le protocole MCP, Claude ou un autre assistant lit votre tableau de bord (nouvelles, météo, agenda, listes) pour vous répondre, et peut ajouter à vos listes, à votre agenda ou à « À lire plus tard ». Chaque profil a sa propre clé.');
+  }
+
+  // --- Règles automatiques (voir lib/rules.js) ---
+  function rulesGroup() {
+    const list = config().general.rules, feeds = config().sections.filter(articleSection);
+    const where = [['', t('Tous mes fils')], ...feeds.map((x) => [x.id, raw(t(x.title))])];
+    const check = (r, key, label) => h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: r[key], onChange: (e) => { r[key] = e.target.checked; commit(); if (key === 'keep') render(); } }), h('span', {}, label));
+    return group('Règles automatiques', [
+      list.map((r) => h('div', { class: 'item top tall rule' },
+        toggle(r, 'enabled', { label: t('Activer la règle {0}', r.words || '…') }),
+        h('div', { class: 'fields' },
+          text(r, 'words', { placeholder: 'Mots ou expressions, séparés par des virgules', label: 'Mots de la règle' }),
+          h('div', { class: 'sub-line' }, h('span', { class: 'lbl' }, 'Dans'), select(r, 'section', where, { label: 'Fils où la règle s’applique' })),
+          h('div', { class: 'sub-line rule-actions' }, check(r, 'keep', 'Garder pour plus tard'), check(r, 'read', 'Marquer comme lu'), check(r, 'notify', 'Me prévenir')),
+          r.keep && h('div', { class: 'sub-line' }, text(r, 'label', { placeholder: 'Étiquette dans « À lire plus tard » (facultatif)', label: 'Étiquette', max: 30 }))),
+        rowControls(list, r))),
+      h('div', { class: 'line wrap' }, h('button', { class: 'btn', disabled: full(list, LIMITS.rules), onClick: () => { list.push(articleRule()); commit(); render(); } }, icon('plus'), 'Ajouter une règle'), fullNote(list, LIMITS.rules)),
+    ], 'Quand un article qui arrive dans vos fils contient un des mots, Lookout le garde dans « À lire plus tard » (avec l’étiquette choisie), le marque comme lu, ou vous prévient, même quand Lookout est fermé. Une règle ne prend que les articles reçus après sa création, chacun une seule fois. Pour masquer des articles, utilisez « Masquer partout » ci-dessus ou les filtres d’une section.');
+  }
+
+  // --- Pages suivies (voir lib/pages.js) ---
+  function watchEditor(s) {
+    const list = s.watch.pages;
+    return group('Pages', [
+      list.map((x) => h('div', { class: 'item top tall' },
+        toggle(x, 'enabled', { label: t('Activer {0}', x.name || x.url), rerender: true }),
+        h('div', { class: 'fields' },
+          text(x, 'name', { placeholder: 'Nom (ex. Billets du concert)', label: 'Nom de la page' }),
+          address(x, 'url', 'https://exemple.com/page', 'Adresse de la page'),
+          h('input', { class: 'sub mono', value: x.part, placeholder: 'Partie de la page (facultatif) : #prix, .annonces, main', 'aria-label': 'Partie de la page', autocapitalize: 'off', spellcheck: 'false', onInput: (e) => { x.part = e.target.value.trim(); commit(); } }),
+          h('input', { class: 'sub', value: x.words, placeholder: 'Seulement si ces mots paraissent (facultatif) : en stock, disponible', 'aria-label': 'Mots qui doivent paraître', autocapitalize: 'off', onInput: (e) => { x.words = e.target.value; commit(); } }),
+          h('label', { class: 'sub-line check-line' }, h('input', { type: 'checkbox', checked: x.notify, onChange: (e) => { x.notify = e.target.checked; commit(); } }), h('span', {}, 'Me prévenir quand elle change'))),
+        statusDot(s, x.id, x.enabled), rowControls(list, x))),
+      h('div', { class: 'line wrap' }, h('button', { class: 'btn', disabled: full(list, LIMITS.pages), onClick: () => { list.push(watchedPage()); commit(); render(); } }, icon('plus'), 'Ajouter une page'), fullNote(list, LIMITS.pages)),
+    ], 'Lookout relit chaque page à l’intervalle de la section et compare son texte à celui de la fois précédente : les lignes apparues ou disparues sont montrées sur la carte, et annoncées si vous le voulez. La partie de la page se désigne comme en CSS, par une balise, un identifiant (#) ou une classe (.) : elle évite qu’une heure ou une publicité qui changent à chaque visite passent pour un changement. Pour suivre les nouveaux articles d’une page sans fil, ajoutez plutôt son adresse à une section de fils.');
+  }
+
+  // --- Recherche web ---
+  /** Moteur et raccourcis du profil : ils servent à la fenêtre de recherche (touche « / ») et aux cartes « Recherche web ». */
+  function searchGroup({ withToggle = true } = {}) {
+    const g = config().general, list = g.bangs, engine = searchEngine(g);
+    const known = BANGS.map(([bang, name]) => `!${bang} ${t(name)}`).join(', ');
+    return group('Recherche web', [
+      withToggle && line('Chercher aussi sur le web dans la fenêtre de recherche', toggle(g, 'webSearch', { label: 'Recherche web dans la fenêtre de recherche' })),
+      line('Moteur de recherche', select(g, 'searchEngine', SEARCH_ENGINES.map(([id, name]) => [id, name]), { rerender: true, label: 'Moteur de recherche' })),
+      g.searchEngine === 'custom' && h('div', { class: 'item' }, h('div', { class: 'fields' }, address(g, 'searchURL', 'https://searxng.maison.lan/search?q=%s', 'Adresse du moteur de recherche'),
+        h('small', { class: 'sub-line' }, raw(t('En ce moment : {0}', engine.name))))),
+      h('div', { class: 'line' }, h('span', { class: 'lbl grow' }, 'Vos raccourcis')),
+      list.map((x) => h('div', { class: 'item top' },
+        h('div', { class: 'fields' },
+          h('input', { class: 'field bare mono', value: x.bang, placeholder: t('Raccourci, sans « ! » (ex. imdb)'), 'aria-label': 'Raccourci', maxlength: '30', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
+            onInput: (e) => { x.bang = e.target.value.replace(/^!+/, '').replace(/\s+/g, '').toLowerCase(); commit(); } }),
+          h('input', { class: 'sub', value: x.name, placeholder: t('Nom (ex. IMDb)'), 'aria-label': 'Nom du raccourci', maxlength: '80', onInput: (e) => { x.name = e.target.value; commit(); } }),
+          address(x, 'url', 'https://www.imdb.com/find/?q=%s', 'Adresse de recherche du raccourci')),
+        rowControls(list, x))),
+      h('div', { class: 'line wrap' }, h('button', { class: 'btn', disabled: full(list, LIMITS.bangs), onClick: () => { list.push(searchBang()); commit(); render(); } }, icon('plus'), 'Ajouter un raccourci'), fullNote(list, LIMITS.bangs)),
+    ], t('Entrée lance la recherche avec le moteur choisi. Un mot précédé de « ! » cherche ailleurs : « !yt chats » sur YouTube, « !w Québec » dans Wikipédia. Raccourcis connus : {0}. Les vôtres passent devant ; dans leur adresse, « %s » est remplacé par les mots cherchés. Un raccourci inconnu part chez DuckDuckGo, qui en connaît des milliers (!imdb, !amazon…). Avec SearXNG, l’adresse de votre instance suffit.', known));
+  }
+  function searchEditor(s) {
+    return [group('Boîte de recherche', [
+      line('Placer le curseur dans la boîte à l’ouverture', toggle(s.search, 'focus', { label: 'Placer le curseur dans la boîte à l’ouverture' })),
+    ], 'Sur un ordinateur seulement. Les raccourcis à une seule touche restent actifs ailleurs sur la page.'), searchGroup({ withToggle: false })];
+  }
+
+  // --- Wikipédia du jour ---
+  function wikiEditor(s) {
+    const o = s.wiki;
+    return group('Wikipédia', [
+      line('Langue de Wikipédia', select(o, 'lang', WIKI_LANGS.map(([id, name]) => [id, raw(name)]), { label: 'Langue de Wikipédia' })),
+      line('Image du jour', toggle(o, 'showImage', { label: 'Image du jour' })),
+      line('Article du jour', toggle(o, 'showFeatured', { label: 'Article du jour' })),
+      line('Événements de pareille date', toggle(o, 'showEvents', { label: 'Événements de pareille date' })),
+      line('Les plus lus hier', toggle(o, 'showRead', { label: 'Les plus lus hier' })),
+      line('Dans l’actualité', toggle(o, 'showNews', { label: 'Dans l’actualité' })),
+    ], 'Ce que Wikipédia met en avant sur sa page d’accueil, renouvelé chaque jour peu après minuit. L’article du jour n’existe qu’en anglais et en allemand ; les plus lus sont ceux de la veille, tels quels, sans tri. Les textes et les images restent sur Wikipédia et Wikimedia Commons, sous leurs licences.');
+  }
+
+  // --- Transport en commun (voir lib/transit.js) ---
+  /** Une ligne et sa direction, aux couleurs de la société. */
+  const routeChip = (l) => h('span', { class: 'transit-chip' }, h('span', { class: `transit-route${l.color ? ' colored' : ''}`, style: l.color ? { '--route': `#${l.color}`, '--route-text': `#${l.text || 'FFFFFF'}` } : null }, raw(l.route || l.name)), l.headsign && raw(` ${l.headsign}`));
+  /** Fenêtre de choix : cherche un arrêt dans l'horaire de la société, et ajoute ou retire ceux qu'on touche. */
+  function stopPicker(s) {
+    const list = s.transit.stops;
+    openDialog((close) => {
+      const results = h('div', { class: 'pick-list', style: { minHeight: '180px' } }), note = h('p', { class: 'a-meta', 'aria-live': 'polite' });
+      const query = h('input', { class: 'field', type: 'search', placeholder: 'Nom de l’arrêt, rues, ou numéro affiché à l’arrêt', 'aria-label': 'Chercher un arrêt', autocomplete: 'off', autofocus: true });
+      let timer = null, latest = 0;
+      const has = (id) => list.some((x) => x.stop === id);
+      const search = async () => {
+        const turn = ++latest, words = query.value.trim();
+        clearTimeout(timer);
+        if (!query.isConnected && turn > 1) return;   // fenêtre fermée
+        note.textContent = words ? t('Recherche…') : '';
+        try {
+          await app.saveNow();   // le serveur doit savoir de quelle société il s'agit
+          const found = await api(`/api/transit/stops?section=${encodeURIComponent(s.id)}&q=${encodeURIComponent(words)}`);
+          if (turn !== latest) return;
+          if (found.state === 'preparing') { results.replaceChildren(); note.textContent = t('Lookout télécharge et prépare l’horaire de la société. La première fois, cela peut prendre une minute ou deux…'); timer = setTimeout(search, 4000); return; }
+          if (found.state === 'failed') { results.replaceChildren(); note.textContent = found.error; return; }
+          if (!words) { results.replaceChildren(); note.textContent = t('Horaire de {0} prêt. Tapez le nom d’une rue, d’une station ou le numéro affiché à l’arrêt.', found.agency || t('la société')); return; }
+          const draw = () => refill(results, found.stops.map((x) => h('button', { class: 'pick', type: 'button', role: 'checkbox', 'aria-checked': String(has(x.id)), onClick: () => {
+            const at = list.findIndex((y) => y.stop === x.id);
+            if (at < 0 && full(list, LIMITS.stops)) { note.textContent = t('C’est le maximum : {0}.', LIMITS.stops); return; }
+            if (at >= 0) list.splice(at, 1); else list.push(transitStop(x.id, x.name, x.code));
+            commit(); draw();
+          } }, icon(has(x.id) ? 'check-on' : 'check-off'),
+          h('span', {}, document.createTextNode(x.name), h('small', { class: 'transit-found' }, [x.station ? t('station') : x.code && t('arrêt {0}', x.code), ...x.lines.map(routeChip), x.more > 0 && t('et {0} autres', x.more)].filter(Boolean))))));
+          draw();
+          note.textContent = found.stops.length ? (found.more ? t('Les 25 premiers arrêts. Précisez la recherche pour en voir d’autres.') : '') : t('Aucun arrêt ne correspond.');
+        } catch (error) { if (turn === latest) { results.replaceChildren(); note.textContent = error.message; } }
+      };
+      query.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 350); });
+      search();
+      return [h('h3', {}, 'Choisir des arrêts'), query, note, results, h('div', { class: 'actions' }, h('button', { class: 'btn primary', onClick: () => { clearTimeout(timer); close(); render(); } }, 'Terminé'))];
+    }, { cls: 'dialog wide', onClose: () => render() });
+  }
+  function transitEditor(s) {
+    const o = s.transit, list = o.stops, source = transitSource(o), needsKey = transitNeedsKey(source);
+    const agency = h('select', { class: 'field', 'aria-label': 'Société de transport', onChange: (e) => {
+      o.agency = TRANSIT_AGENCIES[e.target.selectedIndex][0];
+      o.realtimeKey = '';   // la clé d'une société ne sert pas chez une autre
+      commit(); render();
+    } }, TRANSIT_AGENCIES.map(([id, name]) => h('option', { selected: o.agency === id }, name)));
+    const known = (x) => app.state.data.get(s.id)?.transit?.stops?.find((y) => y.id === x.id);
+    return [group('Société de transport', [
+      line('Société', agency),
+      o.agency === 'custom' && h('div', { class: 'item' }, h('div', { class: 'fields transit-urls' },
+        h('label', { class: 'sub-line' }, h('span', { class: 'lbl' }, 'Horaire GTFS'), address(o, 'gtfsURL', 'https://exemple.org/gtfs.zip', 'Adresse de l’horaire GTFS (archive .zip)')),
+        h('label', { class: 'sub-line' }, h('span', { class: 'lbl' }, 'Temps réel'), address(o, 'realtimeURL', 'https://exemple.org/gtfs-rt/tripupdates', 'Adresse du temps réel (GTFS-realtime, facultatif)')),
+        h('label', { class: 'sub-line' }, h('span', { class: 'lbl' }, 'En-tête de la clé'), h('input', { class: 'sub mono', value: o.realtimeHeader, placeholder: 'x-api-key', 'aria-label': 'En-tête qui porte la clé', autocapitalize: 'off', spellcheck: 'false', maxlength: '100',
+          onInput: (e) => { o.realtimeHeader = e.target.value.trim(); commit(); }, onChange: () => render() })),
+        h('small', { class: 'sub-line', 'data-presence': '' }, 'Le temps réel et son en-tête sont facultatifs. Si la clé va dans l’adresse plutôt que dans un en-tête, écrivez {key} à sa place dans l’adresse.'))),
+      needsKey && line('Clé du temps réel', secret(o, 'realtimeKey', { placeholder: 'Clé d’API (facultatif)', label: 'Clé du temps réel' })),
+      h('div', { class: 'line' }, h('small', {}, !source.realtime ? (o.agency === 'custom' ? 'Sans adresse de temps réel, la carte montre l’horaire prévu.' : 'Cette société ne publie pas de temps réel ouvert : la carte montre l’horaire prévu.')
+        : !needsKey ? 'Temps réel compris, sans clé.' : [t(source.keys ? 'Sans clé, la carte montre l’horaire prévu ; avec la clé (gratuite), les retards et les annulations en temps réel.' : 'Sans clé, la carte montre l’horaire prévu ; avec la clé, les retards et les annulations en temps réel.'),
+          source.keys && [' ', h('a', { href: source.keys, target: '_blank', rel: 'noopener noreferrer' }, 'Obtenir une clé')]])),
+      line('Regarder jusqu’à', select(o, 'minutes', TRANSIT_MINUTES.map((m) => [m, t('{0} min', m)]), { label: 'Regarder jusqu’à' })),
+    ], 'Lookout télécharge l’horaire que la société publie en données ouvertes (une archive GTFS), le revérifie chaque jour, et calcule lui-même les prochains passages. Quand elle publie aussi ses prédictions (GTFS-realtime), elles corrigent l’horaire : retards, annulations. Pour une autre société, cherchez « GTFS » sur son site de données ouvertes.'),
+    group('Arrêts', [
+      list.map((x) => h('div', { class: 'item top tall' },
+        toggle(x, 'enabled', { label: t('Activer {0}', x.name || x.stop) }),
+        h('div', { class: 'fields' },
+          text(x, 'name', { placeholder: known(x)?.name || 'Nom affiché', label: 'Nom de l’arrêt' }),
+          h('input', { class: 'sub', value: x.routes, placeholder: t('Lignes à garder (facultatif) : 24, 51'), 'aria-label': 'Lignes à garder', autocapitalize: 'off', spellcheck: 'false', maxlength: '120', onInput: (e) => { x.routes = e.target.value; commit(); } }),
+          h('small', { class: 'sub-line' }, raw(x.code ? t('Arrêt {0}', x.code) : t('Identifiant {0}', x.stop)))),
+        rowControls(list, x))),
+      h('div', { class: 'line wrap' }, h('button', { class: 'btn', disabled: full(list, LIMITS.stops), onClick: () => stopPicker(s) }, icon('search'), 'Choisir des arrêts…'), fullNote(list, LIMITS.stops)),
+    ], 'Un arrêt d’autobus ne sert souvent qu’une direction : choisissez celui du côté de la rue où vous montez. Une station de métro réunit tous ses quais. « Lignes à garder » vide : toutes les lignes qui y passent.')];
+  }
+
+  return { whenRows, whenNote, topEditor, topNotices, gasEditor, mediaEditor, photosEditor, metricsEditor, showsGroup, placesGroup, keepGroup, mcpGroup, rulesGroup, watchEditor, wikiEditor, searchGroup, searchEditor, transitEditor, chips };
 }

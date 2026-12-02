@@ -12,6 +12,8 @@ Where each section's data comes from, what needs a key, and how to get it.
 | Followed topic | Google News and Bing News (public feeds) | None | Free |
 | YouTube | Each channel's public feed | None | Free |
 | YouTube, sync | YouTube API (Google) | Google client ID (administrator) | Free |
+| Pages without a feed, watched pages | The pages you give | None | Free |
+| Wikipedia today | Wikimedia API (Wikipedia's feed of the day) | None | Free |
 | Weather, air quality | Open-Meteo; MET Norway as a stand-in | None | Free |
 | Measured conditions, forecast text, alerts and radar | Environment Canada; map from Natural Resources Canada | None | Free |
 | Place search | Open-Meteo (GeoNames), Zippopotam (postal codes), OpenStreetMap | None | Free |
@@ -19,6 +21,8 @@ Where each section's data comes from, what needs a key, and how to get it.
 | Commute | TomTom | Key | Free tier |
 | Commute | Home Assistant | Address and token | Yours |
 | Commute, road conditions | Québec 511 (Ministère des Transports) | None | Free |
+| Public transit, schedule | The GTFS schedule published by the agency (STM, exo, STL, RTL, RTC, OC Transpo, TTC, TransLink or another) | None | Free |
+| Public transit, real time | The agency's GTFS-realtime feed, when it publishes one | Free key for STM, OC Transpo and TransLink | Free |
 | Gas prices | Régie de l'énergie du Québec | None | Free |
 | Scores | ESPN, HockeyTech, cfl.ca (CFL); the NHL's public API for channels and scorers | None | Free |
 | Scores | API-Sports | Key | Free tier: 100 requests per day and per sport |
@@ -32,14 +36,15 @@ Where each section's data comes from, what needs a key, and how to get it.
 | Releases, series and followed series | TVmaze | None | Free |
 | Releases, movies | TMDB | Key | Free |
 | Podcasts, search by name | Apple's directory (iTunes) | None | Free |
-| Media | Your own Sonarr, Radarr, Emby, Jellyfin, Seerr | Each one's API key | Yours |
+| Media | Your own Sonarr, Radarr, Bookshelf, Emby, Jellyfin, Seerr | Each one's API key | Yours |
 | Memories | Your own Immich | API key | Yours |
-| Metrics | Your own Prometheus, Pi-hole, Portainer, or a JSON API | Depends on the source | Yours |
+| Metrics | Your own Prometheus, Pi-hole, Portainer, MySpeed, or a JSON API | Depends on the source | Yours |
 | Calendar, *Leave at* | OpenStreetMap, then OSRM or TomTom | None, or TomTom's | Free |
 | Links and services | The addresses you give | None | Free |
 | Images and cameras | The addresses you give | None | Free |
-| Unread mail | Your mail server (IMAP or JMAP) | App password or token | Yours |
-| Email summary, article summary and translation | Anthropic API (Claude) | Key | **Billed per use** |
+| Unread mail, newsletters | Your mail server (IMAP or JMAP); a newsletter's images, from its sender | App password or token | Yours |
+| Web search | The engine of your choice, opened by your browser | None | Free |
+| Email summary, article summary and translation, outlet comparison | Anthropic API (Claude) | Key | **Billed per use** |
 | JSON API | The API of your choice | Depends on the API | Depends on the API |
 
 A key is entered in the section's settings. An administrator can also provide it once for every profile (see
@@ -70,6 +75,24 @@ not switch these leagues to once-a-minute updates during a game.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 
+### Public transit
+
+The schedule needs no key. Real time needs one, free, for three of the agencies in the list:
+
+| Agency | Where to get the key |
+|---|---|
+| STM | [STM developer portal](https://portail.developpeurs.stm.info/): an account, then a key for its GTFS-realtime API |
+| OC Transpo | [OC Transpo developers page](https://www.octranspo.com/en/plan-your-trip/travel-tools/developers): a subscription to its GTFS-realtime API |
+| TransLink | [TransLink developer resources](https://www.translink.ca/about-us/doing-business-with-translink/app-developer-resources/gtfs/gtfs-realtime) |
+
+Paste it under *Real-time key*; the section's *Get a key* link leads to the right page. The other agencies in the list do not
+publish open real-time data: the card shows their scheduled times.
+
+For an *Other agency*, its open data site usually gives the address of its GTFS schedule (a `.zip`); the
+[Mobility Database](https://mobilitydatabase.org/) lists thousands of them, with their real-time feeds. If that real-time feed needs a
+key, give the name of the header that carries it (`x-api-key`, for example), or write `{key}` in its place in the address. The key is
+only sent to the real-time address, and does not follow a redirect to another server.
+
 ### Anthropic
 
 1. Create an account at `platform.claude.com` and add a payment method.
@@ -83,7 +106,8 @@ This product uses the TMDB API but is not endorsed or certified by TMDB.
 | Claude Haiku 5.5 | The cheapest |
 
 A summary with Opus 5.5 costs a few cents. Lookout only asks for a new one when the headlines have changed,
-and never more than once an hour per section.
+and never more than once an hour per section. The same key is used for an article's summary and translation, and to compare the
+outlets of a story in *Biggest stories*.
 
 ### Home Assistant
 
@@ -128,6 +152,7 @@ token.
 | Service | Usual address | Where to find the key |
 |---|---|---|
 | Sonarr, Radarr | `http://nas:8989`, `http://nas:7878` | Settings → General → API Key |
+| Bookshelf (Readarr) | `http://nas:8787` | Settings → General → API Key |
 | Emby | `http://nas:8096` | Settings → API Keys |
 | Jellyfin | `http://nas:8096` | Dashboard → API Keys |
 | Seerr (Overseerr, Jellyseerr) | `http://nas:5055` | Settings → General |
@@ -135,8 +160,10 @@ token.
 | Prometheus | `http://nas:9090` | Usually none; otherwise a token, or `name:password` |
 | Pi-hole | `http://nas` | The web interface password or, better, an *app password* (Settings → Web interface / API) |
 | Portainer | `https://nas:9443` | My account → Access tokens. Its certificate is usually self-signed: tick *Accept an unrecognized certificate* |
+| MySpeed | `http://nas:5216` | None; its password, if it has one |
 
-Lookout only reads. A key is only ever sent to the address that accepted it; if you change the address, enter it again. In a container,
+Lookout only reads. A key is only ever sent to the address that accepted it, and does not follow a redirect to another server; if you
+change the address, enter it again. In a container,
 the address is the one Lookout's server can reach (`http://sonarr:8989` on the same Docker network); the address to open on click is the
 one for your browser.
 
@@ -200,7 +227,12 @@ Lookout goes easy on sources.
 - After an error, a new attempt is made two minutes later (fifteen for the summary).
 - *Live* Home Assistant is requested every 30 seconds, and only while a page shows it. An image is requested at the chosen pace,
   under the same conditions.
-- The status of monitored services is checked at their section's interval.
+- The status of monitored services is checked at their section's interval; watched pages and pages without a feed are read again at
+  theirs.
+- A transit agency's schedule is downloaded once, then checked again once a day: it is only downloaded again if it changed, and one
+  schedule is prepared at a time. Its real-time feed is requested at most twice a minute, for all profiles, and only while a card
+  shows it.
+- Wikipedia today is requested again at most once an hour, and shortly after midnight.
 - The glance requests, at their interval, the calendar, your teams' scores, Hydro-Québec and the services of the other pages. A card set to
   show *at certain hours* is not requested the rest of the time.
 - The Régie de l'énergie's list is downloaded at most once every ten minutes, for all profiles; Québec 511's roadworks, every thirty.
@@ -220,6 +252,8 @@ Lookout goes easy on sources.
 
 ESPN, HockeyTech, cfl.ca, the NHL's API, Apple's directory and the public feeds of YouTube, Google News and Bing News are undocumented interfaces that can change
 without notice; those of Bing are offered for personal use. Open-Meteo, MET Norway and Québec 511 data is licensed under CC BY 4.0, OpenStreetMap
-data under the ODbL, TVmaze data under CC BY-SA. Hydro-Québec's data is given for information only; peak demand events are licensed
+data under the ODbL, TVmaze data under CC BY-SA. Wikipedia's text is licensed under CC BY-SA; its
+pictures, under their own. Each transit agency publishes its schedule and real-time data under its own terms. Hydro-Québec's data is
+given for information only; peak demand events are licensed
 under CC BY-NC 4.0 (non-commercial use).
 Respect the terms of use of every service you connect.

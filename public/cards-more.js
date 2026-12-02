@@ -1,6 +1,7 @@
 // Cartes de la maison : médias, souvenirs, mesures. Et les petites courbes, dont d'autres cartes se servent.
 import { h, raw, icon, fmt, t, tn } from './ui.js';
-import { metricState, metricText, completeURL, MEDIA_SERVICES } from './shared.js';
+import { getLang } from './i18n.js';
+import { metricState, metricText, completeURL, MEDIA_SERVICES, webSearch, searchEngine } from './shared.js';
 
 /**
  * Une petite courbe, sans axes : elle dit le sens et l'allure, les chiffres sont à côté. `points` : [place de 0 à 1, valeur] ;
@@ -26,6 +27,7 @@ function episodesOf({ season, episodes }) {
   return episodes.from !== undefined ? t('S{0} É{1} à {2}', season, episodes.from, episodes.to) : episodes.list.length ? t('S{0} É{1}', season, episodes.list.slice(0, 4).join(', ')) : t('Saison {0}', season);
 }
 const HOW = { cinema: 'Au cinéma', digital: 'En numérique', physical: 'Sur disque' };
+const DOWNLOAD_STATES = { paused: 'En pause', queued: 'En attente', importing: 'Importation' };
 const REQUESTS = { pending: ['À approuver', 'warn'], approved: ['Acceptée', ''], partial: ['En partie disponible', ''], available: ['Disponible', 'ok'], declined: ['Refusée', 'alert'], failed: ['Échouée', 'alert'] };
 export function mediaView(section, payload, ctx) {
   const o = section.media, data = payload.media, limit = Math.max(1, section.maxItems);
@@ -35,12 +37,23 @@ export function mediaView(section, payload, ctx) {
   const more = (n) => n > 0 && h('div', { class: 'a-meta more' }, tn(n, 'et {0} autre', 'et {0} autres'));
   const has = (type) => o.services.some((x) => x.enabled !== false && type.includes(x.type)), parts = [];
 
-  if (o.showUpcoming && has(['sonarr', 'radarr'])) {
+  // Ce qui se télécharge : seulement s'il y a quelque chose. La barre dit où en était le téléchargement à la dernière lecture.
+  if (o.showQueue !== false && has(['sonarr', 'radarr', 'bookshelf']) && data.downloads?.length) {
+    const list = data.downloads.slice(0, limit);
+    const where = (x) => (x.state === 'downloading' ? [x.progress !== null && t('{0} %', fmt.number(Math.floor(x.progress * 100), 0)), x.eta && x.eta > Date.now() && t('fin vers {0}', fmt.time(x.eta))].filter(Boolean).join(' · ')
+      : x.state === 'problem' ? x.note || t('À vérifier') : t(DOWNLOAD_STATES[x.state] ?? 'En attente'));
+    parts.push(h('section', { class: 'media-part' }, h('h3', {}, 'Téléchargements'), h('div', { class: 'shows' }, list.map((x) => link(x, `show download is-${x.state}`, picture(x),
+      h('div', {}, h('span', { class: 'a-title' }, raw(x.title)), h('span', { class: 'a-meta' }, raw([x.kind === 'movie' ? x.year : x.kind === 'book' ? x.author : episodesOf(x), x.name].filter(Boolean).join(' · '))),
+        h('span', { class: 'a-meta dl-state' }, raw(where(x))),
+        x.progress !== null && x.state !== 'queued' && h('span', { class: 'bar', role: 'progressbar', 'aria-label': raw(t('{0} %', fmt.number(Math.floor(x.progress * 100), 0))), 'aria-valuenow': String(Math.floor(x.progress * 100)), 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('span', { style: { width: `${Math.round(x.progress * 1000) / 10}%` } }))))),
+      more(data.downloads.length - list.length))));
+  }
+  if (o.showUpcoming && has(['sonarr', 'radarr', 'bookshelf'])) {
     const list = data.upcoming.slice(0, limit), rows = [];
     let day = null;
     for (const x of list) {
       if (midnight(x.date) !== day) { day = midnight(x.date); rows.push(h('div', { class: 'day-label' }, dayName(x.date))); }
-      rows.push(link(x, 'show', picture(x), h('div', {}, h('span', { class: 'a-title' }, raw(x.title)), h('span', { class: 'a-meta' }, raw([x.kind === 'movie' ? t(HOW[x.how] ?? 'Film') : episodesOf(x), x.name].filter(Boolean).join(' · '))),
+      rows.push(link(x, 'show', picture(x), h('div', {}, h('span', { class: 'a-title' }, raw(x.title)), h('span', { class: 'a-meta' }, raw([x.kind === 'movie' ? t(HOW[x.how] ?? 'Film') : x.kind === 'book' ? x.author : episodesOf(x), x.name].filter(Boolean).join(' · '))),
         h('span', { class: 'a-meta' }, raw([!x.dateOnly && fmt.time(x.date), x.where].filter(Boolean).join(' · ')))), x.have && h('span', { class: 'have', title: 'Déjà là', role: 'img', 'aria-label': 'Déjà là' }, icon('check-on'))));
     }
     parts.push(h('section', { class: 'media-part' }, h('h3', {}, 'À venir'), list.length ? h('div', { class: 'shows' }, rows, more(data.upcoming.length - list.length)) : h('div', { class: 'a-meta' }, 'Rien d’annoncé pour cette période.')));
@@ -127,3 +140,85 @@ export function metricsView(section, payload) {
   return h('div', { class: 'metrics' }, tiles);
 }
 export const mediaServiceName = (service) => service.name || t(MEDIA_SERVICES.find(([id]) => id === service.type)?.[1] ?? '');
+
+// --- Wikipédia du jour ---
+/** L'image et l'article du jour, ce qui s'est passé à pareille date, les plus lus de la veille et l'actualité : ce que la section demande. */
+export function wikiView(section, payload) {
+  const o = section.wiki, w = payload.wiki, limit = Math.max(1, section.maxItems), out = (href, attrs, ...kids) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', ...attrs }, ...kids);
+  const part = (title, list) => list.length > 0 && h('div', { class: 'wiki-part' }, h('h3', {}, raw(title)), list);
+  const [year, month, day] = String(w.date ?? '').split('-').map(Number), date = new Date(year, month - 1, day).getTime();
+  const image = o.showImage && w.image && h('figure', { class: 'wiki-image' },
+    out(w.image.page, { title: raw(w.image.caption || w.image.title) }, h('img', { src: w.image.url, alt: raw(w.image.caption || w.image.title), loading: 'lazy', decoding: 'async', ...(w.image.width && w.image.height ? { width: w.image.width, height: w.image.height } : {}) })),
+    h('figcaption', {}, w.image.caption && h('span', { class: 'wiki-caption', lang: w.lang }, raw(w.image.caption)),
+      h('span', { class: 'credit' }, raw(w.image.artist || 'Wikimedia Commons'), w.image.license && [' · ', w.image.licenseURL ? out(w.image.licenseURL, {}, raw(w.image.license)) : raw(w.image.license)])));
+  const featured = o.showFeatured && w.featured && part(t('Article du jour'), [out(w.featured.url, { class: 'wiki-featured' },
+    w.featured.image && h('img', { src: w.featured.image, alt: '', loading: 'lazy', decoding: 'async' }),
+    h('span', { class: 'wiki-text', lang: w.lang }, h('span', { class: 'a-title' }, raw(w.featured.title)), w.featured.description && h('span', { class: 'a-meta' }, raw(w.featured.description)), h('span', { class: 'wiki-extract' }, raw(w.featured.extract))))]);
+  const events = o.showEvents && Number.isFinite(date) && part(t('Un {0}', fmt.date(date, { day: 'numeric', month: 'long' })), w.events.slice(0, limit).map((e) => {
+    const when = e.year < 0 ? t('{0} av. J.-C.', -e.year) : String(e.year), kids = [h('span', { class: 'wiki-year' }, raw(when)), h('span', { class: 'wiki-line', lang: w.lang }, raw(e.text))];
+    return e.url ? out(e.url, { class: 'wiki-row', title: e.page ? raw(e.page) : null }, ...kids) : h('div', { class: 'wiki-row' }, ...kids);
+  }));
+  const read = o.showRead && part(t('Les plus lus hier'), w.read.slice(0, limit).map((p, i) => out(p.url, { class: 'wiki-row' }, h('span', { class: 'wiki-year' }, raw(String(i + 1))),
+    h('span', { class: 'wiki-line' }, h('span', { class: 'a-title', lang: w.lang }, raw(p.title)), h('span', { class: 'a-meta' }, p.description && h('span', { lang: w.lang }, raw(p.description)), p.description && p.views > 0 && ' · ', p.views > 0 && raw(t('{0} vues', fmt.compact(p.views))))))));
+  const news = o.showNews && part(t('Dans l’actualité'), w.news.slice(0, limit).map((n) => (n.url ? out(n.url, { class: 'wiki-row', title: n.page ? raw(n.page) : null }, h('span', { class: 'wiki-line', lang: w.lang }, raw(n.text))) : h('div', { class: 'wiki-row' }, h('span', { class: 'wiki-line', lang: w.lang }, raw(n.text))))));
+  const shown = [image, featured, events, read, news].filter(Boolean);
+  if (!shown.length) return h('div', { class: 'hint' }, o.showFeatured && !w.featured && !o.showImage && !o.showEvents && !o.showRead && !o.showNews ? 'Wikipédia n’a pas d’article du jour dans cette langue.' : 'Rien à montrer : choisissez quoi afficher dans les réglages de la section.');
+  const site = `https://${w.lang}.wikipedia.org/`;
+  return h('div', { class: 'wiki' }, shown, h('p', { class: 'credit' }, out(site, {}, 'Wikipédia'), ' · ', 'textes sous licence CC BY-SA'));
+}
+
+// --- Transport en commun ---
+/** Dans combien de temps : « maintenant », « 4 min », puis l'heure, au-delà d'une heure. */
+const soon = (ms, now) => { const minutes = Math.floor((ms - now) / 60e3); return minutes < 1 ? t('maintenant') : minutes < 60 ? t('{0} min', minutes) : fmt.time(ms); };
+/** Ce qu'on sait d'un passage, au survol : l'heure prévue, et l'écart que donne le temps réel. */
+function departureTitle(d) {
+  if (d.cancelled) return t('Annulé (prévu à {0})', fmt.time(d.at));
+  if (!d.live) return t('Horaire prévu : {0}', fmt.time(d.at));
+  const minutes = Math.round((d.delay ?? 0) / 60);
+  return minutes > 0 ? t('Temps réel : {0}, {1} min de retard (prévu à {2})', fmt.time(d.at), minutes, fmt.time(d.scheduled))
+    : minutes < 0 ? t('Temps réel : {0}, {1} min d’avance (prévu à {2})', fmt.time(d.at), -minutes, fmt.time(d.scheduled)) : t('Temps réel : {0}, à l’heure', fmt.time(d.at));
+}
+/** Les prochains passages, arrêt par arrêt : une ligne par ligne d'autobus ou de métro et par direction, avec ses trois prochains départs. */
+export function transitView(section, payload) {
+  const x = payload.transit, now = Date.now(), per = Math.max(1, section.maxItems);
+  if (x.preparing) return h('div', { class: 'hint' }, raw(t('Préparation de l’horaire de {0}… La première fois, cela peut prendre une minute ou deux.', x.agency || t('la société de transport'))));
+  if (!x.stops?.length) return h('div', { class: 'hint' }, 'Choisissez vos arrêts dans les réglages de la section.');
+  const stop = (s) => {
+    const lines = s.lines.map((l) => ({ ...l, times: l.times.filter((d) => d.at >= now - 30e3) })).filter((l) => l.times.length).slice(0, per);
+    return h('div', { class: 'transit-stop' },
+      h('h3', {}, h('span', {}, raw(s.name || s.stop)), s.code && [raw(' '), h('small', {}, raw(t('arrêt {0}', s.code)))]),   // l'espace : « … Saint-Denis arrêt 52310 » pour un lecteur d'écran
+      s.missing ? h('p', { class: 'a-meta bad' }, 'Cet arrêt n’est plus dans l’horaire de la société : choisissez-le de nouveau dans les réglages.')
+        : !lines.length ? h('p', { class: 'a-meta' }, raw(t('Aucun passage dans les {0} prochaines minutes', x.minutes)))
+        : h('ul', { class: 'transit-lines' }, lines.map((l) => h('li', {},
+          h('span', { class: `transit-route${l.color ? ' colored' : ''}`, style: l.color ? { '--route': `#${l.color}`, '--route-text': `#${l.text || 'FFFFFF'}` } : null, title: raw(l.name || l.route) }, raw(l.route || l.name)),
+          h('span', { class: 'transit-sign' }, raw(l.headsign)),
+          h('span', { class: 'transit-times' }, l.times.slice(0, 3).map((d) => h('span', { class: d.cancelled ? 'cancelled' : d.live ? 'live' : null, title: raw(departureTitle(d)) },
+            raw(d.cancelled ? t('annulé') : soon(d.at, now)))))))));
+  };
+  const [year, month, day] = /^(\d{4})(\d{2})(\d{2})$/.exec(x.expired ?? '')?.slice(1).map(Number) ?? [];
+  return h('div', { class: 'transit' }, x.stops.map(stop),
+    year && h('p', { class: 'a-meta bad' }, raw(t('L’horaire publié par {0} se terminait le {1} : il n’y en a pas de plus récent à son adresse.', x.agency, fmt.date(new Date(year, month - 1, day).getTime(), { day: 'numeric', month: 'long', year: 'numeric' })))),
+    h('p', { class: 'credit' }, raw([x.agency, x.live ? t('en vert : temps réel') : t('horaire prévu')].filter(Boolean).join(' · '))));
+}
+
+// --- Recherche web ---
+/** Une boîte de recherche : Entrée ouvre le moteur du profil, ou le site d'un raccourci (« !yt chats »), dans un nouvel onglet. */
+export function searchView(section, ctx) {
+  const general = ctx.general ?? {}, engine = searchEngine(general);
+  const input = h('input', { class: 'field search-box', type: 'search', name: 'q', enterkeyhint: 'search', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
+    placeholder: raw(t('Rechercher avec {0}', engine.name)), 'aria-label': raw(t('Rechercher sur le web avec {0}', engine.name)) });
+  const hint = h('p', { class: 'a-meta search-hint', 'aria-live': 'polite' });
+  const update = () => { const found = webSearch(input.value, general, getLang()); hint.textContent = found?.bang ? t('Entrée : {0}', t(found.name)) : ''; };
+  input.addEventListener('input', update);
+  const form = h('form', { class: 'search-card', role: 'search', onSubmit: (e) => {
+    e.preventDefault();
+    const found = webSearch(input.value, general, getLang());
+    if (!found) return input.focus();
+    window.open(found.url, '_blank', 'noopener');
+    input.value = '';
+    update();
+  } }, input, h('button', { class: 'icon-btn', type: 'submit', title: 'Rechercher', 'aria-label': 'Rechercher' }, icon('search')));
+  // Sur un ordinateur, si on l'a demandé, et sans enlever le focus à ce qui l'a déjà.
+  if (section.search?.focus && !ctx.viewing && matchMedia('(hover: hover) and (pointer: fine)').matches) setTimeout(() => { if (input.isConnected && (!document.activeElement || document.activeElement === document.body)) input.focus({ preventScroll: true }); }, 0);
+  return [form, hint];
+}

@@ -47,8 +47,8 @@ export function guessLang(sample) {
 
 // --- Écouter l'article, par la voix de l'appareil ---
 /** Phrases d'un texte, assez courtes pour que toutes les voix les disent jusqu'au bout. */
-const sentences = (value) => (value.match(/[^.!?…]+[.!?…]+["»”)]*\s*|[^.!?…]+$/g) ?? [value]).flatMap((s) => s.match(/.{1,220}(?:\s|$)|.{1,220}/g) ?? []).map((s) => s.trim()).filter(Boolean);
-function voiceFor(lang) {
+export const sentences = (value) => (value.match(/[^.!?…]+[.!?…]+["»”)]*\s*|[^.!?…]+$/g) ?? [value]).flatMap((s) => s.match(/.{1,220}(?:\s|$)|.{1,220}/g) ?? []).map((s) => s.trim()).filter(Boolean);
+export function voiceFor(lang) {
   const all = globalThis.speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith(lang));
   return all.find((v) => /[-_]ca/i.test(v.lang) && v.localService) ?? all.find((v) => v.default) ?? all.find((v) => v.localService) ?? all[0] ?? null;
 }
@@ -90,7 +90,8 @@ export function openReader(first, { list = [first], images = true, singleKeys = 
     at = i;
     hush();
     const article = list[at], mine = ++turn, current = () => !closed && mine === turn;
-    const asked = { url: article.link, id: article.id, title: article.title, source: article.source, date: article.date };
+    // Une infolettre (`letter` : sa section) n'a pas d'adresse : le serveur la reprend dans la boîte, par son identifiant.
+    const asked = { url: article.link, id: article.id, title: article.title, source: article.source, date: article.date, ...(article.letter ? { letter: article.letter } : {}) };
     on.opened(article);
     meta.textContent = [article.source, article.date && fmt.ago(article.date)].filter(Boolean).join(' · ');
     title.textContent = article.title;
@@ -98,7 +99,7 @@ export function openReader(first, { list = [first], images = true, singleKeys = 
     tools.replaceChildren();
     body.replaceChildren(skeleton(12));
     scroll.scrollTop = 0;
-    const keep = on.toggleSaved && h('button', { class: 'btn', 'data-act': 'keep', 'aria-pressed': String(on.isSaved(article)), title: 'À lire plus tard', 'aria-label': 'À lire plus tard', onClick: async (e) => {
+    const keep = on.toggleSaved && article.link && h('button', { class: 'btn', 'data-act': 'keep', 'aria-pressed': String(on.isSaved(article)), title: 'À lire plus tard', 'aria-label': 'À lire plus tard', onClick: async (e) => {
       const button = e.currentTarget;
       button.setAttribute('aria-pressed', String(!on.isSaved(article)));
       await on.toggleSaved(article);
@@ -106,9 +107,11 @@ export function openReader(first, { list = [first], images = true, singleKeys = 
     } }, sfIcon('bookmark.fill'), h('span', { class: 'wide-only' }, 'À lire plus tard'));
     const step = (delta, label, ic) => h('button', { class: 'btn', disabled: !list[at + delta], title: label, 'aria-label': label, onClick: () => show(at + delta) }, icon(ic));
     const several = list.length > 1 && h('span', { class: 'reader-steps' }, step(-1, 'Article précédent', 'left'), h('small', { class: 'a-meta' }, raw(`${at + 1} / ${list.length}`)), step(1, 'Article suivant', 'right'));
-    actions.replaceChildren(...[keep, h('button', { class: 'btn', title: 'Partager', 'aria-label': 'Partager', onClick: () => share(article.title, article.link) }, icon('share')), several, h('span', { class: 'grow' }),
-      h('a', { class: 'btn', href: article.link, target: '_blank', rel: 'noopener noreferrer', title: 'Ouvrir sur le site', 'aria-label': 'Ouvrir sur le site' }, icon('open'), h('span', { class: 'wide-only' }, 'Ouvrir sur le site')),
-      h('button', { class: 'btn primary', onClick: () => shut() }, 'Fermer')].filter(Boolean));
+    // Une infolettre n'a pas de page à partager ; sa version en ligne, si elle en donne une, s'ajoute une fois le message lu.
+    const site = article.link && h('a', { class: 'btn', href: article.link, target: '_blank', rel: 'noopener noreferrer', title: 'Ouvrir sur le site', 'aria-label': 'Ouvrir sur le site' }, icon('open'), h('span', { class: 'wide-only' }, 'Ouvrir sur le site'));
+    const online = h('span', { class: 'reader-online', hidden: true });
+    actions.replaceChildren(...[keep, article.link && h('button', { class: 'btn', title: 'Partager', 'aria-label': 'Partager', onClick: () => share(article.title, article.link) }, icon('share')), several, h('span', { class: 'grow' }),
+      site || online, h('button', { class: 'btn primary', onClick: () => shut() }, 'Fermer')].filter(Boolean));
 
     /** Ce qu'on peut faire du texte une fois qu'il est là. */
     const offer = (page) => {
@@ -163,13 +166,17 @@ export function openReader(first, { list = [first], images = true, singleKeys = 
     on.load(asked).then((page) => {
       if (!current()) return;
       meta.textContent = [page.site || article.source, page.byline, article.date && fmt.ago(article.date), t('{0} min de lecture', page.minutes)].filter(Boolean).join(' · ');
+      if (!article.link && page.online && /^https?:\/\//i.test(page.url)) {
+        online.hidden = false;
+        online.replaceChildren(h('a', { class: 'btn', href: page.url, target: '_blank', rel: 'noopener noreferrer', title: 'Version en ligne', 'aria-label': 'Version en ligne' }, icon('open'), h('span', { class: 'wide-only' }, 'Version en ligne')));
+      }
       offer(page);
     }).catch((error) => {
       if (!current()) return;
       // Au moins ce que le fil en dit.
       body.replaceChildren(...[images && isWeb(article.image) && figure(article.image, ''), article.summary && h('p', {}, text(article.summary)),
         h('div', { class: 'error-state' }, icon('warning'), h('span', {}, text(error.message)),
-          h('a', { class: 'btn primary', href: article.link, target: '_blank', rel: 'noopener noreferrer' }, icon('open'), 'Ouvrir sur le site'))].filter(Boolean));
+          article.link && h('a', { class: 'btn primary', href: article.link, target: '_blank', rel: 'noopener noreferrer' }, icon('open'), 'Ouvrir sur le site'))].filter(Boolean));
     });
   }
 

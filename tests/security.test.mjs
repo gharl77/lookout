@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { checkURL, isMetadataAddress, webLink } from '../lib/util.js';
+import { checkURL, isMetadataAddress, webLink, fetchJSON, sameService } from '../lib/util.js';
 import { homeJSON, homeImage } from '../lib/home.js';
 import { eventText } from '../lib/dav.js';
 import { fetchMetrics } from '../lib/metrics.js';
@@ -98,4 +98,31 @@ test('changer le tri de l’essence redemande les prix', () => {
   const before = JSON.stringify(fetchSignature(s, 'metric'));
   s.gas.sort = 'distance';
   assert.notEqual(JSON.stringify(fetchSignature(s, 'metric')), before);
+});
+
+test('un en-tête secret ne suit pas une redirection vers un autre serveur ; un fil public, si', async (t) => {
+  const other = await serve(t, (req, res) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"ailleurs":true}'); });
+  const { base, asked } = await serve(t, (req, res) => {
+    if (req.url === '/loin') { res.writeHead(302, { Location: `${other.base}/vole` }); return res.end(); }
+    if (req.url === '/pres') { res.writeHead(301, { Location: '/ok' }); return res.end(); }
+    res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"ok":true}');
+  });
+  await assert.rejects(fetchJSON(`${base}/loin`, { 'X-Api-Key': 'secret' }, 5000, false), /renvoie à une autre adresse/);
+  await assert.rejects(fetchJSON(`${base}/loin`, { Authorization: 'Bearer jeton' }, 5000, false), /renvoie à une autre adresse/);
+  assert.equal(other.asked.length, 0, 'l’autre serveur n’a rien reçu');
+  assert.deepEqual(await fetchJSON(`${base}/pres`, { 'X-Api-Key': 'secret' }, 5000, false), { ok: true });
+  assert.equal(asked.at(-1).headers['x-api-key'], 'secret');
+  // Sans secret, une redirection mène où elle veut (un fil déménagé).
+  assert.deepEqual(await fetchJSON(`${base}/loin`, { Accept: 'application/json' }, 5000, false), { ailleurs: true });
+  assert.equal(other.asked.at(-1).headers['x-api-key'], undefined);
+});
+
+test('même service : même adresse et même port, ou de http à https', () => {
+  const u = (x) => new URL(x);
+  assert.equal(sameService(u('http://nas:8989/a'), u('http://nas:8989/b')), true);
+  assert.equal(sameService(u('http://nas/a'), u('https://nas/b')), true);
+  assert.equal(sameService(u('http://nas:8989/a'), u('https://nas:8989/b')), true);
+  assert.equal(sameService(u('https://nas/a'), u('http://nas/b')), false, 'jamais en clair après https');
+  assert.equal(sameService(u('http://nas:8989/a'), u('http://nas:9999/b')), false, 'un autre port est un autre service');
+  assert.equal(sameService(u('http://nas/a'), u('http://autre/b')), false);
 });

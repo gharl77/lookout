@@ -141,7 +141,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   const SPANS = [[1, '1 colonne'], [2, '2 colonnes'], [3, '3 colonnes'], [99, 'Pleine largeur']];
   const INTERVAL_LABELS = { 5: 'Toutes les 5 minutes', 10: 'Toutes les 10 minutes', 15: 'Toutes les 15 minutes', 30: 'Toutes les 30 minutes', 60: 'Toutes les heures', 120: 'Toutes les 2 heures' };
   const intervalLabel = (minutes) => t(INTERVAL_LABELS[minutes] ?? 'Toutes les 30 minutes');
-  const ITEMS_LABEL = { calendar: "Nombre d'événements", feed: "Nombre d'articles", api: "Nombre d'articles", sports: 'Nombre de matchs', commute: 'Nombre de trajets', releases: 'Nombre de sorties', hass: "Nombre d'entités", stocks: 'Nombre de cours', standings: 'Meneurs par catégorie', links: 'Adresses affichées', image: 'Images affichées', notes: 'Éléments affichés', mail: 'Messages affichés', hydro: 'Lignes par rubrique', top: 'Nombre de nouvelles', gas: 'Stations affichées', media: 'Titres par rubrique', metrics: 'Mesures affichées' };
+  const ITEMS_LABEL = { transit: 'Lignes par arrêt', wiki: 'Lignes par rubrique', watch: 'Nombre de pages', calendar: "Nombre d'événements", feed: "Nombre d'articles", api: "Nombre d'articles", sports: 'Nombre de matchs', commute: 'Nombre de trajets', releases: 'Nombre de sorties', hass: "Nombre d'entités", stocks: 'Nombre de cours', standings: 'Meneurs par catégorie', links: 'Adresses affichées', image: 'Images affichées', notes: 'Éléments affichés', mail: 'Messages affichés', hydro: 'Lignes par rubrique', top: 'Nombre de nouvelles', gas: 'Stations affichées', media: 'Titres par rubrique', metrics: 'Mesures affichées' };
 
   function iconPicker(s) {
     return h('button', { class: 'btn', 'aria-label': 'Choisir une icône', onClick: (e) => openPopover(e.currentTarget, (close) =>
@@ -160,7 +160,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       line('Afficher dans le tableau de bord', toggle(s, 'enabled', { label: 'Afficher dans le tableau de bord' })),
       line('Largeur', select(s, 'span', SPANS, { label: 'Largeur' })),
       line('Page', pageSelect(s)),
-      !['weather', 'photos'].includes(s.kind) && !(s.kind === 'notes' && s.notes.mode === 'note') && line(ITEMS_LABEL[s.kind], stepper(s, 'maxItems', 1, s.kind === 'standings' ? 10 : 40)),
+      !['weather', 'photos', 'search'].includes(s.kind) && !(s.kind === 'notes' && s.notes.mode === 'note') && line(ITEMS_LABEL[s.kind], stepper(s, 'maxItems', 1, s.kind === 'standings' ? 10 : 40)),
       more.whenRows(s),
       // Après le changement, on redemande la section : le serveur applique tout de suite le nouvel intervalle.
       !LOCAL_KINDS.has(s.kind) && line('Interroger les sources', h('span', { onChange: () => app.saveNow().then(() => app.loadSection(s.id)) }, select(s, 'refreshMinutes',
@@ -311,7 +311,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     const add = (feeds) => {
       const fresh = feeds.filter((f) => !list.some((x) => x.url === f.url));
       if (!fresh.length) return feeds.length ? say(t('{0} est déjà dans la liste.', feeds[0].title ?? feeds[0].name)) : render();
-      for (const f of fresh) list.push(feedSource(f.title ?? f.name, f.url));
+      for (const f of fresh) list.push({ ...feedSource(f.title ?? f.name, f.url), ...(f.page ? { page: true } : {}) });
       finder.typed = '';
       commit();
       say(fresh.length > 1 ? t('{0} fils ajoutés.', fresh.length) : t('Fil ajouté : {0}', fresh[0].title ?? fresh[0].name), true);
@@ -328,7 +328,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       try { add(await searchFeeds(typed)); } catch (error) {
         // Un fil momentanément en panne, ou que Lookout ne sait pas reconnaître : on peut l'ajouter tout de même.
         const url = completeURL(typed), anyway = error.suggestion ?? (/^https?:\/\//i.test(url) ? { title: new URL(url).hostname.replace(/^www\./, ''), url } : null);
-        say(error.message, false, anyway && h('button', { class: 'btn small', onClick: () => add([anyway]) }, 'Ajouter quand même'));
+        say(error.message, false, error.page ? h('button', { class: 'btn small', onClick: () => add([error.page]) }, 'Suivre ses liens')
+          : anyway && h('button', { class: 'btn small', onClick: () => add([anyway]) }, 'Ajouter quand même'));
       } finally { finder.busy = false; render(); }
     };
     const opml = pickFile('.opml,.xml,text/xml,text/x-opml', (text) => {
@@ -343,7 +344,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         toggle(src, 'enabled', { label: t('Activer {0}', src.name), rerender: true }),
         h('div', { class: 'fields' }, text(src, 'name', { placeholder: 'Nom de la source' }),
           h('input', { class: 'sub mono', value: src.url, placeholder: 'https://exemple.com/rss', 'aria-label': 'Adresse du fil', inputmode: 'url',
-            autocapitalize: 'off', spellcheck: 'false', onChange: completeOn(src, 'url'), onInput: (e) => { src.url = e.target.value; commit(); } })),
+            autocapitalize: 'off', spellcheck: 'false', onChange: completeOn(src, 'url'), onInput: (e) => { src.url = e.target.value; commit(); } }),
+          src.page === true && h('small', { class: 'sub-line' }, 'Page sans fil : Lookout suit ses liens d’articles')),
         statusDot(s, src.id, src.enabled), rowControls(list, src))),
       h('form', { class: 'line', novalidate: true, onSubmit: submit }, input, h('button', { class: 'btn', type: 'submit', disabled: finder.busy }, finder.busy ? h('span', { class: 'spinner' }) : icon('plus'), 'Ajouter')),
       (note || extra) && h('div', { class: 'line wrap' }, h('div', { class: 'grow' }, note), extra),
@@ -360,16 +362,16 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     ], "Collez l'adresse d'un site : Lookout trouve son fil. Celle d'un fil RSS, Atom ou JSON, d'un compte Mastodon ou Bluesky, d'un dépôt GitHub ou d'un balado convient aussi. Quelques mots (« Canadiens de Montréal ») donnent un fil d'actualité sur ce sujet. L'ordre des sources sert à alterner les articles.");
   }
 
-  /** `part` : « feed » (fils), « api » ou « top » (L'essentiel, qui a son propre ordre et sa propre période). */
+  /** `part` : « feed » (fils), « api », « top » (L'essentiel, qui a son propre ordre et sa propre période) ou « letters » (infolettres). */
   function articleDisplay(s, part) {
-    const o = s.feed, isFeed = part !== 'api';
+    const o = s.feed, isFeed = part !== 'api', letters = part === 'letters';
     return [
       group('Affichage', [
         line('Présentation', select(o, 'layout', [['list', 'Liste'], ['headline', 'À la une'], ['grid', 'Vignettes'], ['compact', 'Titres seulement']], { rerender: true, label: 'Présentation' })),
         part === 'feed' && line('Ordre', select(o, 'ordering', [['newest', "Plus récents d'abord"], ['balanced', 'Alterner entre les sources'], ...(o.youtube ? [] : [['covered', 'Les plus couvertes d’abord']])], { label: 'Ordre' })),
         o.layout !== 'compact' && line('Images', toggle(o, 'showImages', { label: 'Images' })),
-        o.layout !== 'compact' && line(isFeed ? 'Résumé' : 'Sous-titre', toggle(o, 'showSummary', { label: 'Résumé' })),
-        isFeed && o.layout !== 'compact' && line('Nom de la source', toggle(o, 'showSource', { label: 'Nom de la source' })),
+        o.layout !== 'compact' && line(letters ? 'Début du message (JMAP)' : isFeed ? 'Résumé' : 'Sous-titre', toggle(o, 'showSummary', { label: letters ? 'Début du message' : 'Résumé' })),
+        isFeed && o.layout !== 'compact' && line(letters ? 'Expéditeur' : 'Nom de la source', toggle(o, 'showSource', { label: letters ? 'Expéditeur' : 'Nom de la source' })),
         line('Heure de publication', toggle(o, 'showTime', { label: 'Heure de publication' })),
       ]),
       group('Filtres', [
@@ -379,7 +381,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         line('Mettre en évidence', text(o, 'highlightKeywords', { placeholder: 'ex. Montréal, grève', label: 'Mettre en évidence' })),
       ], 'Mots-clés séparés par des virgules, recherchés dans le titre et le résumé, sans tenir compte des accents. Un mot de trois lettres ou moins doit être entier ; un plus long compte dès le début d’un mot (tarif : tarifs, tarifaire). Entre guillemets : le mot exact.'),
       part !== 'top' && group('Notifications', [
-        line('Notifier les nouveaux articles', toggle(o, 'notify', { label: 'Notifier les nouveaux articles' })),
+        line(letters ? 'Notifier les nouvelles infolettres' : 'Notifier les nouveaux articles', toggle(o, 'notify', { label: letters ? 'Notifier les nouvelles infolettres' : 'Notifier les nouveaux articles' })),
       ], "Chaque nouvel article qui passe les filtres ci-dessus envoie une notification aux appareils abonnés (Réglages → Notifications). Un toucher sur la notification ouvre l'article. Au-delà de trois nouveautés d'un coup, une seule notification les annonce."),
     ];
   }
@@ -944,8 +946,12 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
           h('input', { class: 'sub', value: a.folder, placeholder: 'Dossier (boîte de réception si vide)', 'aria-label': 'Dossier', autocapitalize: 'off', spellcheck: 'false', onInput: (e) => { a.folder = e.target.value; commit(); } })),
         statusDot(s, a.id, a.enabled), rowControls(list, a))),
       h('div', { class: 'line wrap' }, h('button', { class: 'btn', disabled: full(list, LIMITS.mailboxes), onClick: () => { list.push(mailAccount()); commit(); render(); } }, icon('plus'), 'Ajouter une boîte'), fullNote(list, LIMITS.mailboxes)),
-    ], 'Lookout lit seulement l’en-tête des messages non lus, sans rien modifier. Avec Gmail ou iCloud, créez un mot de passe d’application ; avec Fastmail ou Stalwart, un jeton. Outlook.com et Microsoft 365 n’acceptent plus de mot de passe en IMAP. Il reste sur le serveur, n’est plus affiché une fois enregistré, et ne sert qu’au serveur qui l’a accepté.'),
-    group('Affichage', [
+    ], `${t(o.letters ? 'Lookout lit les messages des trente derniers jours de ce dossier, sans rien y changer : un message marqué comme lu ne l’est que dans Lookout.' : 'Lookout lit seulement l’en-tête des messages non lus, sans rien modifier.')} ${t('Avec Gmail ou iCloud, créez un mot de passe d’application ; avec Fastmail ou Stalwart, un jeton. Outlook.com et Microsoft 365 n’acceptent plus de mot de passe en IMAP. Il reste sur le serveur, n’est plus affiché une fois enregistré, et ne sert qu’au serveur qui l’a accepté.')}`),
+    // Infolettres : les messages d'un dossier deviennent des articles, lus dans le lecteur.
+    group('Infolettres', [
+      line('Lire les messages comme des articles', toggle(o, 'letters', { label: 'Lire les messages comme des articles', rerender: true })),
+    ], 'Pour un dossier où vos infolettres sont rangées (par un filtre de votre messagerie, par exemple « Infolettres ») : chaque message devient un article, qui s’ouvre dans le lecteur de Lookout, sans pixels espions ni lignes de désabonnement. Ses images viennent de l’expéditeur : coupez « Images » pour ne rien lui demander.'),
+    o.letters ? articleDisplay(s, 'letters') : group('Affichage', [
       line('Adresse de votre webmail', text(o, 'webmail', { placeholder: 'https://… (Harfang, Gmail…)', mono: true, url: true, label: 'Adresse de votre webmail' })),
       line('Expéditeur', toggle(o, 'showSender', { label: 'Expéditeur' })),
       line('Début du message (JMAP)', toggle(o, 'showPreview', { label: 'Début du message' })),
@@ -957,6 +963,10 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       s.kind === 'feed' && [s.feed.youtube ? youtubeSources(s) : feedSources(s), articleDisplay(s, 'feed')],
       s.kind === 'top' && [more.topEditor(s), articleDisplay(s, 'top'), more.topNotices(s)],
       s.kind === 'gas' && more.gasEditor(s),
+      s.kind === 'watch' && more.watchEditor(s),
+      s.kind === 'wiki' && more.wikiEditor(s),
+      s.kind === 'transit' && more.transitEditor(s),
+      s.kind === 'search' && more.searchEditor(s),
       s.kind === 'media' && more.mediaEditor(s),
       s.kind === 'photos' && more.photosEditor(s),
       s.kind === 'metrics' && more.metricsEditor(s),
@@ -1231,6 +1241,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       group('Clavier', [
         line('Raccourcis à une seule touche', toggle(g, 'singleKeys', { label: 'Raccourcis à une seule touche' })),
       ], "R actualise, E organise, M marque tout comme lu… (touche « ? » pour la liste). Désactivez-les si une touche les déclenche malgré vous, par exemple avec la saisie vocale. ⌘K, ⌘, et Échap restent actifs."),
+      more.searchGroup(),
       group('Mise à jour des sources', [
         // Après le changement, on redemande les sections : le serveur applique tout de suite le nouvel intervalle.
         line('Intervalle par défaut', h('span', { onChange: () => app.saveNow().then(() => app.refreshAll()) }, select(g, 'refreshMinutes',
@@ -1276,7 +1287,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       group('Filtres pour tous les fils', [
         line('Masquer partout', text(g, 'muteKeywords', { placeholder: 'ex. horoscope, célébrités', label: 'Masquer partout' })),
         line('Mots-clés suivis', text(g, 'highlightKeywords', { placeholder: 'ex. Montréal, tempête', label: 'Mots-clés suivis' })),
-      ], "Mots ou expressions séparés par des virgules, cherchés dans le titre et le résumé. Ils s'ajoutent aux filtres propres à chaque section. Un article qui contient un mot-clé suivi est mis en évidence dans toutes vos sections ; pour en être aussi averti, voyez Notifications."));
+      ], "Mots ou expressions séparés par des virgules, cherchés dans le titre et le résumé. Ils s'ajoutent aux filtres propres à chaque section. Un article qui contient un mot-clé suivi est mis en évidence dans toutes vos sections ; pour en être aussi averti, voyez Notifications."),
+      more.rulesGroup());
   }
   function notificationsPane() {
     return pane("Être averti d’une alerte météo, d’un match, d’un rendez-vous, d’une panne ou d’un nouvel article, même quand Lookout est fermé.", notificationsGroup(config().general));
@@ -1763,7 +1775,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         line('Se déconnecter de cet appareil', h('button', { class: 'btn', onClick: signOut }, icon('signout'), 'Se déconnecter')),
       ], "Vous restez connecté sur cet appareil tant que vous ne vous déconnectez pas, même après une mise à jour de Lookout."),
       passkeysGroup(),
-      group('Appareils connectés', [ownDevices()], "Un appareil dont vous ne vous servez plus depuis six mois est déconnecté de lui-même."))));
+      group('Appareils connectés', [ownDevices()], "Un appareil dont vous ne vous servez plus depuis six mois est déconnecté de lui-même."),
+      more.mcpGroup())));
   }
 
   // --- Clés d'accès : Face ID, Touch ID, le code de l'appareil ---
@@ -2075,12 +2088,12 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       ['appearance', 'Apparence', () => icon('sliders'), 'thème sombre clair couleur accent densité colonnes arrière-plan taille du texte téléphone onglets en bas glisser theme dark light color density columns text size phone tabs bottom swipe'],
       ['display', 'Mode affichage', () => sfIcon('desktopcomputer'), 'écran mural télé plein écran wall screen tv kiosk'] ] },
     { title: 'Préférences', items: [
-      ['general', 'Général', () => icon('gear'), 'langue unités prénom accueil coup d’œil intervalle mise à jour clavier raccourcis touches copie hors connexion language units greeting glance refresh keyboard shortcuts keys offline copy'],
+      ['general', 'Général', () => icon('gear'), 'langue unités prénom accueil coup d’œil intervalle mise à jour clavier raccourcis touches copie hors connexion recherche web moteur duckduckgo google searxng bang language units greeting glance refresh keyboard shortcuts keys offline copy web search engine bangs'],
       ['reading', 'Lecture et filtres', () => sfIcon('newspaper.fill'), 'articles lus lecteur mots masquer évidence mots-clés suivis doublons sujets regroupés historique garder page raccourci iphone partage favoris read reader words hide highlight keywords duplicates topics history save page shortcut share bookmarklet'],
       ['digest', 'Résumé par courriel', () => sfIcon('bolt.fill'), 'résumé du jour matin courriel email claude anthropic quotidien digest daily summary morning'],
       ['notifications', 'Notifications', () => sfIcon('bell.fill'), 'alertes matchs articles iphone appareil heures calmes ne pas déranger résumé du matin mots-clés rappels pluie pastille icône buts journal alerts games device quiet hours do not disturb morning summary keywords reminders rain badge icon goals log'] ] },
     { title: 'Compte', items: [
-      ['account', 'Mon compte', () => icon('user'), 'mot de passe déconnexion session clé d’accès appareils face id touch id password sign out passkey devices'],
+      ['account', 'Mon compte', () => icon('user'), 'mot de passe déconnexion session clé d’accès appareils face id touch id assistant claude mcp clé mcp ia password sign out passkey devices ai mcp key'],
       ['data', 'Mes données', () => icon('drive'), 'exporter importer réinitialiser configuration versions précédentes revenir annuler opml export import reset previous versions undo go back'] ] },
     ...(admin ? [{ title: 'Administration', items: [
       ['users', 'Profils', () => icon('users'), 'utilisateurs comptes en ligne appareils users accounts online devices'],

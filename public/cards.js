@@ -3,7 +3,7 @@ import { h, raw, icon, sfIcon, fmt, t, tn, ago, openMenu, copyText, share, withL
 import { joinable, joinLink, placeName } from './event.js';
 import { monthView, canAdd } from './month.js';
 import { openDue } from './duedialog.js';
-import { sparkline, mediaView, photosView, metricsView, refreshPhotos } from './cards-more.js';
+import { sparkline, mediaView, photosView, metricsView, refreshPhotos, wikiView, searchView, transitView } from './cards-more.js';
 import { nextDue, dueState } from './due.js';
 import { dueText } from './useful.js';
 import { clock, progressOf, isPlaying } from './player.js';
@@ -34,8 +34,8 @@ export function articleRow(article, style, section, ctx) {
   const keepLabel = saved ? 'Retirer de « À lire plus tard »' : 'À lire plus tard';
   const keep = ctx.canSave && article.link && h('button', { class: `row-save${saved ? ' on' : ''}`, type: 'button', 'data-act': 'save', 'aria-pressed': String(saved),
     title: keepLabel, 'aria-label': named('À lire plus tard'), onClick: () => ctx.toggleSaved(article, section) }, sfIcon('bookmark.fill'));
-  // Bouton « Lire ici » : ouvre le texte de l'article dans le lecteur intégré (pas pour les vidéos).
-  const canRead = ctx.readArticle && article.link && !youtubeVideoID(article.link) && article.link !== article.audio;
+  // Bouton « Lire ici » : ouvre le texte de l'article dans le lecteur intégré (pas pour les vidéos). Une infolettre ne se lit que là.
+  const canRead = ctx.readArticle && (article.letter || (article.link && !youtubeVideoID(article.link) && article.link !== article.audio));
   const readHere = () => ctx.readArticle(article, section);   // le lecteur marque l'article comme lu
   // Épisode de balado : écouté ici, dans la barre du bas.
   const canPlay = article.audio && ctx.playEpisode, playHere = () => ctx.playEpisode(article, section);
@@ -44,9 +44,12 @@ export function articleRow(article, style, section, ctx) {
   const read = ctx.isRead(article), fresh = ctx.isNew(article);
   const pill = fresh && h('span', { class: 'new-pill' }, 'Nouveau');
   // Le nom de la source, s'il y en a plusieurs (ou si le fil en réunit lui-même plusieurs, comme Google Actualités).
-  const active = section.kind === 'feed' ? o.sources.filter((s) => s.enabled) : [], showSource = o.showSource && (section.kind === 'top' || active.length > 1 || (active.length === 1 && active[0].name !== article.source));
-  // Nouvelle de « L'essentiel » : combien de médias en parlent.
-  const outlets = article.story && h('span', { class: 'a-outlets', title: raw(tn(article.story.articles, '{0} article', '{0} articles')) }, raw(tn(article.story.outlets, '{0} média', '{0} médias')));
+  // Infolettres : la source est l'expéditeur.
+  const active = section.kind === 'feed' ? o.sources.filter((s) => s.enabled) : [], showSource = o.showSource && (section.kind === 'top' || section.kind === 'mail' || active.length > 1 || (active.length === 1 && active[0].name !== article.source));
+  // Nouvelle de « L'essentiel » : combien de médias en parlent. Le nombre ouvre la couverture complète (tous les articles, par média).
+  const openStory = article.story && ctx.openStory && (() => ctx.openStory(article, section));
+  const outlets = article.story && h(openStory ? 'button' : 'span', { class: 'a-outlets', title: raw(openStory ? t('Couverture complète : {0}', tn(article.story.articles, '{0} article', '{0} articles')) : tn(article.story.articles, '{0} article', '{0} articles')),
+    ...(openStory ? { type: 'button', 'data-act': 'story', 'aria-label': named('Couverture complète'), onClick: openStory } : {}) }, raw(tn(article.story.outlets, '{0} média', '{0} médias')));
   const begun = article.audio ? progressOf(article) : 0;
   const parts = [showSource && article.source && raw(article.source), o.showTime && article.date && ago(article.date), article.duration && raw(begun ? t('reste {0}', clock(article.duration - begun)) : clock(article.duration))].filter(Boolean);
   const meta = parts.length > 0 && parts.flatMap((part, i) => (i ? [' · ', part] : [part]));
@@ -63,6 +66,7 @@ export function articleRow(article, style, section, ctx) {
   const menu = (anchor) => openMenu(anchor, [
     canPlay && { label: 'Écouter ici', icon: icon('play'), action: playHere },
     canRead && { label: 'Lire ici', icon: icon('reader'), action: readHere },
+    openStory && { label: 'Couverture complète', icon: icon('list'), action: openStory },
     article.link && { label: 'Ouvrir', icon: icon('open'), action: () => { window.open(article.link, '_blank', 'noopener'); ctx.opened(article, section); } },
     article.link && (navigator.share ? { label: 'Partager…', icon: icon('share'), action: () => share(article.title, article.link) } : { label: 'Copier le lien', icon: icon('link'), action: () => copyText(article.link) }),
     keep && { label: keepLabel, icon: sfIcon('bookmark.fill'), action: () => ctx.toggleSaved(article, section) },
@@ -86,8 +90,8 @@ export function articleRow(article, style, section, ctx) {
       // Épisode, vidéo YouTube : sur place, sauf si l'on demande un nouvel onglet (Cmd/Ctrl-clic, clic du milieu).
       if (inline && canPlay) { e.preventDefault(); return playHere(); }
       if (inline && youtubeVideoID(article.link) && ctx.playVideo) { e.preventDefault(); ctx.opened(article, section); return ctx.playVideo(article); }
-      // Lecteur intégré choisi par défaut : même règle, un nouvel onglet reste possible avec Cmd/Ctrl-clic.
-      if (here && canRead && ctx.general.readerDefault) { e.preventDefault(); return readHere(); }
+      // Lecteur intégré choisi par défaut : même règle, un nouvel onglet reste possible avec Cmd/Ctrl-clic. Une infolettre n'a que lui.
+      if (canRead && (article.letter || (here && ctx.general.readerDefault))) { e.preventDefault(); return readHere(); }
       ctx.opened(article, section);
     },
     // Clic du milieu : l'article s'ouvre dans un nouvel onglet, il est donc lu. (Après coup : la carte est redessinée.)
@@ -127,6 +131,8 @@ export function articleRow(article, style, section, ctx) {
  * remplace le nombre d'articles de la section (pour compter tout ce qu'elle a à montrer, pas seulement ce qui tient). */
 export function shownArticles(section, articles, general, skip = null, limit = Math.max(1, section.maxItems)) {
   if (section.kind === 'top') return articles.filter(articleFilter({ ...section.feed, maxAgeHours: 0 }, general)).slice(0, limit);   // déjà classés
+  // Infolettres : de la plus récente à la plus ancienne. Deux numéros portent souvent le même objet : aucun n'est écarté.
+  if (section.kind === 'mail') { const keep = articleFilter(section.feed, general); return articles.filter((a) => keep(a) && !skip?.(a)).sort((a, b) => (b.date ?? 0) - (a.date ?? 0)).slice(0, limit); }
   // Sujets regroupés : dans une même section, un seul article par sujet (le plus récent).
   const topicOf = topicProvider(section);
   if (topicOf) {
@@ -655,6 +661,24 @@ function linksView(section, payload, ctx) {
   }));
 }
 
+// --- Pages suivies (voir lib/pages.js) ---
+/** Chaque page : depuis quand elle n'a pas changé, ou son dernier changement, avec les lignes apparues et disparues. */
+function watchView(section, payload) {
+  const list = payload.pages.slice(0, Math.max(1, section.maxItems));
+  if (!list.length) return h('div', { class: 'hint' }, 'Ajoutez une page dans les réglages de la section.');
+  return h('div', { class: 'rows watch' }, list.map((p) => {
+    const url = /^https?:\/\//i.test(p.url) ? p.url : null, fresh = p.changedAt && Date.now() - p.changedAt < 864e5;
+    const status = p.changedAt ? t('Changée {0}', fmt.ago(p.changedAt)) : p.since ? t('Inchangée depuis {0}', lasting(p.since)) : t('Première lecture à venir');
+    const shown = p.changedAt ? [...p.added.slice(0, 3).map((x) => ['add', x]), ...p.removed.slice(0, 2).map((x) => ['del', x])] : [];
+    const rest = p.added.length + (p.more ?? 0) + p.removed.length - shown.length;
+    return h('div', { class: 'row watch-page' },
+      h(url ? 'a' : 'span', { class: 'a-title', href: url, target: '_blank', rel: 'noopener noreferrer' }, raw(p.name)),
+      h('span', { class: 'a-meta' }, fresh && h('span', { class: 'new-pill' }, 'Nouveau'), raw(status), p.error && [' · ', h('span', { class: 'watch-error' }, icon('warning'), ' ', raw(p.error))]),
+      shown.map(([kind, text]) => h('span', { class: `watch-line ${kind}`, title: raw(text) }, h('span', { class: 'sr-only' }, kind === 'add' ? 'Ajouté : ' : 'Retiré : '), raw(text))),
+      p.changedAt && rest > 0 && h('span', { class: 'watch-line more' }, raw(tn(rest, '… et {0} autre ligne', '… et {0} autres lignes'))));
+  }));
+}
+
 // --- Hydro-Québec ---
 const HYDRO_CAUSES = { equipment: 'Bris d’équipement', weather: 'Conditions météorologiques', accident: 'Accident ou incident', trees: 'Dommages dus à la végétation', animal: 'Dommages dus à un animal' };
 const HYDRO_STATES = { A: 'Travaux assignés', R: 'Équipe en route', L: 'Équipe au travail' };
@@ -952,7 +976,11 @@ export function cardBody(section, payload, ctx) {
   if (payload.private || (ctx.viewing && section.kind === 'notes')) return h('div', { class: 'hint' }, 'Contenu privé : seule cette personne le voit.');
   if (section.kind === 'notes') return notesView(section, ctx);
   if (section.kind === 'image') return imageView(section, ctx);
+  if (section.kind === 'search') return searchView(section, ctx);
   if (payload.links) return linksView(section, payload, ctx);
+  if (payload.pages) return watchView(section, payload);
+  if (payload.wiki) return wikiView(section, payload);
+  if (payload.transit) return transitView(section, payload);
   if (payload.mail) return mailView(section, payload);
   if (payload.hydro) return hydroView(section, payload, ctx);
   if (payload.gas) return gasView(section, payload, ctx);

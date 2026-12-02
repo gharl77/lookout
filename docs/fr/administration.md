@@ -244,14 +244,14 @@ si vous êtes en train de faire quelque chose.
 | Étiquette d'image | Contenu |
 |---|---|
 | `latest` | Dernière version officielle |
-| `2026.12.3` | Une version précise |
+| `2026.12.4` | Une version précise |
 | `test` | Branche de développement, pour essayer avant une version |
 
 ## Ce que contient le dossier de données
 
 | Fichier ou dossier | Contenu |
 |---|---|
-| `users.json` | Comptes : nom, rôle, empreinte du mot de passe (scrypt), clés d'accès (partie publique), empreinte de la clé de partage |
+| `users.json` | Comptes : nom, rôle, empreinte du mot de passe (scrypt), clés d'accès (partie publique), empreintes de la clé de partage et de la clé MCP |
 | `sessions.json` | Sessions ouvertes (seule l'empreinte du jeton y est écrite) |
 | `shared-keys.json` | Clés partagées et règles d'accès à la clé Anthropic |
 | `server.json` | Réglages du serveur (adresse, noms à la connexion, avis de nouvelle version) |
@@ -265,6 +265,9 @@ si vous êtes en train de faire quelque chose.
 | `profiles/<id>/config.json` | Réglages du profil, clés comprises |
 | `seen.json` | Moment où chaque article a été reçu (étiquette *Nouveau*) |
 | `bindings.json` | Serveurs à qui chaque jeton a servi (empreintes seulement) |
+| `pages.json` | Pages suivies : le texte de la dernière lecture de chacune (60 000 caractères au plus) et son dernier changement ; oubliée trente jours après sa dernière lecture |
+| `rules.json` | Moment du dernier passage des règles automatiques de chaque profil |
+| `transit/` | Horaires des sociétés de transport : l'archive GTFS téléchargée (400 Mo au plus), son index et les horaires préparés des arrêts choisis. Ce qu'aucun profil n'utilise plus est retiré après un jour. Peut être supprimé : tout se retélécharge |
 | `profiles/<id>/read-state.json` | Articles lus (`read.json` : ancien format, gardé tel quel) |
 | `profiles/<id>/digest.json`, `notify.json` | Derniers envois du résumé par courriel et du résumé du matin, rappels déjà faits |
 | `profiles/<id>/saved.json`, `texts/` | Articles gardés « à lire plus tard », et leur texte |
@@ -304,13 +307,18 @@ Les trois derniers ne sont jamais nettoyés automatiquement : supprimez-les quan
   enregistrés en clair sur le disque : protégez `/data`. Un jeton (Home Assistant, en-tête
   d'une API JSON, boîte de courriel, compte CalDAV, service de la maison) ne part que vers le serveur qui l'a déjà accepté ; pour une autre adresse, il faut
   le ressaisir. Le mot de passe que contient l'adresse d'un fil ou d'une API (`https://nom:motdepasse@…`) est masqué aussi.
+- **Clé MCP** : celle d'un assistant (Claude ou un autre), propre à un profil. Elle permet de lire ce que son tableau de bord montre,
+  courriels non lus compris, et d'ajouter à ses listes, à son agenda et à « À lire plus tard » ; jamais de supprimer ni de toucher aux
+  réglages. Le serveur n'en garde que l'empreinte ; vingt essais manqués depuis une adresse la mettent en attente, et elle tombe quand
+  un administrateur donne un nouveau mot de passe. L'adresse `/mcp` refuse les pages d'un autre site. Derrière `LOOKOUT_PASSWORD`,
+  l'assistant envoie la clé dans l'en-tête `X-Lookout-Key`, en plus du mot de passe global.
 - **Clé de partage** : celle d'un raccourci qui garde des pages. Elle ne permet qu'une chose, ajouter une page à la liste de son profil ; le
   serveur n'en garde que l'empreinte, elle suit les mêmes limites d'essais qu'une connexion, et tombe quand un administrateur donne
   un nouveau mot de passe.
 - **Certificat non reconnu** : accepté service par service (médias, souvenirs, mesures), seulement si la personne le coche. La clé ne suit
   jamais une redirection vers une autre machine, et les images de ces services sont désignées par un numéro, jamais par un chemin.
 - **Ce que le serveur visite** : les adresses que chaque profil met dans ses sections, y compris sur votre réseau local (services
-  surveillés, caméras, Home Assistant, calendriers, médias, mesures, API). Ne créez de profil qu'aux personnes à qui vous feriez confiance sur ce réseau.
+  surveillés, pages suivies, caméras, Home Assistant, calendriers, médias, mesures, API, horaires de transport). Ne créez de profil qu'aux personnes à qui vous feriez confiance sur ce réseau.
 - **Lecteur d'article** : il n'ouvre jamais une adresse du réseau local, même atteinte par une redirection.
 - **Notifications** : les adresses d'envoi sont limitées aux services d'Apple, Google, Mozilla et Microsoft.
   Un abonnement est lié à la session de l'appareil et disparaît avec elle.
@@ -341,5 +349,9 @@ Ne publiez pas Lookout directement sur Internet sans HTTPS.
 | Le compte Google se délie chaque semaine | Application Google restée en mode *Test* | La passer *En production* |
 | « Clé Anthropic partagée non offerte à ce profil » | Profil non coché | *Clés partagées → Qui peut utiliser la clé Anthropic* |
 | Une section ne se met pas à jour plus vite | Intervalle de la section | Le réduire dans les réglages de la section |
+| « Préparation de l'horaire de … » dure | Première préparation d'un gros horaire (plusieurs minutes sur un petit serveur) | Attendre : la carte se met à jour d'elle-même. Le journal du conteneur dit si l'archive est illisible ou trop grosse |
+| *Transport en commun* : « Temps réel : Erreur HTTP 401 » ou 403 | Clé du temps réel absente ou refusée | Vérifier la clé ; la carte montre l'horaire prévu en attendant |
+| « Le temps réel n'est pas à jour » | La société ne met plus son temps réel à jour | Rien à faire : la carte montre l'horaire prévu |
+| Un assistant MCP reçoit « Clé MCP inconnue » | Clé remplacée ou retirée ; ou, derrière `LOOKOUT_PASSWORD`, clé envoyée dans `Authorization` | Recréer la clé (*Mon compte → Assistant (MCP)*) ; derrière le mot de passe global, utiliser l'en-tête `X-Lookout-Key` |
 
 Le journal du conteneur (`docker logs lookout`) nomme chaque source en échec et chaque notification refusée.

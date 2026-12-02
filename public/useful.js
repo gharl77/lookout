@@ -30,7 +30,7 @@ const outagesNear = (section, payload) => (payload?.hydro?.outages ?? []).filter
 const peaksSoon = (payload, now) => (payload?.hydro?.peaks ?? []).filter((x) => x.end > now && x.start < now + 1.5 * DAY);
 const ALARMING = new Set(['moisture', 'smoke', 'gas', 'carbon_monoxide', 'safety', 'tamper', 'door', 'garage_door', 'window', 'opening', 'lock', 'heat', 'cold', 'battery', 'problem']);
 
-/** Cette section a-t-elle quelque chose à signaler ? Sans données, non. `isRead(article)` : pour L'essentiel. */
+/** Cette section a-t-elle quelque chose à signaler ? Sans données, non. `isRead(article)` : pour L'essentiel et les infolettres. */
 export function usefulNow(section, payload, { now = Date.now(), isRead = () => false } = {}) {
   if (section.kind === 'notes') return section.notes.mode === 'note' ? section.notes.text.trim() !== '' : section.notes.items.some((x) => !x.done && dueState(x, now) !== 'later');
   if (!payload) return false;
@@ -42,12 +42,13 @@ export function usefulNow(section, payload, { now = Date.now(), isRead = () => f
     case 'hass': return (payload.entities ?? []).some((e) => e.domain === 'binary_sensor' && e.state === 'on' && ALARMING.has(e.deviceClass));
     case 'hydro': return outagesNear(section, payload).length > 0 || peaksSoon(payload, now).length > 0 || (payload.hydro?.planned ?? []).some((x) => x.start < now + 2 * DAY && x.end > now && (x.inside || !section.hydro.precise));
     case 'links': return (payload.links ?? []).some((x) => x.state === 'down' || x.state === 'warn');
-    case 'mail': return (payload.mail?.unread ?? 0) > 0;
+    case 'mail': return payload.letters ? (payload.articles ?? []).some((a) => !isRead(a)) : (payload.mail?.unread ?? 0) > 0;
     case 'metrics': return (payload.metrics ?? []).some((x) => { const item = section.metrics.items.find((y) => y.id === x.id); return item && metricState(item, x.value) !== 'ok'; });
     case 'media': return (payload.media?.upcoming ?? []).some((x) => x.date >= midnight(now) && x.date < midnight(now, 1)) || (payload.media?.requests ?? []).some((x) => x.status === 'pending');
     case 'photos': return (payload.photos ?? []).length > 0;
     case 'gas': return Boolean(payload.gas?.stations?.length) && ((section.gas.notifyBelow > 0 && payload.gas.lowest <= section.gas.notifyBelow) || (payload.gas.trend?.change ?? 0) <= -2);
     case 'top': return (payload.articles ?? []).some((a) => !isRead(a));
+    case 'watch': return (payload.pages ?? []).some((p) => p.changedAt && now - p.changedAt < DAY);
     default: return true;
   }
 }

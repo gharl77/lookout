@@ -16,8 +16,10 @@ voir [Sources et clés](sources.md).
 - [Recherche](#recherche)
 - [À lire plus tard](#à-lire-plus-tard)
 - [Historique de lecture](#historique-de-lecture)
+- [Règles automatiques](#règles-automatiques)
 - [Résumé par courriel](#résumé-par-courriel)
 - [Notifications](#notifications)
+- [Assistant (MCP)](#assistant-mcp)
 - [Mode affichage](#mode-affichage)
 - [Les réglages](#les-réglages)
 - [Raccourcis clavier](#raccourcis-clavier)
@@ -159,7 +161,7 @@ condition de chaque carte. Une carte dont vous vous servez ne disparaît pas sou
 
 ## Les types de section
 
-*Ajouter une section* propose vingt types, plus trois raccourcis : *YouTube*, *Suivre un site ou un sujet…* et *Fils par
+*Ajouter une section* propose vingt-quatre types, plus trois raccourcis : *YouTube*, *Suivre un site ou un sujet…* et *Fils par
 catégorie…*.
 
 Partout où l'on donne une adresse, `https://` peut être omis. Les recherches et les mots-clés ne tiennent compte ni des
@@ -197,6 +199,15 @@ intelligence artificielle ni service.
 ![La carte L'essentiel](../images/fr/l-essentiel.jpg)
 
 - Chaque nouvelle dit combien de médias en parlent, et en nomme quelques-uns : un clic sur un nom ouvre son article.
+- **Couverture complète** : le nombre de médias (ou *Couverture complète*, dans le menu `⋯` de la nouvelle) montre tous les
+  articles qui en parlent, rangés par média, chacun avec l'heure de son premier article. *Tout lire ici* les ouvre dans le lecteur,
+  d'un média à l'autre. Avec une clé Anthropic, *Comparer les médias* lit en entier un article par média (huit au plus) et demande à
+  Claude ce que tous rapportent, ce que chacun ajoute et où ils divergent. La réponse dit combien d'articles ont pu être lus en
+  entier, et se vérifie dans les articles. Chaque comparaison est facturée à l'usage, quelques cents au plus ; elle n'est pas refaite
+  tant que les articles ne changent pas.
+- **Écouter les nouvelles** (menu `⋯` de la carte) : la voix de l'appareil lit les nouvelles l'une après l'autre — le titre, ce
+  qu'en dit le fil et combien de médias en parlent — dans une barre au bas de la page : précédente, pause, suivante, arrêt. La
+  nouvelle lue est marquée sur la carte. Tout se fait dans le navigateur. Une carte de fils s'écoute de la même façon.
 - **Période** : de 6 à 48 heures. **Médias qu'il faut** : de deux à six. Deux fils d'un même média n'en font qu'un.
 - **Fils pris en compte** : tous, sauf ceux que vous décochez. Les filtres de chaque section comptent aussi ; les vidéos et les
   balados n'en font pas partie.
@@ -213,6 +224,7 @@ intelligence artificielle ni service.
 |---|---|
 | L'adresse d'un site (`ledevoir.com`) | Son fil, ou ses fils s'il en a plusieurs : cochez ceux que vous voulez |
 | L'adresse d'un fil | Ce fil (RSS, Atom ou JSON Feed) |
+| Une page sans fil (la rubrique d'un site qui n'en publie pas) | Ses liens d'articles, si vous choisissez *Suivre ses liens* |
 | Un compte Mastodon ou Bluesky, un sous-forum Reddit | Ses publications |
 | Un dépôt GitHub | Ses versions |
 | Une chaîne, une vidéo ou une liste de lecture YouTube | Les vidéos de la chaîne ou de la liste |
@@ -220,7 +232,8 @@ intelligence artificielle ni service.
 | Le nom d'un balado (« Moteur de recherche », « balado science ») | Le balado, trouvé dans l'annuaire d'Apple |
 | Quelques mots (« Canadiens de Montréal ») | Les nouvelles de la semaine sur ce sujet, par Google Actualités et Bing Actualités |
 
-Le même champ sert à ajouter une source à une section de fils. Les fils de commentaires et les fils vides ne sont proposés que
+Une page sans fil est relue à l'intervalle de la section, comme un fil : chacun de ses liens vers un article en devient un, daté du
+moment où Lookout l'a vu paraître. Le même champ sert à ajouter une source à une section de fils. Les fils de commentaires et les fils vides ne sont proposés que
 faute de mieux, et un nom qui ressemble à une adresse (« Node.js ») donne les nouvelles sur ce sujet. Certains sites n'ont pas
 de fil, ou refusent d'être lus par un serveur ; Reddit limite souvent les demandes. Lookout le dit, et le fil peut être ajouté
 quand même : il sera lu dès que le site l'acceptera. Un site qui ne répond plus garde ses derniers articles dans la carte pendant
@@ -253,6 +266,17 @@ Les dernières vidéos de vos chaînes, en vignettes. Aucune clé n'est nécessa
 - **Lire les vidéos dans Lookout** : un clic ouvre la vidéo par-dessus le tableau de bord. `Cmd`-clic ou
   `Ctrl`-clic l'ouvre sur youtube.com.
 - **Masquer les Shorts et les directs**.
+
+### Wikipédia du jour
+
+Ce que Wikipédia met en avant sur sa page d'accueil, dans la langue choisie (français, anglais, espagnol, allemand, italien ou
+portugais) : l'image du jour, l'article du jour, les événements de pareille date et, au choix, les articles les plus lus la veille
+et ce qui est dans l'actualité. Un clic ouvre la page sur Wikipédia.
+
+- La carte se renouvelle chaque jour peu après minuit, heure du serveur. Chaque rubrique se coche à part ; *Lignes par rubrique*
+  règle combien d'événements ou d'articles chacune montre.
+- L'article du jour n'existe qu'en anglais et en allemand. Les plus lus sont ceux de la veille, tels quels, sans tri.
+- Les textes et les images restent sur Wikipédia et Wikimedia Commons, sous leurs licences ; aucune clé n'est nécessaire.
 
 ### Météo
 
@@ -298,6 +322,28 @@ chantier. Ce qui croise le trajet sans en faire partie n'y est pas.
 heures choisis, et envoie une notification s'ils dépassent leur durée habituelle d'au moins 5 à 30 minutes ; au plus une par
 trajet et par jour. TomTom donne la durée habituelle de ce jour et de cette heure ; avec Home Assistant, Lookout l'apprend en
 quelques jours.
+
+### Transport en commun
+
+Les prochains passages aux arrêts de votre choix : pour chaque ligne et chaque direction, les trois prochains départs, en minutes.
+Au survol, chaque départ donne son heure.
+
+![La carte Transport en commun](../images/fr/transport.jpg)
+
+- **Société** : STM (Montréal), exo (trains de banlieue), STL (Laval), RTL (Longueuil), RTC (Québec), OC Transpo (Ottawa), TTC
+  (Toronto), TransLink (Vancouver), ou *Autre société* : l'adresse de son horaire GTFS (une archive `.zip`, souvent dans ses données
+  ouvertes) et, si elle en publie un, de son temps réel (GTFS-realtime).
+- **Horaire** : Lookout télécharge l'horaire que la société publie, le revérifie chaque jour et calcule lui-même les prochains
+  passages, sans service intermédiaire. La première fois, sa préparation peut prendre une minute ou deux : la carte le dit. Si la
+  société laisse son horaire prendre fin sans en publier un nouveau, la carte le dit aussi.
+- **Temps réel** : quand la société publie ses prédictions, elles corrigent l'horaire. Un départ en vert est donné en temps réel
+  (retard ou avance compris) ; un départ barré est annulé. La STM, OC Transpo et TransLink demandent une clé gratuite (voir
+  [Sources et clés](sources.md#transport-en-commun)) ; sans clé, la carte montre l'horaire prévu. Avec le temps réel, elle se met à jour
+  chaque minute.
+- **Arrêts** : *Choisir des arrêts…* cherche par nom, par rue ou par le numéro affiché à l'arrêt ; huit arrêts au plus. Un arrêt
+  d'autobus ne sert souvent qu'une direction : choisissez celui du côté de la rue où vous montez. Une station de métro réunit tous
+  ses quais. *Lignes à garder* (« 24, 51 ») n'en montre que certaines ; chaque arrêt peut porter le nom de votre choix.
+- **Regarder jusqu'à** : de 30 minutes à 3 heures. *Lignes par arrêt* règle combien de lignes chaque arrêt montre.
 
 ### Essence
 
@@ -449,12 +495,18 @@ Ce qui arrive chez vous, par vos propres services :
 
 | Service | Ce qu'il donne |
 |---|---|
-| Sonarr, Radarr | Les épisodes et les films à venir, et s'ils sont déjà là |
+| Sonarr, Radarr | Les épisodes et les films à venir, et s'ils sont déjà là ; ce qui se télécharge |
+| Bookshelf (Readarr) | Les livres à paraître ; ce qui se télécharge |
 | Emby, Jellyfin | Les derniers ajouts |
 | Seerr (Overseerr, Jellyseerr) | Les demandes, celles à approuver d'abord |
 
 Pour chacun : son adresse, sa clé d'API et, si elle diffère, l'adresse à ouvrir d'un clic. Le serveur de Lookout les interroge, en
 lecture seule ; une adresse du réseau local convient. Les affiches passent par lui, et la clé ne sert qu'à l'adresse qui l'a acceptée.
+
+**Téléchargements.** Ce que Sonarr, Radarr et Bookshelf téléchargent, avec sa progression et l'heure de fin prévue ; une saison entière
+tient sur une ligne, et ce qui coince (importation bloquée, client injoignable) passe en premier, en rouge. La partie n'apparaît que s'il y a
+quelque chose en cours ; elle s'éteint dans les réglages de la section. Pendant un téléchargement, la carte se met à jour toutes les deux
+minutes.
 
 ### Souvenirs
 
@@ -468,10 +520,23 @@ Des chiffres, des jauges et des courbes :
 
 | Source | Mesures |
 |---|---|
-| Prometheus | N'importe quelle requête PromQL ; des modèles pour *node_exporter* et *cAdvisor* |
+| Prometheus | N'importe quelle requête PromQL ; des modèles pour *node_exporter* (Linux), *windows_exporter* et *cAdvisor* |
 | Pi-hole (5 ou 6) | Requêtes, part bloquée, appareils, domaines |
 | Portainer | Conteneurs en marche, arrêtés, en difficulté, ou l'état d'un conteneur précis |
+| MySpeed | Débit reçu, débit envoyé et latence du dernier test de vitesse, avec la courbe de la journée |
 | API JSON | Une valeur, par son chemin (`data.temperature`) |
+
+**Plusieurs machines.** Quand un Prometheus en suit plusieurs, Lookout les trouve et demande d'abord laquelle : chaque mesure ajoutée porte
+alors son nom (*Processeur — NAS*). *Toutes, une ligne par machine* donne une seule tuile, une ligne par machine, nommée comme dans
+Prometheus ; ses seuils jugent la pire. Ce qu'une machine ne fournit pas (pas de capteur de température) est grisé, et ce que Prometheus
+n'a pas (les modèles *cAdvisor*, sans mesures de conteneurs) n'est pas proposé.
+
+**Disques.** *Disque* donne le disque le plus plein de la machine, et dit lequel : sur un NAS, c'est le volume des données (`/volume1`) qui
+compte, pas la petite partition du système. *Disques* en donne une ligne par disque. Les disques en mémoire, les images du système et les
+montages de Docker sont laissés de côté, et un même disque monté à plusieurs endroits (les partages d'un NAS) ne fait qu'une ligne.
+
+**Onduleur.** Passez par Home Assistant : son intégration NUT donne la charge de la batterie et l'autonomie, qu'une carte Home Assistant
+montre comme n'importe quel capteur.
 
 - **Présentation** : un nombre, une jauge, ou une courbe des dernières 24 heures. Une requête qui donne plusieurs séries les montre
   toutes, avec une barre chacune.
@@ -479,6 +544,21 @@ Des chiffres, des jauges et des courbes :
 - **Seuils** : *à surveiller* et *alerte*, au-dessus ou en dessous. Une notification, au choix, à la deuxième lecture de suite, et une autre
   au retour à la normale.
 - Le serveur de Lookout doit pouvoir joindre ces adresses. Un certificat fait maison s'accepte service par service.
+
+### Recherche web
+
+Une boîte pour chercher sur le web : `Entrée` ouvre le moteur choisi dans un nouvel onglet. Un mot précédé de « ! » cherche
+ailleurs : « !yt chats » sur YouTube, « !w Québec » dans Wikipédia, « !gm » dans Google Maps, « !gt » dans Google Traduction… Un
+raccourci que Lookout ne connaît pas part chez DuckDuckGo, qui en connaît des milliers (« !imdb », « !amazon »).
+
+- **Moteur** : *Réglages → Général → Recherche web* : DuckDuckGo, Google, Bing, Brave Search, Startpage, Ecosia, Qwant, Kagi, ou
+  l'adresse de votre instance SearXNG ou Whoogle.
+- **Vos raccourcis** : au même endroit, un mot (« imdb »), un nom et une adresse où `%s` est remplacé par les mots cherchés. Ils
+  passent devant ceux de Lookout.
+- **Dans la fenêtre de recherche** : *Chercher aussi sur le web dans la fenêtre de recherche* ajoute aux résultats de la loupe une
+  ligne qui cherche les mêmes mots sur le web, raccourcis compris ; pas besoin de carte pour cela.
+- Sur un ordinateur, la boîte peut prendre le curseur à l'ouverture de la page. Rien ne passe par le serveur de Lookout : c'est le
+  navigateur qui ouvre le moteur.
 
 ### Liens et services
 
@@ -496,6 +576,21 @@ Vos adresses favorites, en tuiles ou en liste, et l'état de vos services.
   il va expirer, à trois jours de la fin, puis une fois expiré.
 - Deux services d'une même machine, à des chemins différents (`nas/photos`, `nas/musique`), ont chacun leur icône. Celle d'un
   service éteint est redemandée quelques minutes plus tard.
+
+### Pages suivies
+
+Être prévenu quand une page web change : un prix, une disponibilité, un avis, une liste d'annonces. À l'intervalle de la section
+(30 minutes par défaut), le serveur de Lookout relit chaque page et compare son texte à celui de la fois précédente ; la carte
+montre les lignes apparues et disparues, et depuis quand la page n'a pas changé.
+
+- **Page** : un nom, son adresse et, au besoin, la **partie de la page** à suivre, désignée comme en CSS : une balise (`main`), un
+  identifiant (`#prix`) ou une classe (`.annonces`). Elle évite qu'une heure ou une publicité qui changent à chaque visite passent
+  pour un changement.
+- **Seulement si ces mots paraissent** (« en stock, disponible ») : un changement qui ne les fait pas paraître est noté sans être
+  signalé.
+- **Me prévenir quand elle change** : une notification, si vous l'avez permise (voir [Notifications](#notifications)).
+- Pour suivre les nouveaux articles d'une page sans fil, ajoutez plutôt son adresse à une section de fils (voir
+  [Suivre un site ou un sujet](#suivre-un-site-ou-un-sujet)).
 
 ### Images et caméras
 
@@ -528,6 +623,14 @@ donnez.
   message peut aussi s'afficher.
 - Les messages ne sont jamais gardés sur le disque du serveur, et un administrateur qui regarde votre tableau de bord ne les voit
   pas (ni vos notes). Envoyée à un autre profil, une section de courriels part sans son mot de passe.
+
+**Infolettres.** Pour un dossier où vos infolettres sont rangées (par un filtre de votre messagerie, par exemple « Infolettres »),
+activez *Lire les messages comme des articles* : les messages des trente derniers jours, lus ou non, deviennent des articles, qui
+s'ouvrent dans le lecteur de Lookout, sans pixels espions ni lignes de désabonnement ; *Version en ligne* ouvre celle de
+l'expéditeur, s'il en a une. La carte se présente alors comme une carte de fils (présentation, filtres, notifications), et ses
+infolettres entrent dans la recherche, *L'essentiel* exclu. Lookout ne change rien dans la boîte : un message lu ici ne l'est que
+dans Lookout. Les images viennent de l'expéditeur, qui peut voir qu'elles ont été demandées : coupez *Images* pour ne rien lui
+demander. Une infolettre n'a pas d'autre adresse que le lecteur : *À lire plus tard* ne la garde pas.
 
 ## Lire les articles
 
@@ -591,6 +694,9 @@ La loupe, ou la touche `/`, cherche dans les articles de **toutes** vos sections
 les événements de vos agendas, dans *À lire plus tard* et dans l'historique de lecture. Plusieurs mots doivent tous être
 présents ; les accents ne comptent pas.
 
+Si vous l'activez (*Réglages → Général → Recherche web*), une ligne en tête des résultats cherche aussi les mêmes mots sur le web,
+avec votre moteur ; un raccourci comme « !yt » y fonctionne (voir [Recherche web](#recherche-web)).
+
 ![La recherche](../images/fr/recherche.jpg)
 
 ## À lire plus tard
@@ -622,6 +728,20 @@ sur votre serveur seulement ; la liste en montre deux cents, puis la suite à la
 désactivez l'historique dans *Réglages → Lecture et filtres* ; les articles restent marqués comme lus.
 
 ![L'historique de lecture](../images/fr/historique.jpg)
+
+## Règles automatiques
+
+*Réglages → Lecture et filtres → Règles automatiques.* Quand un article qui arrive dans vos fils contient un des mots d'une règle,
+Lookout fait ce qu'elle demande, même quand aucune page n'est ouverte :
+
+- **Garder pour plus tard** : l'article entre dans *À lire plus tard*, avec l'étiquette choisie, et son texte est gardé ;
+- **Marquer comme lu** : l'article est atténué partout, comme si vous l'aviez lu ;
+- **Me prévenir** : une notification, dans la sorte *Mots-clés suivis*. Plus de trois articles d'un coup n'en font qu'une.
+
+Les mots se séparent par des virgules et se cherchent comme les filtres d'une section (titre et résumé, sans les accents). Une
+règle vaut pour tous vos fils ou pour une seule section, infolettres comprises (une infolettre n'est cependant jamais gardée pour
+plus tard : elle n'a pas d'adresse). Elle ne prend que les articles reçus après sa création, chacun une seule fois ; trente règles
+au plus. Pour masquer des articles, utilisez plutôt *Masquer partout* ou les filtres d'une section.
 
 ## Résumé par courriel
 
@@ -684,10 +804,13 @@ Une ancienne carte *Résumé du jour* est convertie d'elle-même en ces réglage
 - le **début d'un match** d'une équipe suivie, son **résultat final** et ses **buts** (hockey, soccer) si vous les activez ;
 - une **grande nouvelle**, dans une section *L'essentiel* où vous avez choisi à partir de combien de médias ;
 - un **épisode** d'une série suivie ; un **prix de l'essence** sous votre seuil ;
-- un **nouvel article** dans une section où vous avez activé *Notifier les nouveaux articles*. Un toucher sur
+- une **page suivie** qui change, si vous l'avez demandé pour elle ;
+- un **nouvel article** dans une section où vous avez activé *Notifier les nouveaux articles* (*Notifier les nouvelles infolettres*,
+  pour un dossier d'infolettres). Un toucher sur
   la notification ouvre l'article (dans Lookout, si c'est votre choix), le marque comme lu et l'ajoute à l'historique. Au-delà de
   trois nouveautés d'un coup, une seule notification les annonce ;
-- un article qui contient un de vos **mots-clés suivis**, dans n'importe lequel de vos fils (sauf YouTube).
+- un article qui contient un de vos **mots-clés suivis**, dans n'importe lequel de vos fils (sauf YouTube), ou qu'une
+  [règle automatique](#règles-automatiques) doit vous signaler.
 
 **Heures calmes.** Pendant la plage choisie (22 h à 7 h par défaut), rien n'est envoyé, et rien n'est rattrapé ensuite, sauf ce qui
 est encore vrai : une alerte météo, un service ou un certificat à surveiller, une mesure, une panne de courant. Les rappels (rendez-vous,
@@ -696,6 +819,8 @@ permettez. Ce qui est tu reste dans le journal.
 
 **Journal.** Les notifications des trente derniers jours, deux cents au plus : menu du compte, ou touche `N`. Un clic ouvre l'article ou la
 carte. Celles que les heures calmes ont tues y figurent aussi.
+
+![Le journal des notifications](../images/fr/journal.jpg)
 
 **Résumé du matin.** À l'heure choisie, une notification réunit la météo, vos rendez-vous, vos échéances et événements de pointe du jour,
 et les grands titres de vos premières sections.
@@ -709,6 +834,28 @@ pour cet appareil. Le délai d'une notification d'article dépend de l'intervall
 **Nombre de nouveautés.** Le même endroit règle le nombre affiché dans le titre de l'onglet (les articles nouveaux) et sur l'icône de
 Lookout, une fois ajouté à l'écran d'accueil ou au Dock (les notifications reçues depuis la dernière ouverture). Sur iPhone, l'icône
 n'affiche un nombre que si les notifications sont permises.
+
+## Assistant (MCP)
+
+*Réglages → Mon compte → Assistant (MCP).* Par le protocole MCP, Claude ou un autre assistant (Claude Desktop, Claude Code,
+Cursor, VS Code…) lit votre tableau de bord pour vous répondre : « Qu'est-ce qui se passe ce matin ? », « Ai-je un rendez-vous
+jeudi ? », « Ajoute du lait à l'épicerie ».
+
+- **Clé MCP** : *Créer* fait une clé et ouvre la marche à suivre, qui la montre. Elle n'est montrée qu'à ce moment : recréez-la si
+  vous ne l'avez plus. *Remplacer…* ou *Retirer* coupe l'accès aux assistants qui s'en servaient. Chaque profil a sa clé ; la
+  rubrique dit quand elle a servi pour la dernière fois.
+- **Marche à suivre…** donne la commande pour Claude Code, ou l'adresse (`https://…/mcp`) et l'en-tête à donner aux autres
+  assistants. Un assistant qui ne permet pas d'ajouter un en-tête peut recevoir une adresse qui contient la clé ; elle peut alors
+  paraître dans le journal d'un proxy.
+- **Ce que l'assistant lit** : le coup d'œil et les nouvelles du moment, chaque section, la recherche dans vos articles, l'agenda,
+  vos listes et notes, *À lire plus tard*. Cela comprend l'expéditeur et le sujet de vos courriels non lus. Ce qu'il lit part chez
+  son fournisseur.
+- **Ce qu'il peut faire** : ajouter un élément à une liste ou le cocher, garder une page pour plus tard, ajouter un rendez-vous à
+  un calendrier qui le permet. Il ne supprime rien et ne change pas vos réglages.
+
+Le serveur doit être joignable par l'assistant : à la maison, l'adresse du réseau local suffit pour une application sur
+l'ordinateur ; un assistant dans le nuage (un connecteur personnalisé de claude.ai, par exemple) demande une adresse publique en
+HTTPS.
 
 ## Mode affichage
 
@@ -739,11 +886,11 @@ répond pas, l'en-tête le signale et l'enregistrement est retenté.
 | Tableau de bord | Sections et pages | L'arborescence des pages et de leurs sections : ajouter, glisser d'une page à l'autre, renommer ou supprimer une page (menu `⋯`), configurer, dupliquer ou supprimer chaque section |
 | | Apparence | Thème, couleur d'accent, arrière-plan, densité, taille du texte, nombre de colonnes, onglets sur un téléphone |
 | | Mode affichage | Durée de chaque page ; lancer le mode |
-| Préférences | Général | Langue, unités, message d'accueil et coup d'œil, copie hors connexion, raccourcis à une touche, intervalle de mise à jour par défaut |
-| | Lecture et filtres | Atténuer les articles lus ; doublons ; historique ; garder une page d'ailleurs ; lecteur intégré ; mots masqués et mots-clés suivis dans tous les fils |
+| Préférences | Général | Langue, unités, message d'accueil et coup d'œil, copie hors connexion, raccourcis à une touche, recherche web (moteur et raccourcis « ! »), intervalle de mise à jour par défaut |
+| | Lecture et filtres | Atténuer les articles lus ; doublons ; historique ; garder une page d'ailleurs ; lecteur intégré ; mots masqués et mots-clés suivis dans tous les fils ; règles automatiques |
 | | Résumé par courriel | Heure, jours, adresse, pages et sections couvertes, modèle, dépense du mois ; envoi immédiat |
 | | Notifications | Abonner cet appareil et choisir ce qu'il reçoit ; journal ; choisir ce qui déclenche une notification ; nombre de nouveautés ; heures calmes ; résumé du matin |
-| Compte | Mon compte | Mot de passe, clés d'accès, déconnexion, appareils connectés |
+| Compte | Mon compte | Mot de passe, clés d'accès, déconnexion, appareils connectés, clé MCP d'un assistant |
 | | Mes données | Exporter, importer ou réinitialiser sa propre configuration ; revenir à une version précédente ; exporter ou importer ses fils (OPML) |
 | — | À propos | Version, emplacement des réglages, sources de données, liens |
 
@@ -759,8 +906,9 @@ enregistrés, ils restent sur le serveur et la page n'affiche plus qu'un masque.
 
 **Mise à jour des sources.** Chaque source est interrogée au plus une fois par intervalle, même si vous
 rechargez la page plus souvent : cela évite qu'un site vous bloque. L'intervalle par défaut est de 30 minutes ;
-les pointages, les trajets, Home Assistant, les courriels, les services et les mesures ont 5 minutes, L'essentiel 10, l'agenda, la Bourse,
-l'essence, les médias et Hydro-Québec 15, YouTube, les classements et les souvenirs une heure, les sorties 2 heures. Chaque section peut avoir le sien. Une source en panne est réessayée deux
+les pointages, les trajets, le transport en commun, Home Assistant, les courriels, les services et les mesures ont 5 minutes, L'essentiel 10,
+l'agenda, la Bourse, l'essence, les médias et Hydro-Québec 15, les pages suivies 30, YouTube, les classements, les souvenirs et Wikipédia une
+heure, les sorties 2 heures. Chaque section peut avoir le sien. Une source en panne est réessayée deux
 fois à deux minutes d'intervalle, puis au rythme normal. Quand des données sont à renouveler, la carte affiche
 d'abord celles qu'elle a, puis se met à jour quelques secondes plus tard. Après un redémarrage du serveur, les dernières données
 reçues s'affichent aussitôt.

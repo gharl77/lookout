@@ -4,7 +4,7 @@ import { showAuth, showPasswordChange, signOut } from './auth.js';
 import { runOnboarding } from './onboarding.js';
 import { setLangProvider, resolveLang, getLang } from './i18n.js';
 import { cardBody, refreshImages, refreshNotes, shownArticles, setRankProvider, setTopicProvider, setCoverageProvider, weatherShown, WMO } from './cards.js';
-import { KINDS, LOCAL_KINDS, TEXT_SIZES, FEED_CATALOG, template, youtubeSection, categorySection, newPage, fetchSignature, youtubeVideoID, articleFilter, articleKeys, topicClusters, outletsOf, searcher, fold, uuid, movePageIn, removePageFrom, seedSection, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES } from './shared.js';
+import { KINDS, LOCAL_KINDS, TEXT_SIZES, FEED_CATALOG, articleSection, template, youtubeSection, categorySection, newPage, fetchSignature, youtubeVideoID, articleFilter, articleKeys, topicClusters, outletsOf, searcher, fold, uuid, movePageIn, removePageFrom, seedSection, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES, webSearch } from './shared.js';
 import { openSettings, refreshSettings } from './settings.js';
 import { openRadar } from './radar.js';
 import { openBulletin } from './bulletin.js';
@@ -13,6 +13,8 @@ import { openMonth, openNewEvent } from './month.js';
 import { shownAt, glanceOf, dueText, whenText } from './useful.js';
 import { followDialog } from './finder.js';
 import { openReader } from './reader.js';
+import { openStory } from './story.js';
+import { listenTo } from './briefing.js';
 import { openBrowse } from './browse.js';
 import { openNotices } from './notices.js';
 import { enablePull } from './pull.js';
@@ -394,7 +396,7 @@ const isFolded = (s) => foldedCards.has(s.id) && !state.editing;
 // --- Compteurs des autres pages ---
 // Pour afficher le nombre de nouveaux articles sur chaque onglet, les sections d'articles des pages non affichées
 // sont demandées en arrière-plan, sans indicateur d'activité. Le serveur les sert depuis son cache.
-const hasArticles = (s) => s.kind === 'feed' || s.kind === 'api' || s.kind === 'top';
+const hasArticles = (s) => articleSection(s) || s.kind === 'top';
 async function loadQuietly(s) {
   if (quiet.has(s.id) || state.loading.has(s.id)) return;
   const signature = fetchSignature(s, general().units);
@@ -537,7 +539,8 @@ function redrawList(body, children, fallback) {
   if (focused) (rows()[Math.min(Math.max(0, at), rows().length - 1)]?.querySelector(kind) ?? fallback())?.focus({ preventScroll: true });
 }
 /** Lien d'un article d'une liste : lu ici si c'est le réglage, sinon dans un nouvel onglet ; dans les deux cas, noté comme ouvert. */
-const articleLink = (a, ...content) => h('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer', onClick: (e) => follow(e, a), onAuxclick: (e) => { if (e.button === 1) setTimeout(() => opened(a)); } }, ...content);
+const articleLink = (a, ...content) => (a.letter ? h('a', { href: '#', onClick: (e) => { e.preventDefault(); openHere(a, null, e); } }, ...content)   // une infolettre : dans le lecteur
+  : h('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer', onClick: (e) => follow(e, a), onAuxclick: (e) => { if (e.button === 1) setTimeout(() => opened(a)); } }, ...content));
 function savedDialog() {
   if (hasOverlay()) return;
   api('/api/saved').then((list) => { if (offlineSince === null) applySaved(withGestes(list)); }).catch(() => {});   // une page a pu être gardée d'ailleurs
@@ -599,8 +602,8 @@ function openPicture(title, first, source, seconds) {
 }
 
 // --- Ouvrir un article ---
-/** Article qui a un texte à lire dans Lookout (pas une vidéo, ni un épisode audio sans page). */
-const readable = (article) => Boolean(article.link) && !youtubeVideoID(article.link) && article.link !== article.audio;
+/** Article qui a un texte à lire dans Lookout (pas une vidéo, ni un épisode audio sans page). Une infolettre en a toujours un. */
+const readable = (article) => Boolean(article.letter) || (Boolean(article.link) && !youtubeVideoID(article.link) && article.link !== article.audio);
 /** Un article est ouvert, d'une façon ou d'une autre : il est lu, et entre dans l'historique. */
 function opened(article, section = null) {
   if (app.viewing) return;
@@ -619,6 +622,7 @@ function playEpisode(article, section = null) {
  * défaut. Sinon, et avec Cmd/Ctrl/Maj, renvoie faux : le lien ouvre un nouvel onglet.
  */
 function openHere(article, section, event) {
+  if (article.letter) { readArticle(article, section ?? state.config.sections.find((s) => s.id === article.letter) ?? null); return true; }   // une infolettre n'a pas d'autre page
   if (event?.metaKey || event?.ctrlKey || event?.shiftKey) return false;
   const inline = section?.feed.playInline !== false;
   if (inline && youtubeVideoID(article.link)) { playVideo(article); return true; }
@@ -637,8 +641,14 @@ function follow(event, article, section = null) {
 function readArticle(article, section = null, list = null) {
   const own = section && state.data.get(section.id)?.articles;
   openReader(article, { list: (list ?? (own ? shownArticles(section, own, general(), skipFor(section)) : [article])).filter(readable), images: section ? section.feed.showImages !== false : true, singleKeys: general().singleKeys !== false,
-    on: { opened: (a) => opened(a, section), isSaved: (a) => Boolean(savedAs(a)), toggleSaved: app.viewing ? null : (a) => toggleSaved(a, section), load: loadText,
-      summarize: !app.viewing && Boolean(app.sharedKeys?.anthropicKey || state.config.digest?.anthropicKey) } });
+    on: { opened: (a) => opened(a, section), isSaved: (a) => Boolean(savedAs(a)), toggleSaved: app.viewing ? null : (a) => toggleSaved(a, section), load: loadText, summarize: canAskClaude() } });
+}
+/** Claude peut-il servir ici : le profil a une clé (la sienne, dans Réglages → Résumé par courriel, ou la clé partagée). */
+const canAskClaude = () => !app.viewing && Boolean(app.sharedKeys?.anthropicKey || state.config.digest?.anthropicKey);
+/** Couverture complète d'une nouvelle de L'essentiel : ses articles par média, et leur comparaison par Claude. */
+function storyDialog(article, s) {
+  openStory(article, { link: articleLink, read: (a, list) => readArticle(a, null, list),
+    compare: canAskClaude() ? () => api('/api/top/coverage', { method: 'POST', body: { section: s.id, id: article.id }, asViewed: false }) : null });
 }
 
 // --- Journal des notifications ---
@@ -649,6 +659,7 @@ function noteUnseen(count = 0) {
 }
 /** Ce que fait un toucher sur une notification du journal : l'article, sa carte, ou la page qu'elle annonce. */
 function noticeAction(x) {
+  if (x.article?.letter && typeof x.article.id === 'string') return () => openHere(x.article, section(x.section) ?? null, null);
   if (x.article && /^https?:\/\//i.test(x.article.link ?? '')) return () => { const from = section(x.section) ?? null; if (openHere(x.article, from, null)) { if (youtubeVideoID(x.article.link)) opened(x.article, from); } else { window.open(x.article.link, '_blank', 'noopener'); opened(x.article, from); } };
   if (/^https?:\/\//i.test(x.url ?? '')) return () => window.open(x.url, '_blank', 'noopener');
   return x.section && section(x.section)?.enabled ? () => goToCard(x.section) : null;
@@ -662,6 +673,7 @@ function noticesDialog() {
 function openNotified({ article, section: id }) {
   if (app.viewing || !state.config) return;
   if (!article) return closeOverlays(), goToCard(id);   // une alerte, un match : sa carte
+  if (article.letter && typeof article.id === 'string') return closeOverlays(), openHere(article, section(id) ?? null, null);   // une infolettre : dans le lecteur
   if (!/^https?:\/\//i.test(article.link ?? '') || typeof article.id !== 'string') return;
   const from = section(id) ?? null;
   closeOverlays();
@@ -782,16 +794,21 @@ async function googleFollowUp() {
 function searchDialog() {
   if (hasOverlay()) return;
   const calendars = state.config.sections.filter((s) => s.enabled && s.kind === 'calendar');
-  const feeds = state.config.sections.filter((s) => s.enabled && (s.kind === 'feed' || s.kind === 'api'));
+  const feeds = state.config.sections.filter((s) => s.enabled && articleSection(s));
   for (const s of [...feeds, ...calendars]) if (!state.data.has(s.id) && !state.loading.has(s.id)) loadSection(s.id);
   let timer = null, past = [];   // `past` : l'historique de lecture, cherché lui aussi
   const ready = app.viewing || general().keepHistory === false ? Promise.resolve([]) : api('/api/history').catch(() => []);
   openDialog((close) => {
-    const input = h('input', { class: 'field search-input', type: 'search', placeholder: t('Rechercher dans les articles'), 'aria-label': 'Rechercher dans les articles', autofocus: true,
-      autocomplete: 'off', spellcheck: 'false', onInput: () => draw() });
+    // Recherche web : Entrée ouvre le moteur du profil ; « !yt chats » cherche sur YouTube (voir webSearch).
+    const onWeb = () => (general().webSearch !== false && !app.display ? webSearch(input.value, general(), getLang()) : null);
+    const goWeb = (web) => { window.open(web.url, '_blank', 'noopener'); close(); };
+    const asked = general().webSearch !== false && !app.display ? 'Rechercher dans les articles ou sur le web' : 'Rechercher dans les articles';
+    const input = h('input', { class: 'field search-input', type: 'search', placeholder: t(asked), 'aria-label': asked, autofocus: true,
+      enterkeyhint: 'search', autocomplete: 'off', spellcheck: 'false', onInput: () => draw(),
+      onKeydown: (e) => { const web = e.key === 'Enter' && !e.isComposing && onWeb(); if (web) { e.preventDefault(); goWeb(web); } } });
     const results = h('div', { class: 'saved-list search-results' }), status = h('p', { class: 'a-meta' }), hays = new WeakMap();   // texte de chaque article, préparé une seule fois
     const draw = () => {
-      const has = searcher(input.value);
+      const web = onWeb(), has = web?.bang ? null : searcher(input.value);   // un raccourci « !yt » ne cherche que sur le web
       const found = new Map();
       if (has) {
         const match = (a) => { let hay = hays.get(a); if (hay === undefined) hays.set(a, hay = fold(`${a.title} ${a.summary ?? ''} ${a.source ?? ''}`)); return has.folded(hay); };
@@ -809,15 +826,21 @@ function searchDialog() {
         }
       }
       const list = [...found.values()].sort((a, b) => (b.date ?? 0) - (a.date ?? 0)).slice(0, 60);
-      results.replaceChildren(...list.map((a) => h(a.event ? 'button' : a.link ? 'a' : 'div', { class: 'saved-item search-item', href: a.link, ...(a.link ? { target: '_blank', rel: 'noopener noreferrer' } : {}), 'aria-haspopup': a.event ? 'dialog' : null,
+      const terms = web?.bang ? input.value.trim().split(/\s+/).filter((w) => w.toLowerCase() !== `!${web.bang}`).join(' ') : '';
+      const webRow = web && h('a', { class: 'saved-item search-item search-web', href: web.url, target: '_blank', rel: 'noopener noreferrer', onClick: (e) => { e.preventDefault(); goWeb(web); } },
+        h('span', { class: 'a-title' }, icon('search'), ' ', raw(!web.bang ? t('Chercher « {0} » sur le web', input.value.trim()) : terms ? t('{0} : « {1} »', t(web.name), terms) : t('Ouvrir {0}', t(web.name)))),
+        h('span', { class: 'a-meta' }, raw(web.bang ? t('Entrée : ouvrir {0}', t(web.name)) : t('Entrée : chercher avec {0}', t(web.name)))));
+      // Un rendez-vous et une infolettre s'ouvrent dans une fenêtre de Lookout ; un article, sur son site ou dans le lecteur.
+      results.replaceChildren(...(webRow ? [webRow] : []), ...list.map((a) => h(a.event || a.letter ? 'button' : a.link ? 'a' : 'div', { class: 'saved-item search-item', href: a.letter ? null : a.link, ...(a.link && !a.letter ? { target: '_blank', rel: 'noopener noreferrer' } : {}), 'aria-haspopup': a.event || a.letter ? 'dialog' : null,
         onClick: (e) => {
-          if (a.event) openEvent(a.event); else if (a.link) follow(e, a, a.section);
+          if (a.event) openEvent(a.event); else if (a.link || a.letter) follow(e, a, a.section);
         }, onAuxclick: (e) => { if (e.button === 1 && !a.event && a.link) setTimeout(() => opened(a, a.section)); } },
       h('span', { class: 'a-title' }, raw(a.title)), h('span', { class: 'a-meta' }, raw((a.event
         ? [a.where, a.event.allDay ? fmt.date(a.date, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) : fmt.dayTime(a.date), a.event.location]
         : [a.where, a.source !== a.where && a.source, a.date && fmt.ago(a.date)]).filter(Boolean).join(' · '))))));
       const pendingCount = [...feeds, ...calendars].filter((s) => state.loading.has(s.id)).length;
-      status.textContent = !has ? t('Tapez un ou plusieurs mots. La recherche couvre les articles de toutes vos pages, vos agendas et « À lire plus tard ».')
+      status.textContent = web?.bang ? t('Raccourci « !{0} » : la recherche se fait sur {1}.', web.bang, t(web.name))
+        : !has ? [t('Tapez un ou plusieurs mots. La recherche couvre les articles de toutes vos pages, vos agendas et « À lire plus tard ».'), general().webSearch !== false && !app.display && t('Entrée cherche sur le web ; « !yt », « !w » ou « !gm » devant les mots cherchent sur YouTube, Wikipédia ou Google Maps.')].filter(Boolean).join(' ')
         : pendingCount ? tn(list.length, '{0} résultat — chargement des autres sections…', '{0} résultats — chargement des autres sections…')
         : list.length ? tn(list.length, '{0} résultat', '{0} résultats') : t('Rien ne contient ces mots.');
       // Tant que des sections arrivent, les résultats se complètent d'eux-mêmes.
@@ -1152,7 +1175,7 @@ setRankProvider((s) => {
 const ctx = { get general() { return general(); }, get browse() { return app.display ? null : (s) => browse(t(s.title), [s]); }, skipFor, alsoIn, related, get viewing() { return Boolean(app.viewing); }, get openRadar() { return app.display ? null : openRadar; }, get openBulletin() { return app.display ? null : openBulletin; }, get redraw() { return app.display ? null : renderCard; }, get openPicture() { return app.display ? null : openPicture; }, get openEvent() { return app.display ? null : openEvent; }, get openMonth() { return app.display ? null : openMonth; }, get addEvent() { return app.display || app.viewing ? null : addEvent; },
   sectionOf: section, get edit() { return app.viewing || app.display ? null : commit; }, get withUndo() { return app.viewing || app.display ? null : withUndo; }, iconURL: (s, item) => `/api/links/icon?${new URLSearchParams({ section: s.id, id: item.id, v: shortHash(item.url) })}`,
   cameraURL: (s, entity, at) => (app.viewing ? null : `/api/hass/camera?${new URLSearchParams({ section: s.id, entity, at: String(at ?? 0) })}`), get configure() { return app.viewing || app.display ? null : (s) => openSettings(app, { sectionID: s.id }); }, get callEntity() { return app.viewing ? null : callEntity; }, isRead: (article) => isReadIn(state.readIDs, article), setRead,
-  get canSave() { return !app.viewing && !app.display; }, get playVideo() { return app.display ? null : playVideo; }, get readArticle() { return app.display ? null : readArticle; },
+  get canSave() { return !app.viewing && !app.display; }, get playVideo() { return app.display ? null : playVideo; }, get readArticle() { return app.display ? null : readArticle; }, get openStory() { return app.display ? null : storyDialog; },
   opened, openRelated: (other, article, event) => { follow(event, other, other.section); setRead([article.id], true); }, get playEpisode() { return app.display ? null : playEpisode; }, get muteSource() { return app.viewing || app.display ? null : muteSource; }, muteWord, isSaved: (article) => Boolean(savedAs(article)), toggleSaved,
   isNew: (article) => arrivedSince(article) && !isReadIn(state.readIDs, article) };
 
@@ -1266,6 +1289,7 @@ function tick() {
     const payload = state.data.get(s.id);
     if (s.kind === 'weather' ? payload?.weather && (now.getHours() !== before.getHours() || (payload.weather.soon?.length && Math.floor(now / 3e5) !== Math.floor(before / 3e5)))
       : s.kind === 'hydro' ? payload?.hydro && [...payload.hydro.peaks ?? [], ...payload.hydro.planned ?? []].some((x) => passed(x.start) || passed(x.end))
+      : s.kind === 'transit' ? payload?.transit?.stops && Math.floor(now / 60e3) !== Math.floor(before / 60e3)   // « dans 4 min » : chaque minute
       : s.kind === 'calendar' && payload?.events?.some((e) => moments(e).some(passed))) renderCard(s.id);
   }
   syncShown();
@@ -1717,14 +1741,20 @@ function markPageRead() {
   showToast(ids.length > 1 ? t('{0} articles marqués comme lus', ids.length) : t('Article marqué comme lu'), undoLabel(), () => setRead(ids, false, true));
 }
 
+/** Nouvelles d'une carte qu'on peut écouter (lues par la voix de l'appareil) : ni vidéos ni épisodes. */
+function listenable(s) {
+  if (!('speechSynthesis' in window) || !(s.kind === 'top' || (s.kind === 'feed' && !s.feed.youtube))) return [];
+  return shownArticles(s, state.data.get(s.id)?.articles ?? [], general(), skipFor(s)).filter((a) => !a.audio && !youtubeVideoID(a.link));
+}
 function cardMenu(anchor, s) {
-  const payload = state.data.get(s.id);
+  const payload = state.data.get(s.id), listen = listenable(s).length > 0 && { label: 'Écouter les nouvelles', icon: icon('play'), action: () => listenTo(listenable(s), s.id, t(s.title)) };
   // Profil d'un autre : on peut seulement redemander les données.
-  if (app.viewing) return openMenu(anchor, [{ label: 'Mettre à jour maintenant', icon: icon('refresh'), action: () => loadSection(s.id, true) }, payload?.articles && { label: 'Tout voir', icon: icon('list'), action: () => browse(t(s.title), [s]) }]);
+  if (app.viewing) return openMenu(anchor, [{ label: 'Mettre à jour maintenant', icon: icon('refresh'), action: () => loadSection(s.id, true) }, payload?.articles && { label: 'Tout voir', icon: icon('list'), action: () => browse(t(s.title), [s]) }, listen]);
   openMenu(anchor, [
     { label: isFolded(s) ? 'Déplier' : 'Replier', detail: 'Sur cet appareil', icon: icon(isFolded(s) ? 'down' : 'up'), action: () => foldCard(s, !isFolded(s)) },
     !LOCAL_KINDS.has(s.kind) && { label: 'Mettre à jour maintenant', icon: icon('refresh'), action: () => loadSection(s.id, true) },
     payload?.articles && { label: 'Tout voir', icon: icon('list'), action: () => browse(t(s.title), [s]) },
+    listen,
     payload?.articles && { label: 'Tout marquer comme lu', icon: icon('check-on'), action: () => markAllRead(s) },
     '-',
     { heading: 'Largeur' },
@@ -1768,8 +1798,8 @@ document.addEventListener('lookout:notice', (e) => showNotice(e.detail));
 function sourceErrorText(s, payload) {
   const names = new Map([...s.feed.sources, ...s.sports.leagues, ...s.standings.leagues, ...s.calendar.calendars, ...s.hass.entities.map((e) => ({ id: e.id, name: e.name || e.entity })),
     ...s.weather.places, ...s.stocks.symbols.map((x) => ({ id: x.id, name: x.name || x.symbol })), ...(s.mail?.accounts ?? []).map((x) => ({ id: x.id, name: x.name || x.user })), ...(s.hydro ? HYDRO_PARTS.map(([id, name]) => ({ id, name: t(name) })) : []), ...(s.media?.services ?? []).map((x) => ({ id: x.id, name: x.name || t(MEDIA_SERVICES.find(([id]) => id === x.type)?.[1] ?? '') })),
-    ...(s.metrics?.sources ?? []).map((x) => ({ id: x.id, name: x.name || t(METRIC_SOURCES.find(([id]) => id === x.type)?.[1] ?? '') })), ...(s.metrics?.items ?? []).map((x) => ({ id: x.id, name: x.name || x.query })), ...s.releases.shows].map((x) => [x.id, x.name]));
-  return Object.entries(payload.sourceErrors ?? {}).map(([id, message]) => `${names.get(id) ?? t('Source')} : ${message}`).sort().join('\n');
+    ...(s.metrics?.sources ?? []).map((x) => ({ id: x.id, name: x.name || t(METRIC_SOURCES.find(([id]) => id === x.type)?.[1] ?? '') })), ...(s.metrics?.items ?? []).map((x) => ({ id: x.id, name: x.name || x.query })), ...s.releases.shows, ...(s.transit ? [{ id: 'realtime', name: t('Temps réel') }] : [])].map((x) => [x.id, x.name]));
+  return Object.entries(payload.sourceErrors ?? {}).map(([id, message]) => t('{0} : {1}', names.get(id) ?? t('Source'), message)).sort().join('\n');
 }
 
 /** Pastille du nombre d'articles « Nouveau » : « 12 », « 99+ » au-delà. Rien à zéro, ni dans le profil d'un autre. */
@@ -1817,7 +1847,7 @@ function paintCounts() {
 
 function buildCard(s) {
   const payload = state.data.get(s.id), loading = state.loading.has(s.id);
-  const hasContent = payload && (payload.hydro || payload.gas || payload.media || payload.photos || payload.metrics || payload.articles || payload.weather || payload.games || payload.routes || payload.releases || payload.events || payload.entities || payload.quotes || payload.tables || payload.local || payload.links || payload.mail || payload.private);
+  const hasContent = payload && (payload.hydro || payload.gas || payload.media || payload.photos || payload.metrics || payload.articles || payload.weather || payload.games || payload.routes || payload.releases || payload.events || payload.entities || payload.quotes || payload.tables || payload.local || payload.links || payload.pages || payload.wiki || payload.transit || payload.mail || payload.private);
   const errors = payload && !payload.links ? sourceErrorText(s, payload) : '';   // l'état d'un service se voit sur sa tuile
 
   const controls = state.editing
@@ -1874,7 +1904,7 @@ const madeFrom = new WeakMap();   // carte -> la section et les données dont el
  * son défilement et ce qu'on y a déplié.
  */
 /** Une carte qu'on est en train d'utiliser (curseur tenu, liste ouverte, texte en cours de saisie) n'est pas redessinée sous la main. */
-const inUse = (card) => Boolean(card.querySelector('[data-held], .ha-extra select:focus, textarea:focus, input[type=text]:focus:not(.ha-todo .note-add:placeholder-shown)'));
+const inUse = (card) => Boolean(card.querySelector('[data-held], .ha-extra select:focus, textarea:focus, input[type=search]:focus, input[type=text]:focus:not(.ha-todo .note-add:placeholder-shown)'));
 function freshCard(s, old) {
   if (old && inUse(old)) { clearTimeout(heldTimers.get(s.id)); heldTimers.set(s.id, setTimeout(() => renderCard(s.id), 1500)); return old; }
   const card = buildCard(s);
@@ -2295,7 +2325,7 @@ function renderUserButton() {
 // --- Raccourcis clavier ---
 // Le troisième élément marque les raccourcis à une seule touche, qu'on peut désactiver.
 const SHORTCUTS = [[['/'], 'Rechercher dans les articles et les agendas', true], [['⌘', 'K'], 'Rechercher (Ctrl+K sous Windows et Linux)'], [['R'], 'Actualiser les sections', true],
-  [['E'], 'Organiser le tableau de bord', true], [['T'], 'Tout voir sur la page', true], [['M'], 'Tout marquer comme lu sur la page', true], [['L'], 'Ouvrir « À lire plus tard »', true], [['H'], 'Ouvrir l’historique de lecture', true], [['N'], 'Ouvrir le journal des notifications', true], [['J', 'K'], 'Article suivant ou précédent', true], [['O'], 'Ouvrir l’article', true], [['V'], 'Lire l’article ici', true], [['S'], 'Garder l’article, ou le retirer', true], [['U'], 'Marquer l’article comme lu ou non lu', true], [['1', '…', '9'], 'Aller à la page de ce rang', true], [['←', '→'], 'Page précédente ou suivante'],
+  [['E'], 'Organiser le tableau de bord', true], [['T'], 'Tout voir sur la page', true], [['M'], 'Tout marquer comme lu sur la page', true], [['L'], 'Ouvrir « À lire plus tard »', true], [['H'], 'Ouvrir l’historique de lecture', true], [['N'], 'Ouvrir le journal des notifications', true], [['J', 'K'], 'Article suivant ou précédent', true], [['O'], 'Ouvrir l’article', true], [['V'], 'Lire l’article ici', true], [['C'], 'Couverture complète d’une nouvelle de L’essentiel', true], [['S'], 'Garder l’article, ou le retirer', true], [['U'], 'Marquer l’article comme lu ou non lu', true], [['1', '…', '9'], 'Aller à la page de ce rang', true], [['←', '→'], 'Page précédente ou suivante'],
   [['⌘', ','], 'Ouvrir les réglages'], [['?'], 'Afficher cette aide', true], [['Échap'], 'Fermer une fenêtre, quitter le mode affichage']];
 function shortcutsDialog() {
   if (hasOverlay()) return;
@@ -2343,7 +2373,7 @@ document.addEventListener('keydown', (e) => {
     if (onTabs) $('pages').querySelector('[aria-current]')?.focus();
   }
   if (!single) return;
-  if (/^[?emtlhnjkosuv]$/.test(e.key)) e.preventDefault();   // la lettre ne s'écrit pas dans le champ d'une fenêtre qui vient de s'ouvrir
+  if (/^[?cemtlhnjkosuv]$/.test(e.key)) e.preventDefault();   // la lettre ne s'écrit pas dans le champ d'une fenêtre qui vient de s'ouvrir
   if (e.key === '?') shortcutsDialog();
   if (e.key === 'e' && !app.viewing) setEditing(!state.editing);
   if (e.key === 'm' && !app.viewing) markPageRead();
@@ -2352,7 +2382,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'h' && !app.viewing) historyDialog();
   if (e.key === 'n') noticesDialog();
   if (e.key === 'j' || e.key === 'k') { e.preventDefault(); stepArticle(e.key === 'j' ? 1 : -1); }
-  const here = ['o', 's', 'u', 'v'].includes(e.key) && !app.viewing && focusedArticle();
+  const here = ['c', 'o', 's', 'u', 'v'].includes(e.key) && !app.viewing && focusedArticle();
+  if (here && e.key === 'c' && here.article.story) storyDialog(here.article, here.section);
   if (here && e.key === 'o') document.activeElement.click();
   if (here && e.key === 'v' && readable(here.article)) readArticle(here.article, here.section);
   if (here && e.key === 's' && here.article.link) toggleSaved(here.article, here.section);

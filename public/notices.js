@@ -2,7 +2,7 @@
 import { h, raw, icon, sfIcon, fmt, t, tn, api, openDialog, confirmDialog } from './ui.js';
 
 const SIGNS = { alert: icon('warning'), rain: icon('drop'), event: icon('calendar'), task: icon('check-on'), commute: icon('car'), hydro: sfIcon('bolt.fill'), service: icon('offline'), measure: sfIcon('gauge'), match: sfIcon('sportscourt.fill'), goal: sfIcon('hockey.puck.fill'),
-  top: sfIcon('chart.bar.fill'), article: sfIcon('newspaper.fill'), keyword: icon('tag'), show: icon('tv'), gas: sfIcon('fuelpump.fill'), brief: sfIcon('sun.max.fill') };
+  top: sfIcon('chart.bar.fill'), article: sfIcon('newspaper.fill'), keyword: icon('tag'), show: icon('tv'), gas: sfIcon('fuelpump.fill'), page: sfIcon('doc.text.fill'), brief: sfIcon('sun.max.fill') };
 
 /** Pourquoi une notification n'a été remise à personne, s'il y a lieu. */
 function fate(x) {
