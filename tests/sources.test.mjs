@@ -219,8 +219,10 @@ test('API-Sports : clé exigée, erreurs du service lues dans la réponse, quota
   const { games } = await fetchSports({ leagues: [league], apiSportsKey: ' ma-cle ' });
   assert.deepEqual(games.map((g) => [g.state, g.detail, g.away.isWinner, g.home.abbreviation]), [['final', 'Final (Prol.)', true, 'LIO']]);
   assert.equal(asked[0].headers['x-apisports-key'], 'ma-cle');
+  // Une requête par jour : deux avant six heures, quand les matchs d'hier soir restent affichés.
+  const first = asked.length;
   await fetchSports({ leagues: [league], apiSportsKey: 'ma-cle' }, { fresh: true });
-  assert.equal(asked.length, 1, 'une seconde demande est servie de mémoire : le forfait gratuit est de 100 par jour');
+  assert.equal(asked.length, first, 'une seconde demande est servie de mémoire : le forfait gratuit est de 100 par jour');
   await assert.rejects(fetchSports({ leagues: [{ ...league, path: 'rugby/1' }], apiSportsKey: 'x' }), /Clé inconnue/);
   assert.deepEqual(await searchAPISportsLeagues('football', 'ligue', 'x'), [{ id: '61', name: 'Ligue 1', country: 'France', season: '2026' }]);
 });
