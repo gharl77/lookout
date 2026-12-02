@@ -12,6 +12,6 @@ COPY public ./public
 ENV NODE_ENV=production DATA_DIR=/data PORT=8080 TZ=Etc/UTC
 EXPOSE 8080
 VOLUME /data
-HEALTHCHECK --interval=60s --timeout=5s --retries=3 CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
+HEALTHCHECK --interval=60s --timeout=5s --retries=3 CMD wget -qO- "http://127.0.0.1:${PORT:-8080}/healthz" || exit 1
 USER node
 CMD ["node", "server.js"]

@@ -669,13 +669,26 @@ function noticesDialog() {
   openNotices({ open: noticeAction, settings: () => openSettings(app, { tab: 'notifications' }), seen: () => noteUnseen(0) });
 }
 
+/**
+ * L'article d'une notification, réduit à ce qu'elle porte (voir lib/notify.js), avec des adresses web seulement ; null s'il ne
+ * nomme pas une section de ce profil. L'adresse de la page (« #ouvrir=… ») peut venir d'un lien piégé : les identifiants des
+ * sections sont tirés au hasard, un inconnu ne peut pas les deviner.
+ */
+function notifiedArticle(a, id) {
+  const web = (x) => (typeof x === 'string' && /^https?:\/\//i.test(x) ? x : ''), words = (x, max) => (typeof x === 'string' ? x.slice(0, max) : '');
+  if (!a || typeof a !== 'object' || typeof a.id !== 'string' || !a.id || !section(id)) return null;
+  return { id: a.id.slice(0, 300), title: words(a.title, 500), link: web(a.link), source: words(a.source, 200), ...(Number.isFinite(a.date) ? { date: a.date } : {}),
+    ...(typeof a.letter === 'string' && section(a.letter) ? { letter: a.letter } : {}),
+    ...(web(a.audio) ? { audio: web(a.audio), image: web(a.image), ...(Number.isFinite(a.duration) ? { duration: a.duration } : {}) } : {}) };
+}
 /** Article ouvert par une notification : comme le ferait sa carte ; s'il doit s'ouvrir sur son site, on le propose (un lien ne s'ouvre que d'un geste). */
-function openNotified({ article, section: id }) {
+function openNotified({ article: asked, section: id }) {
   if (app.viewing || !state.config) return;
-  if (!article) return closeOverlays(), goToCard(id);   // une alerte, un match : sa carte
-  if (article.letter && typeof article.id === 'string') return closeOverlays(), openHere(article, section(id) ?? null, null);   // une infolettre : dans le lecteur
-  if (!/^https?:\/\//i.test(article.link ?? '') || typeof article.id !== 'string') return;
-  const from = section(id) ?? null;
+  if (!asked) return closeOverlays(), goToCard(id);   // une alerte, un match : sa carte
+  const article = notifiedArticle(asked, id), from = section(id) ?? null;
+  if (!article) return;
+  if (article.letter) return closeOverlays(), openHere(article, from, null);   // une infolettre : dans le lecteur
+  if (!article.link) return;
   closeOverlays();
   if (openHere(article, from, null)) { if (youtubeVideoID(article.link)) opened(article, from); } else showToast(article.title, 'Ouvrir', () => { window.open(article.link, '_blank', 'noopener'); opened(article, from); });
 }

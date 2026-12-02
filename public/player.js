@@ -5,22 +5,27 @@ import { h, raw, icon, fmt, t } from './ui.js';
 const KEPT = 'lookout.ecoute', SPEED = 'lookout.vitesse', SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.75];
 const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* stockage indisponible */ } };
+/** Où l'on en est de chaque épisode, par adresse : une Map, qu'une adresse comme « __proto__ » ne peut pas détourner. */
+const positions = () => { const kept = read(KEPT, {}); return new Map(kept && typeof kept === 'object' ? Object.entries(kept) : []); };
+const keep = (kept) => write(KEPT, Object.fromEntries([...kept].sort((a, b) => (b[1]?.when ?? 0) - (a[1]?.when ?? 0)).slice(0, 60)));
+/** Une adresse web (http ou https), sinon rien : une notification ou un fil ne fait pas charger autre chose. */
+const web = (url) => (typeof url === 'string' && /^https?:\/\//i.test(url) ? url : '');
 /** « 1:02:03 », « 45:10 ». */
 export const clock = (seconds) => {
   const s = Math.max(0, Math.round(seconds || 0)), hours = Math.floor(s / 3600), two = (n) => String(n).padStart(2, '0');
   return hours ? `${hours}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
 };
 /** Où l'on en est d'un épisode, en secondes (0 s'il n'a pas été commencé). */
-export const progressOf = (article) => read(KEPT, {})[article.audio]?.at ?? 0;
+export const progressOf = (article) => positions().get(article.audio)?.at ?? 0;
 
 let bar = null, audio = null, episode = null, finished = () => {}, savedAt = 0, resumeAt = 0;
 
 function remember(force = false) {
   if (!episode || !audio.currentTime || (!force && Date.now() - savedAt < 5000)) return;
   savedAt = Date.now();
-  const kept = read(KEPT, {}), left = (audio.duration || Infinity) - audio.currentTime;
-  if (left < 20) delete kept[episode.audio]; else kept[episode.audio] = { at: Math.floor(audio.currentTime), when: Date.now() };
-  write(KEPT, Object.fromEntries(Object.entries(kept).sort((a, b) => b[1].when - a[1].when).slice(0, 60)));
+  const kept = positions(), left = (audio.duration || Infinity) - audio.currentTime;
+  if (left < 20) kept.delete(episode.audio); else kept.set(episode.audio, { at: Math.floor(audio.currentTime), when: Date.now() });
+  keep(kept);
 }
 const jump = (seconds) => { audio.currentTime = Math.min(Math.max(0, audio.currentTime + seconds), audio.duration || Infinity); };
 
@@ -52,8 +57,9 @@ function build() {
   }
   bar.refresh = () => {
     if (!episode) return;   // fermé pendant le chargement
-    cover.hidden = !episode.image;
-    if (episode.image) cover.src = episode.image;
+    const image = web(episode.image);
+    cover.hidden = !image;
+    if (image) cover.src = image;
     name.textContent = episode.title;
     source.textContent = [episode.source, episode.date && fmt.ago(episode.date)].filter(Boolean).join(' · ');
     status.textContent = '';
@@ -66,7 +72,7 @@ function build() {
   audio.addEventListener('waiting', () => { status.textContent = t('Chargement…'); });
   audio.addEventListener('playing', () => { status.textContent = ''; });
   audio.addEventListener('error', () => { if (episode) status.textContent = t('Cet épisode ne peut pas être lu ici.'); });
-  audio.addEventListener('ended', () => { const kept = read(KEPT, {}); delete kept[episode.audio]; write(KEPT, kept); finished(episode); });
+  audio.addEventListener('ended', () => { const kept = positions(); kept.delete(episode.audio); keep(kept); finished(episode); });
   window.addEventListener('pagehide', () => remember(true));
 }
 /** Les commandes de l'écran verrouillé : reprises à chaque épisode, car l'écoute de L'essentiel (voir briefing.js) a les siennes. */
@@ -77,6 +83,7 @@ function bindSession() {
 
 /** Lit un épisode ({ title, audio, image, source, duration }), là où on l'avait laissé. `onEnd` : appelé une fois fini. */
 export function playAudio(article, onEnd = () => {}) {
+  if (!web(article?.audio)) return;
   if (!bar) build();
   // Une seule écoute à la fois : la lecture de L'essentiel s'arrête.
   document.dispatchEvent(new CustomEvent('lookout:audio', { detail: 'balado' }));
@@ -93,7 +100,7 @@ export function playAudio(article, onEnd = () => {}) {
   document.body.classList.add('has-player');
   bar.refresh();
   audio.play().catch(() => bar.refresh());
-  if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({ title: article.title, artist: article.source ?? '', artwork: article.image ? [{ src: article.image }] : [] });
+  if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({ title: article.title, artist: article.source ?? '', artwork: web(article.image) ? [{ src: web(article.image) }] : [] });
 }
 export function stop() {
   if (!bar) return;

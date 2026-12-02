@@ -591,6 +591,21 @@ try {
   await until(`document.querySelector('.notices-dialog .hint')`, 'journal');
   await audit('journal des notifications');
   await press('Escape');
+  // Une adresse « #ouvrir=… » fabriquée ailleurs (un lien piégé) : sans section du profil, rien ne s'ouvre ni n'entre dans
+  // l'historique. Avec la section d'une vraie notification, l'article est proposé.
+  // (Une adresse chaque fois différente : Lookout est chargé de nouveau, comme dans un nouvel onglet. Changer l'ancre seule ne le relit pas.)
+  let openings = 0;
+  const opening = (article, section) => browser.open(`/?essai=${++openings}#ouvrir=${encodeURIComponent(JSON.stringify({ article, section }))}`, 600);
+  await opening({ id: 'piege', title: 'Article piégé', link: 'https://exemple.test/piege', audio: 'https://exemple.test/piege.mp3' }, 'inconnue');
+  await settled();
+  await until(`location.hash === ''`, 'adresse lue');
+  check('« #ouvrir=… » venu d’ailleurs : rien ne s’ouvre, rien n’entre dans l’historique', (await run(`return !document.querySelector('.player') && !document.querySelector('.toast').textContent.includes('Article piégé')`))
+    && !JSON.stringify(await call('/api/history')).includes('piege'));
+  const announced = (await call('/api/config')).sections.find((s) => s.kind === 'feed' && s.enabled);
+  await opening({ id: 'annonce', title: 'Article annoncé', link: 'https://exemple.test/annonce' }, announced.id);
+  await settled();
+  await until(`document.querySelector('.toast:not([hidden])')?.textContent.includes('Article annoncé')`, 'article d’une notification proposé');
+  check('« #ouvrir=… » d’une vraie notification : l’article est proposé', true);
   // La suite attend les mêmes pages qu'avant.
   const eighth = await call('/api/config');
   eighth.sections = eighth.sections.filter((x) => x.page !== fresh.id);

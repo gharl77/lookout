@@ -86,10 +86,11 @@ jobs:
             exit 1
           fi
 
-      # Installation neuve, comme le ferait un nouvel utilisateur avec les réglages par défaut.
+      # Installation neuve, comme le ferait un nouvel utilisateur avec les réglages par défaut. Le conteneur partage le réseau
+      # de la machine : l'essai de fumée lui sert de faux services (un horaire de transport) sur 127.0.0.1.
       - name: Installation neuve (réglages par défaut)
         run: |
-          docker run -d --name fresh -p 8080:8080 lookout:test
+          docker run -d --name fresh --network host lookout:test
           for i in $(seq 1 20); do curl -fs http://127.0.0.1:8080/healthz && break; sleep 1; done
           node scripts/smoke-test.mjs http://127.0.0.1:8080
           docker logs fresh
@@ -98,7 +99,7 @@ jobs:
       - name: Installation renforcée (lecture seule, dossier de l'hôte)
         run: |
           mkdir -p "$RUNNER_TEMP/data" && sudo chown 1000:1000 "$RUNNER_TEMP/data"
-          docker run -d --name hardened -p 8081:8080 --user 1000:1000 --read-only --cap-drop ALL \
+          docker run -d --name hardened --network host -e PORT=8081 --user 1000:1000 --read-only --cap-drop ALL \
             --security-opt no-new-privileges:true -v "$RUNNER_TEMP/data:/data" lookout:test
           for i in $(seq 1 20); do curl -fs http://127.0.0.1:8081/healthz && break; sleep 1; done
           node scripts/smoke-test.mjs http://127.0.0.1:8081

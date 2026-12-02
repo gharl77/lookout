@@ -479,10 +479,14 @@ await check('transport en commun : horaire préparé en arrière-plan, arrêts c
     expect(answer.transit?.stops?.[0]?.name === 'Sherbrooke / Saint-Denis' && Array.isArray(answer.transit.stops[0].lines), `passages : ${text.slice(0, 200)}`);
     expect(!text.includes('SECRET-TRANSIT-1') && /401/.test(answer.sourceErrors?.realtime ?? ''), 'temps réel refusé mal signalé, ou clé renvoyée');
     expect(asked.some((x) => x.url === '/rt' && x.key === 'SECRET-TRANSIT-1'), 'la clé n’est pas partie dans son en-tête');
+  } finally {
+    // Retirée même après un échec : les vérifications suivantes attendent les réglages d'avant.
     const after = await (await request('/api/config')).json();
-    after.sections = after.sections.filter((x) => x.id !== section.id);
-    expect((await request('/api/config', { method: 'PUT', ...json(after) })).status === 200, 'section non retirée');
-  } finally { local.closeAllConnections(); local.close(); }
+    after.sections = after.sections.filter((x) => x.kind !== 'transit' || x.title !== 'Autobus');
+    const removed = (await request('/api/config', { method: 'PUT', ...json(after) })).status === 200;
+    local.closeAllConnections(); local.close();
+    expect(removed, 'section non retirée');
+  }
 });
 await check('ouverture : tout ce qu’il faut d’un coup, rien sans connexion', async () => {
   const closed = await (await request('/api/start', {}, '')).json();

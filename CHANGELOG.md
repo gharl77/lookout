@@ -42,6 +42,7 @@ Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `y
 - **Seerr** : une demande terminée s'affiche « Disponible ».
 - **Consultation d'un profil** : un administrateur voit aussi ses affiches et les icônes de ses liens.
 - **Journal des notifications** : après la restauration d'une sauvegarde, c'est celui de la sauvegarde qui s'affiche.
+- **Image Docker** : la vérification de santé suit la variable `PORT`, si on la change.
 
 **Sécurité**
 
@@ -52,6 +53,11 @@ Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `y
   message piégé ne peut pas bloquer le serveur.
 - Un horaire de transport en commun démesuré ou piégé (une petite archive qui ferait des centaines de Go une fois décompressée) s'arrête à
   une borne claire, sans remplir la mémoire.
+- Un agenda dont une ligne serait piégée (des milliers de paramètres à la suite) se lit d'un trait : il ne peut plus bloquer le serveur.
+- L'empreinte de version des réglages, envoyée au navigateur, ne permet plus d'essayer des mots de passe hors ligne : elle est salée d'un
+  tirage fait au démarrage du serveur.
+- Un lien vers Lookout fabriqué ailleurs (« #ouvrir=… ») n'ouvre plus rien : seul s'ouvre l'article d'une vraie notification, qui nomme
+  une de vos sections. Le lecteur de balados ne charge que des adresses web.
 
 **Documentation** : les captures ne montrent plus que des médias et des nouvelles inventés ; une capture du journal des notifications
 et une du transport en commun ; les nouveautés dans les trois guides.
@@ -94,6 +100,7 @@ et une du transport en commun ; les nouveautés dans les trois guides.
 - **Seerr**: a completed request shows as “Available”.
 - **Viewing a profile**: an administrator also sees its posters and the icons of its links.
 - **Notification log**: after a backup is restored, the backup's log is the one shown.
+- **Docker image**: the health check follows the `PORT` variable, if you change it.
 
 **Security**
 
@@ -104,6 +111,11 @@ et une du transport en commun ; les nouveautés dans les trois guides.
   booby-trapped message cannot stall the server.
 - An oversized or booby-trapped transit schedule (a small archive that would unpack to hundreds of GB) stops at a clear limit, without
   filling the memory.
+- A calendar with a booby-trapped line (thousands of parameters in a row) is read in one pass: it can no longer stall the server.
+- The settings version fingerprint sent to the browser no longer allows guessing passwords offline: it is salted with a value drawn when
+  the server starts.
+- A link to Lookout crafted elsewhere (“#ouvrir=…”) no longer opens anything: only the article of a real notification, which names one
+  of your sections, opens. The podcast player only loads web addresses.
 
 **Documentation**: screenshots now only show invented outlets and news; a screenshot of the notification log and one of public
 transit; the new features in all three guides.

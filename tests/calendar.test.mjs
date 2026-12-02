@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { parseICS, eventsBetween, fetchCalendar, meetingLink, tidyText } from '../lib/calendar.js';
+import { parseICS, property, eventsBetween, fetchCalendar, meetingLink, tidyText } from '../lib/calendar.js';
 import { calendarSource } from '../public/shared.js';
 
 const ics = (body) => `BEGIN:VCALENDAR\r\nX-WR-CALNAME:Essai\r\n${body.trim().replace(/\n/g, '\r\n')}\r\nEND:VCALENDAR\r\n`;
@@ -209,4 +209,17 @@ test('calendriers de Home Assistant : heures, journées entières, choix, sectio
   await assert.rejects(fetchCalendar(wrong, 'America/Toronto', refused), /Jeton Home Assistant refusé/);
   await assert.rejects(fetchCalendar(wrong, 'America/Toronto', refused), /Jeton Home Assistant refusé/);
   assert.equal(seen.length, 1);
+});
+
+test('une ligne piégée se lit d’un trait, et les paramètres entre guillemets gardent leurs signes', () => {
+  // L'ancienne expression régulière doublait son temps à chaque « ;9="" » de plus : une trentaine bloquait le serveur des secondes.
+  const started = Date.now();
+  assert.equal(property(`X-PIEGE${';9=""'.repeat(200000)}`), null);
+  assert.equal(parseICS(`BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY-${';9=""'.repeat(50000)}\nSUMMARY:Gardé\nEND:VEVENT\nEND:VCALENDAR`).events[0].SUMMARY[0].value, 'Gardé');
+  assert.ok(Date.now() - started < 3000, `lecture trop longue : ${Date.now() - started} ms`);
+  assert.deepEqual(property('ATTENDEE;CN="Doe, John";ROLE=REQ-PARTICIPANT:mailto:j@example.com'), { name: 'ATTENDEE', params: { CN: 'Doe, John', ROLE: 'REQ-PARTICIPANT' }, value: 'mailto:j@example.com' });
+  assert.deepEqual(property('description;altrep="http://example.com/a;b:c":Texte'), { name: 'DESCRIPTION', params: { ALTREP: 'http://example.com/a;b:c' }, value: 'Texte' });
+  assert.deepEqual(property('DTSTART;TZID=America/Toronto:20261202T100000').params, { TZID: 'America/Toronto' });
+  assert.equal(property('X;A:v'), null);
+  assert.equal(property(':v'), null);
 });

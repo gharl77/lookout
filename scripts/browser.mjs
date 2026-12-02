@@ -36,12 +36,18 @@ export async function launchChrome({ base = '', port = 9333 } = {}) {
     const message = JSON.parse(event.data);
     if (message.method === 'Runtime.exceptionThrown') problems.push(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text);
     if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') problems.push(message.params.args.map((x) => x.value ?? x.description ?? '').join(' '));
-    if (!message.id) return;
-    const { resolve, reject } = waiting.get(message.id);
+    if (!message.id || !waiting.has(message.id)) return;
+    const { resolve, reject, timer } = waiting.get(message.id);
+    clearTimeout(timer);
     waiting.delete(message.id);
     if (message.error) reject(new Error(message.error.message)); else resolve(message.result);
   };
-  const send = (method, params = {}) => new Promise((resolve, reject) => { waiting.set(++next, { resolve, reject }); socket.send(JSON.stringify({ id: next, method, params })); });
+  // Une commande sans réponse au bout d'une minute et demie échoue, plutôt que de laisser l'essai attendre indéfiniment.
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++next, timer = setTimeout(() => { waiting.delete(id); reject(new Error(`Le navigateur ne répond pas : ${method}`)); }, 90e3);
+    waiting.set(id, { resolve, reject, timer });
+    socket.send(JSON.stringify({ id, method, params }));
+  });
   await send('Page.enable');
   await send('Runtime.enable');
 

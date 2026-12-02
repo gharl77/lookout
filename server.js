@@ -209,10 +209,13 @@ const removed = new Removed();
 // Les réglages s'enregistrent depuis plusieurs appareils. Chaque version a une empreinte ; un enregistrement dit de
 // laquelle il part. Si un autre appareil en a enregistré une autre entre-temps, il est refusé (409) : la page reçoit la
 // version en place, y reporte ses propres changements et recommence. Rien n'est donc écrasé sans qu'on l'ait vu.
-const revisions = new WeakMap();
+// L'empreinte part vers le navigateur, et les réglages contiennent les clés : elle est salée d'un tirage fait au démarrage. Une
+// empreinte nue laisserait essayer des mots de passe hors ligne jusqu'à retrouver la même. (Après un redémarrage, les pages
+// ouvertes reçoivent simplement la version en place.)
+const revisions = new WeakMap(), REVISION_SALT = crypto.randomBytes(32);
 function revisionOf(config) {
   let revision = revisions.get(config);
-  if (!revision) revisions.set(config, revision = crypto.createHash('sha1').update(JSON.stringify(config)).digest('base64url').slice(0, 16));
+  if (!revision) revisions.set(config, revision = crypto.createHmac('sha256', REVISION_SALT).update(JSON.stringify(config)).digest('base64url').slice(0, 16));
   return revision;
 }
 /** Réglages tels que le navigateur les reçoit : clés masquées, et empreinte de cette version. */
