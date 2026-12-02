@@ -1,14 +1,14 @@
 # Lookout
 
 [![Image Docker](https://github.com/gharl77/lookout/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/lookout/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.12.2-blue)
+![Version](https://img.shields.io/badge/version-2026.12.3-blue)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 ![Plateformes](https://img.shields.io/badge/plateformes-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
 *[English](README.md)*
 
 Lookout est un tableau de bord personnel auto-hébergé : actualités, météo, trajets, pointages sportifs, vidéos,
-balados, maison, courriels et services sur une seule page. Tout se configure dans l'interface web — les sections, leur
+balados, maison, médias, courriels et services sur une seule page. Tout se configure dans l'interface web — les sections, leur
 ordre, leur taille, leurs sources — sans rien écrire dans un fichier.
 
 ![Le tableau de bord de Lookout](docs/images/fr/tableau-de-bord.jpg)
@@ -22,10 +22,12 @@ ordre, leur taille, leurs sources — sans rien écrire dans un fichier.
 - Thèmes clair et sombre, couleur d'accent, densité et nombre de colonnes réglables
 - Plusieurs pages (onglets), disposition par glisser-déposer avec annulation, et pastille sur les articles parus depuis votre dernière visite
 - Suivre un site ou un sujet en collant son adresse ou quelques mots ; importer et exporter ses fils (OPML) ; écouter ses balados
-- Lecteur d'article intégré (texte, images, écoute, traduction et résumé), recherche dans tous les articles et les agendas, liste « À lire plus tard » lisible sans connexion, historique de lecture, filtres et mots-clés suivis
-- Agenda (iCal, CalDAV, Home Assistant) avec rappels et réunions en ligne, Home Assistant en direct (états, commandes, listes, caméras, courbes), Bourse et devises, classements et meneurs de vos ligues, pannes et événements de pointe d'Hydro-Québec
-- Liens et état de vos services, images et caméras, notes et listes, courriels non lus
-- Notifications sur iPhone, iPad, Mac et PC : alertes météo, matchs de vos équipes, nouveaux articles, trajets anormalement longs, pluie qui approche, rendez-vous, pannes de courant ou de vos services, résumé du matin, heures calmes
+- L'essentiel : les nouvelles dont le plus de médias parlent, tirées de vos propres fils, sans intelligence artificielle
+- Lecteur d'article intégré (texte, images, écoute, traduction et résumé), recherche dans tous les articles et les agendas, liste « À lire plus tard » lisible sans connexion (une page de n'importe quel site s'y garde, même depuis un iPhone), historique de lecture, filtres et mots-clés suivis
+- Agenda (iCal, CalDAV, Home Assistant) au mois, avec rappels, réunions en ligne, ajout de rendez-vous et heure de partir ; Home Assistant en direct (états, commandes, listes, caméras, courbes), Bourse et devises, classements et meneurs de vos ligues, pannes et événements de pointe d'Hydro-Québec
+- Liens et état de vos services, mesures (Prometheus, Pi-hole, Portainer), médias (Sonarr, Radarr, Emby, Jellyfin, Seerr), souvenirs (Immich), images et caméras, notes et listes avec échéances, courriels non lus
+- Des cartes qui n'apparaissent que si elles ont quelque chose à dire, ou à certaines heures ; un coup d'œil qui prend ce qui compte dans toutes les pages
+- Notifications sur iPhone, iPad, Mac et PC : alertes météo, matchs de vos équipes, nouveaux articles, trajets anormalement longs, pluie qui approche, rendez-vous, buts, grandes nouvelles, échéances, pannes de courant ou de vos services, résumé du matin, heures calmes ; chaque appareil choisit les siennes, et un journal les garde
 - S'ouvre aussitôt, même sans connexion, avec les dernières données reçues ; ce qu'on y fait hors ligne part au retour du réseau
 - Versions précédentes de ses réglages, et annulation de chaque suppression
 - Connexion par mot de passe ou par clé d'accès (Face ID, Touch ID)
@@ -40,19 +42,24 @@ ordre, leur taille, leurs sources — sans rien écrire dans un fichier.
 |---|---|---|
 | Fils RSS et balados | N'importe quel fil RSS, Atom ou JSON Feed, trouvé à partir de l'adresse du site ; sujets suivis par Google Actualités et Bing ; filtres par mots-clés et quatre présentations ; catalogue de 24 catégories et plus de 170 fils | Non |
 | YouTube | Dernières vidéos de vos chaînes, lues dans Lookout ; liste tenue à la main, importée de Google Takeout ou synchronisée avec un compte Google | Non (identifiant client Google pour la synchronisation) |
-| Météo | [Open-Meteo](https://open-meteo.com) (relève : MET Norway), avec les quantités, les deux prochaines heures, la qualité de l'air, les alertes et le radar d'Environnement Canada | Non |
-| Trajets | OSRM, TomTom (circulation en direct) ou capteur Home Assistant, avec alerte quand un trajet est anormalement long | TomTom seulement |
-| Pointages | ESPN, HockeyTech (LHJMQ, LPHF, OHL, WHL, LAH), cfl.ca (LCF), API-Sports — choix des équipes par ligue, classement, matchs en direct mis à jour chaque minute | API-Sports seulement |
+| L'essentiel | Vos propres fils : les nouvelles dont le plus de médias parlent | Non |
+| Météo | [Open-Meteo](https://open-meteo.com) et le modèle canadien (relève : MET Norway), conditions mesurées et bulletin d'Environnement Canada, plusieurs lieux, avec les quantités, les deux prochaines heures, la qualité de l'air, les alertes et le radar d'Environnement Canada | Non |
+| Trajets | OSRM, TomTom (circulation en direct) ou capteur Home Assistant, avec l'état des routes (Québec 511) et une alerte quand un trajet est anormalement long | TomTom seulement |
+| Essence | Les prix à la pompe autour d'un lieu (Régie de l'énergie du Québec) | Non |
+| Pointages | ESPN, HockeyTech (LHJMQ, LPHF, OHL, WHL, LAH), cfl.ca (LCF), API-Sports — choix des équipes par ligue, classement, matchs en direct mis à jour chaque minute, chaîne de télé et marqueurs de la LNH | API-Sports seulement |
 | Classements et statistiques | ESPN, HockeyTech, cfl.ca — classements, course aux séries, meneurs, fiche de vos équipes | Non |
-| Agenda | L'adresse iCal de vos calendriers (Google, iCloud, Outlook, fichiers `.ics`), un compte CalDAV (iCloud, Nextcloud, Stalwart…) ou les calendriers de Home Assistant | Mot de passe d'application pour CalDAV |
+| Agenda | L'adresse iCal de vos calendriers (Google, iCloud, Outlook, fichiers `.ics`), un compte CalDAV (iCloud, Nextcloud, Stalwart…) ou les calendriers de Home Assistant ; les matchs de vos équipes | Mot de passe d'application pour CalDAV |
 | Home Assistant | États en direct, commandes, listes de tâches, caméras et courbes des entités de votre choix | Jeton de votre Home Assistant |
-| Bourse et devises | Yahoo Finance | Non |
+| Bourse et devises | Yahoo Finance, avec la courbe de la séance ou du mois | Non |
 | Hydro-Québec | Pannes autour d'une adresse, interruptions planifiées, événements de pointe (données ouvertes) | Non |
 | API JSON | N'importe quelle API qui renvoie une liste, par chemin de champs | Selon l'API |
-| Sorties | Nouvelles saisons de séries (TVmaze) et films en salle ou à venir (TMDB) | TMDB seulement |
+| Sorties | Séries suivies et nouvelles saisons (TVmaze), films en salle ou à venir (TMDB) | TMDB seulement |
+| Médias | Sonarr, Radarr, Emby, Jellyfin, Seerr : ce qui arrive, ce qui vient d'être ajouté, ce qui est demandé | Clé d'API de chacun |
+| Souvenirs | Immich : vos photos prises un jour comme aujourd'hui, les années passées | Clé d'API |
+| Mesures | Prometheus, Pi-hole, Portainer ou une API JSON : chiffres, jauges, courbes, seuils | Selon la source |
 | Liens et services | Vos adresses favorites, avec l'état de chaque service et de son certificat | Non |
 | Images et caméras | Toute image qui se met à jour : webcam, caméra du réseau local, carte | Non |
-| Notes et listes | Une note libre ou une liste à cocher, à réordonner, sur tous vos appareils | Non |
+| Notes et listes | Une note libre ou une liste à cocher, à réordonner, avec échéances et rappels, sur tous vos appareils | Non |
 | Courriels non lus | Vos boîtes IMAP ou JMAP, en lecture seule | Mot de passe d'application |
 | Résumé par courriel | L'essentiel de vos pages et sections chaque matin, par Claude (API d'Anthropic) ; se règle dans les réglages, sans carte | Oui, payante à l'usage |
 
@@ -161,7 +168,7 @@ Le conteneur tourne avec l'UID/GID `1000:1000` et doit pouvoir écrire dans `/da
 | Étiquette | Description |
 |---|---|
 | `latest` | Dernière construction de la branche `main` |
-| `2026.12.2` | Une version précise |
+| `2026.12.3` | Une version précise |
 | `test` | Branche de développement, pour essayer avant une version |
 
 Les images sont construites pour `linux/amd64` et `linux/arm64`.

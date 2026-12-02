@@ -7,8 +7,8 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setLangProvider, t } from './public/i18n.js';
-import { defaultConfig, normalize, fetchSignature, youtubeFeedURL, youtubeChannelID, YOUTUBE_REFRESH, HYDRO_PARTS } from './public/shared.js';
-import { UserError, checkURL, fetchFile, isPrivateAddress } from './lib/util.js';
+import { defaultConfig, normalize, fetchSignature, youtubeFeedURL, youtubeChannelID, youtubeVideoID, articleAddress, fold, YOUTUBE_REFRESH, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES } from './public/shared.js';
+import { UserError, checkURL, fetchFile, fetchJSON, isPrivateAddress } from './lib/util.js';
 import { readJSON, writeJSON, writeText, inaccessible, restrict, UnreadableFile, DamagedFile } from './lib/files.js';
 import { fetchFeeds, fetchJSONAPI, parseFeed } from './lib/feeds.js';
 import { isGoogleLink, directAddress } from './lib/topics.js';
@@ -29,22 +29,28 @@ import { challenge, verifyRegistration, verifyAssertion, ALGORITHMS } from './li
 import { Updates } from './lib/updates.js';
 import { Push, cleanSubscription } from './lib/push.js';
 import { startWatcher } from './lib/notify.js';
+import { Notices } from './lib/notices.js';
 import { resolveChannel } from './lib/youtube.js';
 import { discover } from './lib/discover.js';
-import { fetchReleases } from './lib/releases.js';
+import { fetchReleases, searchShows } from './lib/releases.js';
 import { fetchCalendar } from './lib/calendar.js';
-import { davCalendars } from './lib/dav.js';
+import { davCalendars, addDavEvent, removeDavEvent } from './lib/dav.js';
 import { fetchHydro } from './lib/hydro.js';
+import { fetchMedia, mediaImage } from './lib/media.js';
+import { fetchPhotos, photoImage } from './lib/photos.js';
+import { fetchMetrics, metricChoices } from './lib/metrics.js';
+import { fetchGas, initGas } from './lib/gas.js';
+import { fetchTop, topSections } from './lib/top.js';
 import { readArticle } from './lib/reader.js';
 import { summarizeArticle, translateArticle, fetchEdition } from './lib/summary.js';
 import { collectEdition, renderEmail, dayKey, LOGO_CID } from './lib/edition.js';
 import { sendMail, checkAddress } from './lib/mail.js';
-import { fetchHass, searchHass, callHass, cameraImage, hassCalendars } from './lib/hass.js';
+import { fetchHass, searchHass, callHass, cameraImage, hassCalendars, writableCalendars, addHassEvent } from './lib/hass.js';
 import { fetchStocks, searchSymbols } from './lib/stocks.js';
 import { fetchLinks, siteIcon } from './lib/links.js';
 import { fetchMail } from './lib/inbox.js';
 import { Backups } from './lib/backups.js';
-import { fetchStandings } from './lib/standings.js';
+import { fetchStandings, followedGames } from './lib/standings.js';
 import { trimArticles } from './lib/trim.js';
 import * as google from './lib/google.js';
 
@@ -93,6 +99,7 @@ if (blocked.length) {
 if (process.argv[2] === 'reset-password') process.exit(resetPassword(DATA, process.argv.slice(3).join(' ')));
 restrict(DATA);
 initGeocodeCache(DATA);
+initGas(DATA);
 
 // --- Comptes et profils ---
 // Chaque utilisateur a ses propres réglages et son propre état de lecture (voir lib/accounts.js).
@@ -151,7 +158,7 @@ function within(job) {
 }
 // Les dernières données connues survivent à un redémarrage : la page les montre aussitôt, puis elles se renouvellent. Ni les
 // courriels ni l'état de la maison n'y sont. Une mise à jour qui change leur forme change aussi ce numéro.
-const CACHE_FILE = path.join(DATA, 'cache.json'), CACHE_FORMAT = 1, CACHE_MAX = 20e6;
+const CACHE_FILE = path.join(DATA, 'cache.json'), CACHE_FORMAT = 2, CACHE_MAX = 20e6;
 let cacheDirty = false;
 try {
   const kept = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
@@ -195,7 +202,7 @@ function revisionOf(config) {
 }
 /** Réglages tels que le navigateur les reçoit : clés masquées, et empreinte de cette version. */
 /** Types de section dont les données ne sont gardées ni sur le disque du serveur, ni dans la copie hors connexion d'un appareil. */
-const UNKEPT = new Set(['hass', 'mail']);
+const UNKEPT = new Set(['hass', 'mail', 'photos']);
 const publicConfig = (config) => ({ ...redact(config), revision: revisionOf(config) });
 /** Réglages d'un profil vus par un administrateur : ses notes n'en font pas partie. */
 const viewedConfig = (config) => ({ ...config, sections: config.sections.map((s) => (s.kind === 'notes' ? { ...s, notes: { ...s.notes, text: '', items: [] } } : s)) });
@@ -247,7 +254,7 @@ function logSourceErrors(section, sourceErrors = {}) {
   if (before?.said === said && Date.now() - before.at < 3600e3) return;
   logged.set(section.id, { said, at: Date.now() });
   const names = new Map([...section.feed.sources, ...section.sports.leagues, ...section.standings.leagues, ...section.calendar.calendars, ...section.hass.entities.map((e) => ({ id: e.id, name: e.entity })),
-    ...section.stocks.symbols.map((x) => ({ id: x.id, name: x.symbol })), ...section.links?.items ?? [], ...section.mail?.accounts ?? [], ...(section.hydro ? HYDRO_PARTS.map(([id, name]) => ({ id, name })) : [])].map((x) => [x.id, x.name]));
+    ...section.stocks.symbols.map((x) => ({ id: x.id, name: x.symbol })), ...section.links?.items ?? [], ...section.mail?.accounts ?? [], ...[...section.media?.services ?? [], ...section.metrics?.sources ?? []].map((x) => ({ id: x.id, name: x.name || x.type })), ...section.metrics?.items ?? [], ...section.releases?.shows ?? [], ...(section.hydro ? HYDRO_PARTS.map(([id, name]) => ({ id, name })) : [])].map((x) => [x.id, x.name]));
   for (const [id, message] of Object.entries(sourceErrors)) console.warn(`[${section.title}] ${names.get(id) || 'source'} : ${message}`);
 }
 
@@ -256,6 +263,7 @@ function logSourceErrors(section, sourceErrors = {}) {
 // 24 heures réunis par événement, choix des nouvelles par Claude, coup d'œil et vidéos mis en forme par le code.
 // Il n'a pas de carte : tout se règle dans les réglages, et l'état du dernier envoi est gardé sur disque.
 const digestFile = (userID) => path.join(DATA, 'profiles', String(userID).replace(/[^A-Za-z0-9-]/g, ''), 'digest.json');
+const notices = new Notices((userID) => path.join(path.dirname(digestFile(userID)), 'notices.json'));
 const digestState = (userID) => readJSON(digestFile(userID), { fallback: {} }) ?? {};
 const saveDigestState = (userID, state) => writeJSON(digestFile(userID), state);
 /** Heure de l'envoi quotidien, en minutes depuis minuit (heure du serveur), et moment présent. */
@@ -474,6 +482,7 @@ function noteHealth(section, payload) {
   if (section.kind === 'hass') for (const e of section.hass.entities) if (e.enabled !== false && e.entity) mark(e.id, payload.sourceErrors?.[e.id] ?? null);
   if (section.kind === 'stocks') for (const x of section.stocks.symbols) if (x.enabled !== false && x.symbol) mark(x.id, payload.sourceErrors?.[x.id] ?? null);
   if (section.kind === 'mail') for (const x of section.mail.accounts) if (x.enabled !== false && x.host) mark(x.id, payload.sourceErrors?.[x.id] ?? null);
+  for (const x of [...section.media?.services ?? [], ...section.metrics?.sources ?? []]) if (x.enabled !== false && x.url) mark(x.id, payload.sourceErrors?.[x.id] ?? null);
   for (const route of payload.routes ?? []) if (route.id) mark(route.id, route.error ?? null);
 }
 setInterval(() => {
@@ -492,7 +501,7 @@ function healthReport() {
       if (!section.enabled) continue;
       const parts = [{ id: '', name: null },
         ...(section.kind === 'feed' ? section.feed.sources : section.kind === 'sports' ? section.sports.leagues : section.kind === 'standings' ? section.standings.leagues : section.kind === 'commute' ? section.commute.routes : section.kind === 'calendar' ? section.calendar.calendars
-          : section.kind === 'mail' ? section.mail.accounts.map((x) => ({ ...x, name: x.name || x.host })) : section.kind === 'hass' ? section.hass.entities.map((e) => ({ ...e, name: e.name || e.entity })) : section.kind === 'stocks' ? section.stocks.symbols.map((x) => ({ ...x, name: x.name || x.symbol })) : [])
+          : section.kind === 'mail' ? section.mail.accounts.map((x) => ({ ...x, name: x.name || x.host })) : section.kind === 'hass' ? section.hass.entities.map((e) => ({ ...e, name: e.name || e.entity })) : section.kind === 'stocks' ? section.stocks.symbols.map((x) => ({ ...x, name: x.name || x.symbol })) : section.kind === 'media' ? section.media.services.map((x) => ({ ...x, name: x.name || MEDIA_SERVICES.find(([id]) => id === x.type)?.[1] })) : section.kind === 'metrics' ? section.metrics.sources.map((x) => ({ ...x, name: x.name || METRIC_SOURCES.find(([id]) => id === x.type)?.[1] })) : [])
           .filter((x) => x.enabled !== false)];
       for (const part of parts) {
         const entry = health.get(`${section.id}|${part.id}`);
@@ -505,13 +514,17 @@ function healthReport() {
   return { watched, failing: failing.sort((a, b) => a.since - b.since) };
 }
 
-/** Envoie une notification à tous les appareils abonnés d'un profil ; oublie ceux qui n'existent plus. */
-async function notify(userID, message, only = null) {
-  const result = { devices: 0, delivered: 0, error: null, expired: false };
+/**
+ * Envoie une notification à tous les appareils abonnés d'un profil qui veulent de cette sorte-là ; oublie ceux qui n'existent plus.
+ * `only` : un seul appareil ; `quiet` : heures calmes, elle n'entre que dans le journal ; `log: false` : elle n'y entre pas (essai).
+ */
+async function notify(userID, message, { only = null, quiet = false, log = true } = {}) {
+  const result = { devices: 0, delivered: 0, muted: 0, error: null, expired: false, quiet }, whole = message;
   if (accounts.profile(userID).config.general.showBadge === false) message = { ...message, badge: false };
   if (message.article && JSON.stringify(message).length > 2800) message = { ...message, article: undefined, here: false };   // un message chiffré ne dépasse pas 4 ko
-  for (const subscription of accounts.pushSubscriptions(userID)) {
+  for (const subscription of quiet ? [] : accounts.pushSubscriptions(userID)) {
     if (only && subscription.endpoint !== only) continue;
+    if (log && subscription.mute?.includes(message.kind)) { result.muted++; continue; }
     result.devices++;
     const sent = await push.send(subscription, message);
     if (sent.ok) { result.delivered++; continue; }
@@ -519,6 +532,7 @@ async function notify(userID, message, only = null) {
     console.warn(`Notification non remise (${new URL(subscription.endpoint).hostname}) : ${sent.error}${sent.gone ? ' — abonnement oublié' : ''}`);
     if (sent.gone) { accounts.removePush(userID, subscription.endpoint, true); result.expired = true; }
   }
+  if (log) try { notices.add(userID, whole, result); } catch (error) { console.error('Journal des notifications :', error.message); }
   return result;
 }
 
@@ -540,22 +554,28 @@ function withFollowedTeams(section, config) {
 /** Où sont les données d'une section. La clé est une empreinte : ses adresses et ses jetons ne se retrouvent pas dans le fichier des dernières données. */
 function keyOf(section, config) {
   if (section.kind === 'standings') section = withFollowedTeams(section, config);
-  const signature = `${requestLang.getStore() ?? 'fr'}|${fetchSignature(section, config.general.units)}`;
+  // L'essentiel dépend des fils des autres sections : il est refait quand l'une d'elles change.
+  const followed = section.kind === 'calendar' && section.calendar.games ? JSON.stringify(config.sections.filter((s) => s.kind === 'sports').map((s) => s.sports.leagues.filter((l) => l.enabled !== false).map((l) => [l.provider, l.path, l.teams?.map((x) => x.id)]))) : '';
+  const from = section.kind === 'top' ? JSON.stringify([topSections(config, section.top).map((s) => [fetchSignature(s, ''), s.feed.includeKeywords, s.feed.excludeKeywords]), config.general.muteKeywords]) : '';
+  const signature = `${requestLang.getStore() ?? 'fr'}|${fetchSignature(section, config.general.units)}${from}${followed}`;
   return `${section.id}|${crypto.createHash('sha256').update(signature).digest('base64url')}`;
 }
 /** Données d'une section telles que la page les reçoit : chaque article dit s'il est lu. `viewed` : un administrateur regarde, rien n'est noté. */
-function forPage(payload, section, profile, ownerID, viewed) {
+function forPage(payload, section, profile, ownerID, viewed, all = false) {
   // Profil d'un autre : d'un rendez-vous, l'heure, le titre et le lieu ; d'une liste de Home Assistant, son nombre. Le reste est à lui.
-  if (viewed && payload.events) return { ...payload, events: payload.events.map((e) => ({ ...e, description: '', join: null })) };
+  if (viewed && payload.events) return { ...payload, events: payload.events.map((e) => ({ ...e, description: '', join: null, leave: undefined })) };
   if (viewed && payload.entities) return { ...payload, entities: payload.entities.map((e) => ({ ...e, items: undefined })) };
   if (!payload.articles) return payload;
+  const day = dayNumber();
+  // L'essentiel : chaque article d'une nouvelle dit s'il est lu. Les sections d'où ils viennent s'occupent du reste.
+  if (section.kind === 'top') return { ...payload, articles: payload.articles.map((a) => ({ ...a, legacy: undefined, read: profile.read.flag(a, day, false), members: a.members.map((m) => ({ ...m, read: profile.read.flag(m, day, false) })) })) };
   // Tous les articles du fil sont passés en revue, même ceux que la page ne reçoit pas : c'est ce qui garde en mémoire l'état
   // des articles encore publiés (voir lib/read-state.js).
-  const day = dayNumber(), read = new Set();
+  const read = new Set();
   for (const a of payload.articles) if (profile.read.flag(a, day, !viewed)) read.add(a);
   if (!viewed) accounts.touchRead(ownerID);
   // La page ne reçoit que les articles qui peuvent lui servir (voir lib/trim.js) ; le cache garde tout.
-  return { ...payload, articles: trimArticles(payload.articles, section, profile.config.general).map((a) => ({ ...a, legacy: undefined, read: read.has(a) })) };
+  return { ...payload, articles: (all ? [...payload.articles].sort((a, b) => (b.date ?? 0) - (a.date ?? 0)).slice(0, 1500) : trimArticles(payload.articles, section, profile.config.general)).map((a) => ({ ...a, legacy: undefined, read: read.has(a) })) };
 }
 /** Ce qu'on sait déjà des sections d'une page, sans rien attendre : de quoi l'afficher aussitôt. */
 async function atHand(profile, ownerID, pageID) {
@@ -568,9 +588,20 @@ async function atHand(profile, ownerID, pageID) {
   return out;
 }
 
+const addedEvents = new Map();   // rendez-vous ajoutés depuis peu, qu'on peut encore enlever
+/** Les données d'une section ne valent plus : elles seront redemandées. */
+const forgetSection = (id) => { for (const key of cache.keys()) if (key.startsWith(`${id}|`)) cache.delete(key); };
+
 // Délai après lequel la page redemande une section servie depuis le cache pendant qu'elle se met à jour.
 const REFRESHING_MS = 4000;
 
+/** Service qui calcule l'heure de partir : TomTom si une section de trajets ou l'administrateur en donne la clé, sinon OSRM. */
+function travelBy(config) {
+  const own = config.sections.find((s) => s.kind === 'commute' && s.commute.provider === 'tomtom'), key = withSharedKey(own?.commute ?? { tomtomKey: '' }, 'tomtomKey').tomtomKey;
+  return String(key ?? '').trim() ? { provider: 'tomtom', tomtomKey: key } : { provider: 'osrm' };
+}
+/** Matchs des équipes suivies dans les sections « Pointages » du profil. */
+const gamesOf = (config) => (from, to) => followedGames(config.sections.filter((s) => s.kind === 'sports'), from, to);
 /** Connexion d'une section Home Assistant du profil, pour les calendriers qu'elle donne. */
 const homeOf = (config) => (id) => {
   const hass = config.sections.find((s) => s.id === id && s.kind === 'hass')?.hass;
@@ -599,14 +630,19 @@ async function loadSection(section, config, force = false, stale = false) {
       for (const [secret, url] of secrets) bindings.check(secret, url);
       const received = (address, articles) => seen.note(address, articles);
       const data = await within(section.kind === 'feed' ? fetchFeeds(section.feed.sources, received)
+        : section.kind === 'top' ? fetchTop(section.top, config, (s) => loadSection(s, config, false, true))
         : section.kind === 'weather' ? fetchWeather(section.weather, units)
         : section.kind === 'commute' ? fetchCommute(withSharedKey(section.commute, 'tomtomKey'), { fresh: force })
         : section.kind === 'sports' ? fetchSports(withSharedKey(section.sports, 'apiSportsKey'), { fresh: force })
         : section.kind === 'releases' ? fetchReleases(withSharedKey(section.releases, 'tmdbKey'))
-        : section.kind === 'calendar' ? fetchCalendar(section.calendar, process.env.TZ, { fresh: force, home: homeOf(config) })
+        : section.kind === 'calendar' ? fetchCalendar(section.calendar, process.env.TZ, { fresh: force, home: homeOf(config), games: gamesOf(config), via: travelBy(config) })
         : section.kind === 'hass' ? fetchHass(section.hass, { fresh: force })
         : section.kind === 'stocks' ? fetchStocks(section.stocks)
         : section.kind === 'hydro' ? fetchHydro(section.hydro)
+        : section.kind === 'gas' ? fetchGas(section.gas)
+        : section.kind === 'media' ? fetchMedia(section.media, { fresh: force })
+        : section.kind === 'photos' ? fetchPhotos(section.photos, { fresh: force })
+        : section.kind === 'metrics' ? fetchMetrics(section.metrics, { fresh: force })
         : section.kind === 'links' ? fetchLinks(section.links)
         : section.kind === 'mail' ? fetchMail(section.mail, { fresh: force })
         : section.kind === 'standings' ? fetchStandings(section.standings, section.maxItems)
@@ -655,6 +691,27 @@ async function readFor(profile, { url, id, title, source, date } = {}) {
     address = direct;
   }
   return readArticle(address, about);
+}
+
+// --- Garder une page d'ailleurs ---
+/** Garde une adresse « à lire plus tard » : son titre et son texte sont pris sur le site, s'il le permet. Renvoie l'article gardé. */
+async function keepAddress(userID, { url, title = '', labels } = {}) {
+  const given = checkURL(url), link = given.href, host = given.hostname.replace(/^www\./, '');
+  if (given.username || given.password) throw new UserError('Adresse invalide');
+  let page = null, about = {};
+  const video = youtubeVideoID(link);
+  if (video) about = await fetchJSON(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${video}`)}`, {}, 8000, false).then((x) => ({ title: x.title, site: x.author_name, image: x.thumbnail_url })).catch(() => ({}));
+  else page = await readFor(accounts.profile(userID), { url: link, title }).catch((error) => { about = error.partial ?? {}; return null; });   // une page sans texte a quand même un titre
+  about = page ?? about;
+  const address = articleAddress(link), id = crypto.createHash('sha1').update(address ? `u:${address}` : link).digest('base64url').slice(0, 14);
+  // Sans titre (le site refuse le lecteur) : ce que l'adresse dit d'elle-même.
+  const words = (() => { try { return decodeURIComponent(given.pathname.split('/').filter(Boolean).at(-1) ?? ''); } catch { return ''; } })().replace(/\.\w{2,5}$/, '').replace(/[-_+]+/g, ' ').trim();
+  // « Hockey sur glace — Wikipédia » : le nom du site, déjà montré à côté, n'est pas du titre.
+  const bare = (text) => { const m = /^(.{8,}?)\s+[|–—·-]\s+([^|–—·]{2,50})$/.exec(text), own = m && fold(m[2]).replace(/[^a-z0-9]/g, ''); return own && [fold(about.site ?? '').replace(/[^a-z0-9]/g, ''), host.replace(/[^a-z0-9]/g, '')].some((x) => x && (x.includes(own) || own.includes(x))) ? m[1] : text; };
+  const said = bare(String(title || about.title || '').replace(/\s+/g, ' ').trim()).slice(0, 300), name = said || (words.length > 8 ? words.charAt(0).toUpperCase() + words.slice(1) : host);
+  const [saved] = accounts.keepArticle(userID, { id, title: name, link, source: String(about.site || host).slice(0, 100), image: about.image ?? '', date: null, labels });
+  if (page) accounts.keepText(userID, saved.id, page);
+  return saved;
 }
 
 /** Garde avec un article « à lire plus tard » le texte qu'il a aujourd'hui. */
@@ -767,6 +824,18 @@ async function api(req, res, url) {
   const user = accounts.sessionUser(token);
   if (user && accounts.renew(token)) res.setHeader('Set-Cookie', sessionCookie(req, token));
 
+  // Garder une page depuis un raccourci : pas de session, mais une clé de partage, qui ne permet rien d'autre.
+  if (route === 'POST /api/keep') {
+    const body = await readBody(req, 2e4), key = String(body?.key ?? '').trim() || /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
+    const owner = accounts.keepKeyOwner(key, clientAddress(req)), lang = accounts.languageOf(owner, accounts.profile(owner.id).config);
+    // Un raccourci envoie parfois un texte où l'adresse se trouve quelque part.
+    const address = /https?:\/\/[^\s<>"]+/i.exec(String(body?.url ?? body?.text ?? ''))?.[0] ?? body?.url;
+    return requestLang.run(lang, async () => {
+      const saved = await keepAddress(owner.id, { url: address, title: body?.title, labels: body?.labels });
+      return send(res, 200, { ok: true, title: saved.title, message: t('Gardé : {0}', saved.title) });
+    });
+  }
+
   // Toute requête qui modifie quelque chose doit venir de l'interface elle-même : cet en-tête ne peut pas
   // être ajouté par un formulaire ou un lien placé sur un autre site.
   if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'lookout') {
@@ -857,6 +926,15 @@ async function api(req, res, url) {
     return send(res, 200, accounts.addPasskey(user.id, key, body?.label));
   }
   if (route === 'POST /api/auth/passkeys/remove') return send(res, 200, accounts.removePasskey(user.id, String((await readBody(req, 1e4))?.id ?? '')));
+
+  // --- Sa clé de partage ---
+  if (route === 'GET /api/keep/key') return send(res, 200, { key: accounts.keepKey(user.id) });
+  if (route === 'POST /api/keep/key') {
+    if ((await readBody(req, 1e4))?.remove) { accounts.removeKeepKey(user.id); return send(res, 200, { key: null }); }
+    const made = accounts.createKeepKey(user.id);
+    console.log(`Clé de partage créée par « ${user.name} ».`);
+    return send(res, 200, { made, key: accounts.keepKey(user.id) });
+  }
 
   // --- Appareils connectés à son propre compte ---
   if (route === 'GET /api/auth/sessions') return send(res, 200, accounts.devices(user.id, token));
@@ -989,7 +1067,7 @@ async function api(req, res, url) {
       accounts.copyProfile(body?.from, id);
       return send(res, 200, { ok: true });
     }
-    if (req.method === 'DELETE' && !userRoute[2]) { accounts.remove(id, user.id); return send(res, 200, { ok: true }); }
+    if (req.method === 'DELETE' && !userRoute[2]) { accounts.remove(id, user.id); notices.forget(id); return send(res, 200, { ok: true }); }
   }
   // Déconnecter un appareil d'un profil (`session`), ou tous (le sien compris, sauf l'appareil qui fait la demande).
   const signOutRoute = /^\/api\/users\/([^/]+)\/signout$/.exec(url.pathname);
@@ -1045,9 +1123,9 @@ async function api(req, res, url) {
   }
   // Ce qui a changé sur un autre appareil depuis la dernière fois : réglages, articles lus, liste « à lire plus tard ».
   if (route === 'GET /api/sync') {
-    const revision = revisionOf(profile.config), savedStamp = `${profile.saved.length}-${profile.saved[0]?.savedAt ?? 0}`;
+    const revision = revisionOf(profile.config), savedStamp = `${profile.saved.length}-${profile.saved[0]?.savedAt ?? 0}-${crypto.createHash('sha1').update(JSON.stringify(profile.saved.filter((a) => a.labels).map((a) => [a.id, a.labels]))).digest('base64url').slice(0, 8)}`;
     return send(res, 200, { revision, ...(q.get('config') === revision ? {} : { config: publicConfig(profile.config) }),
-      read: profile.read.revision, changes: profile.read.changesSince(q.get('read')), savedStamp, ...(q.get('saved') === savedStamp ? {} : { saved: profile.saved }) });
+      read: profile.read.revision, changes: profile.read.changesSince(q.get('read')), unseen: notices.unseen(user.id), savedStamp, ...(q.get('saved') === savedStamp ? {} : { saved: profile.saved }) });
   }
   // Envoyer une copie d'une de ses sections à d'autres profils (administrateur).
   const sendRoute = /^\/api\/section\/([^/]+)\/send$/.exec(url.pathname);
@@ -1062,13 +1140,22 @@ async function api(req, res, url) {
     for (const id of targets) accounts.addSection(id, section);
     return send(res, 200, { sent: targets.length });
   }
+  // Événements d'un agenda pour une période choisie (vue du mois).
+  const monthRoute = /^\/api\/section\/([^/]+)\/events$/.exec(url.pathname);
+  if (monthRoute && req.method === 'GET') {
+    const section = findSection(decoded(monthRoute[1])), from = Number(q.get('from')), to = Number(q.get('to'));
+    if (section.kind !== 'calendar' || !Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 62 * 864e5 || Math.abs(from - Date.now()) > 5 * 366 * 864e5) throw new UserError('Période invalide');
+    for (const [secret, address] of addressedSecrets(section)) bindings.check(secret, address);
+    const payload = await within(fetchCalendar(section.calendar, process.env.TZ, { home: homeOf(profile.config), games: gamesOf(profile.config), range: { from, to } }));
+    return send(res, 200, forPage({ kind: 'calendar', ...payload }, section, profile, owner.id, Boolean(viewedID)));
+  }
   if (req.method === 'GET' && url.pathname.startsWith('/api/section/')) {
     const section = findSection(decoded(url.pathname.slice('/api/section/'.length)));
-    if (viewedID && section.kind === 'mail') return send(res, 200, { kind: section.kind, private: true, error: null, sourceErrors: {}, updatedAt: null, nextUpdateAt: Date.now() + 3600e3 });
+    if (viewedID && (section.kind === 'mail' || section.kind === 'photos')) return send(res, 200, { kind: section.kind, private: true, error: null, sourceErrors: {}, updatedAt: null, nextUpdateAt: Date.now() + 3600e3 });
     // Home Assistant répond vite, et l'on veut l'état présent : pas celui d'avant en attendant.
     const payload = await loadSection(section, profile.config, q.get('force') === '1', section.kind !== 'hass');
     // Les courriels et l'état de la maison ne restent pas dans la copie hors connexion d'un appareil.
-    return send(res, 200, forPage(payload, section, profile, owner.id, Boolean(viewedID)), UNKEPT.has(section.kind) ? { 'X-Lookout-Copie': 'non' } : {});
+    return send(res, 200, forPage(payload, section, profile, owner.id, Boolean(viewedID), q.get('all') === '1'), UNKEPT.has(section.kind) ? { 'X-Lookout-Copie': 'non' } : {});
   }
   if (route === 'GET /api/read') return send(res, 200, profile.read.ids());
   if (route === 'POST /api/read') {
@@ -1094,10 +1181,24 @@ async function api(req, res, url) {
     accounts.removePush(user.id, String((await readBody(req))?.endpoint ?? ''));
     return send(res, 200, { ok: true });
   }
+  // Ce que cet appareil ne veut pas recevoir.
+  if (route === 'POST /api/push/prefs') {
+    const body = await readBody(req);
+    return send(res, 200, { mute: accounts.mutePush(user.id, String(body?.endpoint ?? ''), body?.mute) });
+  }
+  // --- Journal des notifications ---
+  if (route === 'GET /api/notices') return send(res, 200, notices.list(user.id));
+  if (route === 'POST /api/notices') {
+    const body = await readBody(req);
+    if (body?.clear === true) notices.clear(user.id);
+    else if (typeof body?.remove === 'string') notices.remove(user.id, body.remove);
+    notices.seen(user.id);
+    return send(res, 200, { unseen: notices.unseen(user.id) });
+  }
   if (route === 'POST /api/push/test') {
     // L'essai ne vise que l'appareil qui le demande : la réponse dit ce qui s'est passé pour lui, pas pour un autre.
     const endpoint = String((await readBody(req))?.endpoint ?? '') || null;
-    const sent = await notify(user.id, { title: 'Lookout', body: t('Les notifications fonctionnent sur cet appareil.'), tag: 'essai' }, endpoint);
+    const sent = await notify(user.id, { title: 'Lookout', body: t('Les notifications fonctionnent sur cet appareil.'), tag: 'essai' }, { only: endpoint, log: false });
     if (!sent.devices) throw new UserError(endpoint ? "Cet appareil n'est pas abonné sur le serveur. Désactivez puis réactivez les notifications." : 'Aucun appareil abonné aux notifications');
     if (!sent.delivered && sent.expired) throw Object.assign(new UserError("L'abonnement de cet appareil a expiré"), { status: 410 });
     if (!sent.delivered) throw new UserError('Le service de notifications a refusé le message ({0})', sent.error ?? '?');
@@ -1136,10 +1237,12 @@ async function api(req, res, url) {
     const body = await readBody(req);
     // Gestes faits hors connexion, dans l'ordre : [{ add } ou { remove }].
     if (Array.isArray(body?.changes)) {
-      for (const change of body.changes.slice(0, 300)) { if (change?.add) { accounts.keepArticle(user.id, change.add); keepText(user.id, change.add).catch(() => {}); } else if (change?.remove) accounts.dropArticles(user.id, [String(change.remove)]); }
+      for (const change of body.changes.slice(0, 300)) { if (change?.add) { accounts.keepArticle(user.id, change.add); keepText(user.id, change.add).catch(() => {}); } else if (change?.remove) accounts.dropArticles(user.id, [String(change.remove)]); else if (change?.label) accounts.labelArticle(user.id, String(change.label.id), change.label.labels); }
       return send(res, 200, profile.saved);
     }
     if (body?.add) { const saved = accounts.keepArticle(user.id, body.add); keepText(user.id, saved[0]).catch(() => {}); return send(res, 200, saved); }
+    if (body?.label) return send(res, 200, accounts.labelArticle(user.id, String(body.label.id), body.label.labels));
+    if (body?.url) { const kept = await keepAddress(user.id, body); return send(res, 200, { kept, saved: profile.saved }); }
     if (body?.clear === true) return send(res, 200, accounts.dropArticles(user.id, null));
     if (Array.isArray(body?.remove)) return send(res, 200, accounts.dropArticles(user.id, body.remove.map(String)));
     throw new UserError('JSON invalide');
@@ -1217,6 +1320,52 @@ async function api(req, res, url) {
     bindings.confirm(source.password, source.url);
     return send(res, 200, calendars);
   }
+  // Calendriers d'un agenda où l'on peut ajouter un rendez-vous.
+  if (route === 'GET /api/calendar/writable') {
+    const section = findSection(q.get('section'));
+    if (section.kind !== 'calendar' || section.calendar.canAdd === false) return send(res, 200, []);
+    const lists = await Promise.all(section.calendar.calendars.filter((c) => c.enabled !== false && (c.type === 'caldav' ? c.url && c.password : c.type === 'hass' && c.home)).map(async (c) => {
+      try {
+        if (c.type === 'caldav') bindings.check(c.password, c.url);
+        const home = c.type === 'hass' ? homeOf(profile.config)(c.home) : null, found = c.type === 'caldav' ? (await davCalendars(c)).filter((x) => x.writable) : home ? await writableCalendars(home) : [];
+        return found.filter((x) => !c.only.length || c.only.includes(x.href)).map((x) => ({ source: c.id, href: x.href, name: x.name, account: c.name, color: c.colorHex || x.color || null }));
+      } catch { return []; }
+    }));
+    return send(res, 200, lists.flat());
+  }
+  // Ajouter un rendez-vous, ou enlever celui qu'on vient d'ajouter.
+  if (route === 'POST /api/calendar/events') {
+    const body = await readBody(req, 5e4), section = findSection(String(body?.section ?? '')), source = section.kind === 'calendar' && section.calendar.canAdd !== false ? section.calendar.calendars.find((c) => c.id === body.source && c.enabled !== false) : null;
+    if (!source || source.type === 'ics') throw Object.assign(new UserError('Ce calendrier n’accepte pas d’ajout'), { status: 403 });
+    const text = (value, max) => String(value ?? '').trim().slice(0, max), start = Number(body.start), end = Number(body.end);
+    const event = { title: text(body.title, 300), location: text(body.location, 300), description: text(body.description, 4000), allDay: body.allDay === true, start, end: Number.isFinite(end) ? end : start };
+    if (!event.title) throw new UserError('Donnez un titre au rendez-vous');
+    if (!Number.isFinite(start) || Math.abs(start - Date.now()) > 20 * 366 * 864e5 || event.end < start || event.end - start > 400 * 864e5) throw new UserError('Dates invalides');
+    if (source.only.length && !source.only.includes(body.href)) throw Object.assign(new UserError('Ce calendrier n’accepte pas d’ajout'), { status: 403 });
+    let undo = null;
+    if (source.type === 'caldav') {
+      bindings.check(source.password, source.url);
+      const made = await addDavEvent(source, String(body.href), event);
+      undo = crypto.randomUUID();
+      for (const [id, x] of addedEvents) if (Date.now() - x.at > 10 * 60e3) addedEvents.delete(id);
+      addedEvents.set(undo, { userID: user.id, sectionID: section.id, sourceID: source.id, made, at: Date.now() });
+    } else {
+      const home = homeOf(profile.config)(source.home);
+      if (!home) throw new UserError("La section Home Assistant de ce calendrier n'existe plus : choisissez-en une autre");
+      await addHassEvent(home, String(body.href), event);
+    }
+    forgetSection(section.id);
+    return send(res, 200, { ok: true, undo });
+  }
+  if (route === 'POST /api/calendar/events/undo') {
+    const id = String((await readBody(req, 1e4))?.undo ?? ''), added = addedEvents.get(id), section = added?.userID === user.id ? findSection(added.sectionID) : null, source = section?.calendar.calendars.find((c) => c.id === added.sourceID);
+    if (!source) throw new UserError('Ce rendez-vous ne peut plus être annulé d’ici');
+    bindings.check(source.password, source.url);
+    await removeDavEvent(source, added.made);
+    addedEvents.delete(id);
+    forgetSection(section.id);
+    return send(res, 200, { ok: true });
+  }
   // Icône du site d'un lien : le serveur la prend où le navigateur ne pourrait pas (réseau local, adresse sans HTTPS).
   if (route === 'GET /api/links/icon') {
     const section = findSection(q.get('section')), item = section.kind === 'links' ? section.links.items.find((x) => x.id === q.get('id')) : null;
@@ -1239,6 +1388,31 @@ async function api(req, res, url) {
     const image = await cameraImage(section.hass, wanted);
     return send(res, 200, image.bytes, { 'Content-Type': image.type });
   }
+  // Affiche d'un titre, photo d'un souvenir : prises par le serveur, qui a la clé.
+  if (route === 'GET /api/media/image') {
+    const section = findSection(q.get('section'));
+    if (section.kind !== 'media') throw Object.assign(new UserError('Introuvable'), { status: 404 });
+    for (const [secret, address] of addressedSecrets(section)) bindings.check(secret, address);
+    const image = await mediaImage(section.media, q.get('service') ?? '', q.get('ref') ?? '');
+    return send(res, 200, image.bytes, { 'Content-Type': image.type, 'Cache-Control': 'private, max-age=86400' });
+  }
+  if (route === 'GET /api/photos/image') {
+    const section = findSection(q.get('section'));
+    if (section.kind !== 'photos' || viewedID) throw Object.assign(new UserError('Introuvable'), { status: 404 });
+    for (const [secret, address] of addressedSecrets(section)) bindings.check(secret, address);
+    const image = await photoImage(section.photos, q.get('id') ?? '');
+    return send(res, 200, image.bytes, { 'Content-Type': image.type, 'Cache-Control': 'private, max-age=3600' });
+  }
+  // Ce qu'une source de mesures peut donner (réglages de la section).
+  if (route === 'POST /api/metrics/choices') {
+    const body = await readBody(req), section = findSection(body?.section), source = section.kind === 'metrics' ? section.metrics.sources.find((x) => x.id === body?.source) : null;
+    if (!source) throw Object.assign(new UserError('Introuvable'), { status: 404 });
+    if (source.key) bindings.check(source.key, source.url);
+    const list = await within(metricChoices(source));
+    if (source.key) bindings.confirm(source.key, source.url);
+    return send(res, 200, list);
+  }
+  if (route === 'GET /api/shows/search') return send(res, 200, await searchShows(q.get('q') ?? ''));
   if (route === 'GET /api/stocks/search') return send(res, 200, await searchSymbols(q.get('q') ?? ''));
   if (route === 'GET /api/feeds/discover') return send(res, 200, await discover(q.get('q')));
   if (route === 'GET /api/youtube/channel') return send(res, 200, await resolveChannel(q.get('q')));

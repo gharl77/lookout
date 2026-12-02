@@ -3,13 +3,20 @@ import { h, raw, icon, sfIcon, badge, fmt, t, tn, refreshTimes, keepCopy, copyHe
 import { showAuth, showPasswordChange, signOut } from './auth.js';
 import { runOnboarding } from './onboarding.js';
 import { setLangProvider, resolveLang, getLang } from './i18n.js';
-import { cardBody, refreshImages, refreshNotes, shownArticles, setRankProvider, setTopicProvider, WMO } from './cards.js';
-import { KINDS, LOCAL_KINDS, TEXT_SIZES, FEED_CATALOG, template, youtubeSection, categorySection, newPage, fetchSignature, youtubeVideoID, articleFilter, articleKeys, topicClusters, searcher, fold, uuid, movePageIn, removePageFrom, seedSection, HYDRO_PARTS } from './shared.js';
+import { cardBody, refreshImages, refreshNotes, shownArticles, setRankProvider, setTopicProvider, setCoverageProvider, weatherShown, WMO } from './cards.js';
+import { KINDS, LOCAL_KINDS, TEXT_SIZES, FEED_CATALOG, template, youtubeSection, categorySection, newPage, fetchSignature, youtubeVideoID, articleFilter, articleKeys, topicClusters, outletsOf, searcher, fold, uuid, movePageIn, removePageFrom, seedSection, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES } from './shared.js';
 import { openSettings, refreshSettings } from './settings.js';
 import { openRadar } from './radar.js';
+import { openBulletin } from './bulletin.js';
 import { openEvent, moments } from './event.js';
+import { openMonth, openNewEvent } from './month.js';
+import { shownAt, glanceOf, dueText, whenText } from './useful.js';
 import { followDialog } from './finder.js';
 import { openReader } from './reader.js';
+import { openBrowse } from './browse.js';
+import { openNotices } from './notices.js';
+import { enablePull } from './pull.js';
+import { openSaved, askKeep } from './saved.js';
 import { playAudio } from './player.js';
 import { accentColors } from './colors.js';
 import { merge, adopt } from './merge.js';
@@ -30,6 +37,7 @@ const state = {
   revision: null,         // empreinte de cette version
   readRevision: null,     // dernier changement connu de l'état de lecture
   savedStamp: '',
+  unseen: 0,              // notifications arrivées depuis la dernière ouverture de leur journal
   data: new Map(),        // id de section -> réponse du serveur
   loading: new Set(),
   signatures: new Map(),  // id de section -> empreinte des dernières données demandées
@@ -69,6 +77,8 @@ function applyLanguage() {
   $('btn-saved').title = t('À lire plus tard');
   $('btn-readall').title = t('Tout marquer comme lu sur cette page ( M )');
   $('btn-readall').setAttribute('aria-label', t('Tout marquer comme lu sur cette page'));
+  $('btn-all').title = t('Tout voir sur cette page ( T )');
+  $('btn-all').setAttribute('aria-label', t('Tout voir sur cette page'));
   $('btn-search').title = t('Rechercher dans les articles ( / )');
   $('btn-search').setAttribute('aria-label', t('Rechercher dans les articles'));
   $('btn-saved').setAttribute('aria-label', t('À lire plus tard'));
@@ -231,6 +241,7 @@ function sync() {
     }
     const first = state.readRevision === null;
     state.readRevision = answer.read;
+    noteUnseen(answer.unseen);
     if (answer.saved) { state.savedStamp = answer.savedStamp; applySaved(withGestes(answer.saved)); }
     sendGestes();
     if (answer.changes === null && !first) {
@@ -250,6 +261,7 @@ function applyReads(changes) {
     changed = true;
   }
   if (!changed) return;
+  articlesChanged();
   for (const s of visible()) if (state.data.get(s.id)?.articles) renderCard(s.id);
   updateReadAll();
   updatePageCounts();
@@ -337,12 +349,52 @@ async function loadSection(id, force = false, { silent = false } = {}) {
   renderHero();
   updateToolbar();
   updatePageCounts();
+  syncShown();
 }
+
+// --- Cartes qui s'affichent au bon moment ---
+// Une carte peut n'apparaître que si elle a quelque chose à dire, ou à certaines heures. En mode « Organiser », tout se voit.
+let peeking = null;   // id de la page dont on a demandé à voir aussi les cartes en attente
+/** Un article lu depuis l'arrivée des données compte encore : la carte ne disparaît pas sous le doigt. */
+const shownNow = (s) => state.editing || peeking === s.page || shownAt(s, state.data.get(s.id), { isRead: (a) => isReadIn(readAtLoad.get(s.id) ?? state.readIDs, a) });
+/** Une carte dont on se sert reste là jusqu'à ce qu'on la quitte. */
+const inHand = (s) => { const card = cards.get(s.id); return Boolean(card) && (inUse(card) || card.contains(document.activeElement)); };
+/** Sections de la page affichée que l'on montre en ce moment. */
+const displayed = () => visible().filter((s) => shownNow(s) || inHand(s));
+/** Hors de ses heures, une carte n'est pas demandée : elle le sera en se montrant. */
+const asleep = (s) => s.when.mode === 'hours' && !shownNow(s);
+/** Redessine la page si une carte doit apparaître ou disparaître. */
+function syncShown() {
+  const list = displayed();
+  if (list.length === cards.size && list.every((s) => cards.has(s.id))) return drawLater(list);
+  if (drag) { drag.stale = true; return; }
+  keepFocus(drawPage);
+  scheduleLayout();
+  catchUp();
+}
+/** Au bas de la page : les cartes en attente, qu'on peut regarder quand même. */
+function drawLater(list) {
+  const count = visible().length - list.length, later = $('later'), on = peeking === currentPage() && !state.editing && visible().some((s) => s.when.mode !== 'always');
+  later.hidden = app.display || (!count && !on) || (!list.length && !on);
+  if (later.hidden) return later.replaceChildren();
+  const label = on ? t('Cacher les cartes en attente') : tn(count, 'Une carte en attente', '{0} cartes en attente');
+  if (later.textContent !== label) later.replaceChildren(h('button', { 'data-act': 'later', title: 'Cartes qui ne s’affichent que si elles ont quelque chose à dire, ou à certaines heures', onClick: () => { peeking = on ? null : currentPage(); renderAll(); catchUp(); } }, icon('clock'), raw(label)));
+}
+
+// --- Cartes repliées ---
+// Sur cet appareil seulement : on replie au téléphone ce qu'on garde ouvert à l'ordinateur.
+const foldedCards = new Set((() => { try { return JSON.parse(remembered('lookout.repliees')) ?? []; } catch { return []; } })());
+function foldCard(s, on) {
+  if (on) foldedCards.add(s.id); else foldedCards.delete(s.id);
+  remember('lookout.repliees', JSON.stringify([...foldedCards].slice(-300)));
+  renderCard(s.id);
+}
+const isFolded = (s) => foldedCards.has(s.id) && !state.editing;
 
 // --- Compteurs des autres pages ---
 // Pour afficher le nombre de nouveaux articles sur chaque onglet, les sections d'articles des pages non affichées
 // sont demandées en arrière-plan, sans indicateur d'activité. Le serveur les sert depuis son cache.
-const hasArticles = (s) => s.kind === 'feed' || s.kind === 'api';
+const hasArticles = (s) => s.kind === 'feed' || s.kind === 'api' || s.kind === 'top';
 async function loadQuietly(s) {
   if (quiet.has(s.id) || state.loading.has(s.id)) return;
   const signature = fetchSignature(s, general().units);
@@ -357,13 +409,18 @@ async function loadQuietly(s) {
     dataChanged();
     if (payload.articles && !readAtLoad.has(s.id)) readAtLoad.set(s.id, new Set(state.readIDs));
     updatePageCounts();
+    if (inGlance(s)) renderHero();
   } catch { /* le compteur attendra la prochaine vérification */ } finally { quiet.delete(s.id); }
 }
+const GLANCED = { weather: ['weather'], calendar: ['event'], sports: ['game'], hydro: ['peak', 'outage'], links: ['service'] };
+/** Cette section, d'une autre page, sert-elle au coup d'œil ? Les trajets n'y sont pris que sur leur page. */
+const inGlance = (s) => general().showGreeting && general().showGlance && Boolean(GLANCED[s.kind]?.some((x) => general().glance.includes(x)))
+  && (s.kind !== 'weather' || !visible().some((x) => x.kind === 'weather')) && (s.kind !== 'sports' || s.sports.leagues.some((l) => l.enabled && l.teams?.length));
 function loadOtherPages() {
-  if (app.viewing || app.display || pages().length < 2) return;
+  if (app.viewing || pages().length < 2) return;
   const page = currentPage();
   for (const s of state.config.sections) {
-    if (!s.enabled || s.page === page || !hasArticles(s)) continue;
+    if (!s.enabled || s.page === page || !(hasArticles(s) && !app.display) && !inGlance(s)) continue;
     const payload = state.data.get(s.id);
     if (!payload || payload.refreshing || (payload.nextUpdateAt ?? 0) <= Date.now()) loadQuietly(s);
   }
@@ -371,7 +428,7 @@ function loadOtherPages() {
 
 /** Demande toutes les sections de la page (bouton « Actualiser », réglages qui les touchent toutes). */
 function refreshAll() {
-  for (const s of visible()) loadSection(s.id);
+  for (const s of visible()) if (!asleep(s)) loadSection(s.id);
   updateToolbar();
   loadOtherPages();
 }
@@ -380,7 +437,7 @@ function catchUp() {
   const now = Date.now();
   for (const s of visible()) {
     const payload = state.data.get(s.id);
-    if (isLoading(s.id)) continue;
+    if (isLoading(s.id) || asleep(s)) continue;
     if (!payload || payload.error || (payload.nextUpdateAt ?? 0) <= now || state.signatures.get(s.id) !== fetchSignature(s, general().units)) loadSection(s.id);
   }
   updateToolbar();
@@ -393,7 +450,7 @@ function restartTimer() {
   // Vérifie toutes les 30 secondes : le serveur ne réinterroge une source que lorsque son intervalle est écoulé.
   refreshTimer = setInterval(() => {
     if (document.hidden) return;
-    const due = visible().filter((s) => (state.data.get(s.id)?.nextUpdateAt ?? 0) <= Date.now() && !isLoading(s.id) && !quiet.has(s.id));
+    const due = visible().filter((s) => (state.data.get(s.id)?.nextUpdateAt ?? 0) <= Date.now() && !isLoading(s.id) && !quiet.has(s.id) && !asleep(s));
     for (const s of due) loadSection(s.id, false, { silent: s.kind === 'hass' && s.hass.live !== false && Boolean(state.data.get(s.id)?.entities) });
     updateToolbar();
     loadOtherPages();
@@ -413,9 +470,10 @@ function applySaved(list, copy = true) {
   state.saved = list;
   if (copy) renewCopy('/api/saved', list);
   const button = $('btn-saved');
-  button.hidden = !list.length || Boolean(app.viewing);
-  button.replaceChildren(sfIcon('bookmark.fill'), h('span', { class: 'count' }, String(list.length)));
+  button.hidden = Boolean(app.viewing);
+  button.replaceChildren(list.length ? sfIcon('bookmark.fill') : icon('bookmark'), ...(list.length ? [h('span', { class: 'count' }, String(list.length))] : []));
   for (const s of visible()) if (state.data.get(s.id)?.articles) renderCard(s.id);
+  articlesChanged();
   clearTimeout(textsTimer);
   textsTimer = setTimeout(() => { if (offlineSince === null && !app.viewing) copyTexts(state.saved.map((a) => a.id)); }, 4000);   // une fois la page tranquille
 }
@@ -425,7 +483,7 @@ const savedAs = (article) => state.saved.find((a) => a.id === article.id || (art
 // Garder, retirer, ouvrir un article : fait ici tout de suite, puis dit au serveur. S'il ne répond pas, le geste reste sur l'appareil
 // et repart à son retour.
 const GESTES = 'lookout.gestes', GESTES_MAX = 400;
-let waitingGestes = [], gestesBusy = false, gestesTaken = false;   // { add } ou { remove } (à lire plus tard), { opened, at } (historique)
+let waitingGestes = [], gestesBusy = false, gestesTaken = false;   // { add }, { remove } ou { label } (à lire plus tard), { opened, at } (historique)
 function storeGestes() { try { if (waitingGestes.length) localStorage.setItem(GESTES, JSON.stringify({ user: app.user.id, list: waitingGestes.slice(-GESTES_MAX) })); else localStorage.removeItem(GESTES); } catch { /* stockage indisponible */ } }
 function takeGestes() {
   if (gestesTaken) return;
@@ -435,14 +493,14 @@ function takeGestes() {
   if (kept?.user === app.user.id && Array.isArray(kept.list)) waitingGestes = [...kept.list, ...waitingGestes];
 }
 /** La liste du serveur, avec les gestes qu'il n'a pas encore reçus. */
-const withGestes = (list) => waitingGestes.reduce((all, g) => (g.add ? [{ ...g.add, savedAt: g.at }, ...all.filter((a) => a.id !== g.add.id)] : g.remove ? all.filter((a) => a.id !== g.remove) : all), list);
+const withGestes = (list) => waitingGestes.reduce((all, g) => (g.add ? [{ ...g.add, savedAt: g.at }, ...all.filter((a) => a.id !== g.add.id)] : g.remove ? all.filter((a) => a.id !== g.remove) : g.label ? all.map((a) => (a.id === g.label.id ? { ...a, labels: g.label.labels } : a)) : all), list);
 async function sendGestes() {
   if (gestesBusy || !waitingGestes.length || app.viewing) return;
   gestesBusy = true;
   try {
     while (waitingGestes.length) {
       const [first] = waitingGestes, batch = first.opened ? [first] : waitingGestes.slice(0, waitingGestes.findIndex((g) => g.opened) >>> 0);
-      const list = first.opened ? await api('/api/history', { method: 'POST', body: { add: first.opened, at: first.at } }) : await api('/api/saved', { method: 'POST', body: { changes: batch.map(({ add, remove }) => (add ? { add } : { remove })) } });
+      const list = first.opened ? await api('/api/history', { method: 'POST', body: { add: first.opened, at: first.at } }) : await api('/api/saved', { method: 'POST', body: { changes: batch.map(({ add, remove, label }) => (add ? { add } : label ? { label } : { remove })) } });
       waitingGestes.splice(0, batch.length);
       storeGestes();
       if (!first.opened) applySaved(withGestes(list));
@@ -481,27 +539,31 @@ function redrawList(body, children, fallback) {
 /** Lien d'un article d'une liste : lu ici si c'est le réglage, sinon dans un nouvel onglet ; dans les deux cas, noté comme ouvert. */
 const articleLink = (a, ...content) => h('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer', onClick: (e) => follow(e, a), onAuxclick: (e) => { if (e.button === 1) setTimeout(() => opened(a)); } }, ...content);
 function savedDialog() {
-  openDialog((close) => {
-    const body = h('div', { class: 'saved-list' });
-    const change = (ids) => {
+  if (hasOverlay()) return;
+  api('/api/saved').then((list) => { if (offlineSince === null) applySaved(withGestes(list)); }).catch(() => {});   // une page a pu être gardée d'ailleurs
+  openSaved({ list: () => state.saved, link: articleLink, read: (a) => (readable(a) ? () => readArticle(a) : null), add: keepPage, label: (id, labels) => noteGeste({ label: { id, labels } }),
+    remove: (ids) => {
       for (const id of ids) waitingGestes.push({ remove: id, at: Date.now() });
       storeGestes();
       applySaved(withGestes(state.saved));
       sendGestes();
-      if (state.saved.length) draw(); else close();
-    };
-    const draw = () => redrawList(body, state.saved.map((a) => h('div', { class: 'saved-item' },
-      articleLink(a, h('span', { class: 'a-title' }, raw(a.title || a.link)), h('span', { class: 'a-meta' }, raw([a.source, a.date && fmt.ago(a.date)].filter(Boolean).join(' · ')))),
-      readable(a) && h('button', { class: 'icon-btn', 'data-act': 'read', title: 'Lire ici', 'aria-label': t('{0} : {1}', t('Lire ici'), a.title), onClick: () => readArticle(a) }, icon('reader')),
-      h('button', { class: 'icon-btn', 'data-act': 'remove', title: 'Retirer de la liste', 'aria-label': t('Retirer {0}', a.title), onClick: () => change([a.id]) }, icon('close')))), () => null);
-    draw();
-    return [h('h3', {}, 'À lire plus tard'), body,
-      h('div', { class: 'actions' },
-        h('button', { class: 'btn', onClick: async () => {
-          if (await confirmDialog('Vider la liste ?', 'Tous les articles gardés seront retirés de la liste.', 'Vider')) change(state.saved.map((a) => a.id));
-        } }, 'Tout retirer'),
-        h('button', { class: 'btn primary', onClick: close }, 'Terminé'))];
-  }, { cls: 'dialog wide' });
+    } });
+}
+/** Garde une page par son adresse : le serveur en prend le titre et le texte. Renvoie l'article gardé. */
+async function keepPage(url, title = '') {
+  const { kept, saved } = await api('/api/saved', { method: 'POST', body: { url, title } });
+  applySaved(withGestes(saved));
+  return kept;
+}
+/** Page envoyée par un signet ou par le menu Partager (« ?garder=… »). */
+function askedToKeep() {
+  const query = new URLSearchParams(location.search), given = ['garder', 'texte', 'titre'].map((name) => query.get(name) ?? '');
+  if (!given.some(Boolean)) return;
+  for (const name of ['garder', 'texte', 'titre']) query.delete(name);
+  history.replaceState(null, '', `${location.pathname}${query.size ? `?${query}` : ''}${location.hash}`);
+  // Selon l'app qui partage, l'adresse est à sa place, ou quelque part dans le texte.
+  const url = given.map((x) => /https?:\/\/[^\s<>"]+/i.exec(x)?.[0]).find(Boolean) ?? (/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(given[0]) ? given[0] : null);
+  if (url && !app.viewing && !app.display) askKeep({ url, title: given[2] === url ? '' : given[2].slice(0, 300) }, keepPage);
 }
 
 // --- Lecture d'une vidéo YouTube sans quitter Lookout ---
@@ -571,17 +633,36 @@ function follow(event, article, section = null) {
   if (here) event.preventDefault();
   if (!here || youtubeVideoID(article.link)) opened(article, section);
 }
-/** Lit un article ici ; on passe de l'un à l'autre parmi ceux de sa carte. */
-function readArticle(article, section = null) {
+/** Lit un article ici ; on passe de l'un à l'autre parmi ceux de sa carte, ou de la liste d'où il vient. */
+function readArticle(article, section = null, list = null) {
   const own = section && state.data.get(section.id)?.articles;
-  openReader(article, { list: (own ? shownArticles(section, own, general(), skipFor(section)) : [article]).filter(readable), images: section ? section.feed.showImages !== false : true, singleKeys: general().singleKeys !== false,
+  openReader(article, { list: (list ?? (own ? shownArticles(section, own, general(), skipFor(section)) : [article])).filter(readable), images: section ? section.feed.showImages !== false : true, singleKeys: general().singleKeys !== false,
     on: { opened: (a) => opened(a, section), isSaved: (a) => Boolean(savedAs(a)), toggleSaved: app.viewing ? null : (a) => toggleSaved(a, section), load: loadText,
       summarize: !app.viewing && Boolean(app.sharedKeys?.anthropicKey || state.config.digest?.anthropicKey) } });
 }
 
+// --- Journal des notifications ---
+function noteUnseen(count = 0) {
+  if (state.unseen === count) return;
+  state.unseen = count;
+  renderUserButton();
+}
+/** Ce que fait un toucher sur une notification du journal : l'article, sa carte, ou la page qu'elle annonce. */
+function noticeAction(x) {
+  if (x.article && /^https?:\/\//i.test(x.article.link ?? '')) return () => { const from = section(x.section) ?? null; if (openHere(x.article, from, null)) { if (youtubeVideoID(x.article.link)) opened(x.article, from); } else { window.open(x.article.link, '_blank', 'noopener'); opened(x.article, from); } };
+  if (/^https?:\/\//i.test(x.url ?? '')) return () => window.open(x.url, '_blank', 'noopener');
+  return x.section && section(x.section)?.enabled ? () => goToCard(x.section) : null;
+}
+function noticesDialog() {
+  if (hasOverlay() || app.viewing || app.display) return;
+  openNotices({ open: noticeAction, settings: () => openSettings(app, { tab: 'notifications' }), seen: () => noteUnseen(0) });
+}
+
 /** Article ouvert par une notification : comme le ferait sa carte ; s'il doit s'ouvrir sur son site, on le propose (un lien ne s'ouvre que d'un geste). */
 function openNotified({ article, section: id }) {
-  if (app.viewing || !state.config || !/^https?:\/\//i.test(article?.link ?? '') || typeof article.id !== 'string') return;
+  if (app.viewing || !state.config) return;
+  if (!article) return closeOverlays(), goToCard(id);   // une alerte, un match : sa carte
+  if (!/^https?:\/\//i.test(article.link ?? '') || typeof article.id !== 'string') return;
   const from = section(id) ?? null;
   closeOverlays();
   if (openHere(article, from, null)) { if (youtubeVideoID(article.link)) opened(article, from); } else showToast(article.title, 'Ouvrir', () => { window.open(article.link, '_blank', 'noopener'); opened(article, from); });
@@ -593,6 +674,19 @@ function openAsked() {
   if (!asked) return;
   history.replaceState(null, '', location.pathname + location.search);
   try { openNotified(JSON.parse(decodeURIComponent(asked))); } catch { /* adresse abîmée */ }
+}
+
+// --- Tout voir ---
+/** Tous les articles de ces sections, dans une fenêtre. */
+function browse(title, sections) {
+  openBrowse({ title, sections, general: general(), ctx, read: readArticle, known: (s) => state.data.get(s.id)?.articles ?? [],
+    load: async (s) => { const { articles } = await api(`/api/section/${encodeURIComponent(s.id)}?all=1`); noteRead(articles); return articles; } });
+}
+/** Les articles de toute la page affichée (L'essentiel n'ajoute rien à ce que les autres sections reçoivent). */
+function browsePage() {
+  if (hasOverlay() || app.display) return;
+  const list = displayed().filter((s) => hasArticles(s) && s.kind !== 'top'), top = displayed().filter((s) => s.kind === 'top');
+  if (list.length || top.length) browse(pages().length > 1 ? pageName(pages().find((p) => p.id === currentPage())) : t('Tous les articles'), list.length ? list : top);
 }
 
 // --- Historique de lecture ---
@@ -810,13 +904,16 @@ document.addEventListener('visibilitychange', () => { if (app.display && !docume
 // quelques secondes encore : une section demandée juste avant peut arriver avec l'ancien état.
 // Un article porte deux noms, son identifiant et son adresse (`key`) : l'un ou l'autre suffit à le savoir lu. C'est ce qui
 // le rend lu partout à la fois quand deux fils le donnent.
-const isReadIn = (set, article) => set.has(article.id) || (article.key !== undefined && set.has(article.key));
+// Une nouvelle de « L'essentiel » en réunit plusieurs (`members`) : en lire un suffit.
+const isReadIn = (set, article) => set.has(article.id) || (article.key !== undefined && set.has(article.key)) || Boolean(article.members?.some((m) => isReadIn(set, m)));
+/** Identifiants à noter pour marquer un article comme lu : le sien, ou ceux de tous les articles de la nouvelle. */
+const idsOf = (article) => (article.members ? article.members.map((m) => m.id) : [article.id]);
 let nameMemo = { version: -1 };
 /** Noms sous lesquels noter un article. Pour le rendre non lu, il faut aussi ceux que d'autres fils lui donnent. */
 function namesOf(ids, read) {
   if (nameMemo.version !== dataVersion) {
     nameMemo = { version: dataVersion, keys: new Map(), twins: new Map() };
-    for (const payload of state.data.values()) for (const a of payload.articles ?? []) if (a.key) {
+    for (const payload of state.data.values()) for (const a of (payload.articles ?? []).flatMap((x) => (x.members ? [x, ...x.members] : [x]))) if (a.key) {
       nameMemo.keys.set(a.id, a.key);
       if (!nameMemo.twins.has(a.key)) nameMemo.twins.set(a.key, new Set());
       nameMemo.twins.get(a.key).add(a.id);
@@ -858,7 +955,7 @@ function pendingRead(id) {
   return readSent.has(id);
 }
 function noteRead(articles) {
-  for (const a of articles ?? []) {
+  for (const a of (articles ?? []).flatMap((x) => (x.members ? [x, ...x.members] : [x]))) {
     if (typeof a.read !== 'boolean' || pendingRead(a.id)) continue;
     const known = (offlineSince !== null || fromDevice) && readLog.get(a.id);   // une copie : plus ancienne que ce qu'on a fait ici
     if (known ? known[0] : a.read) state.readIDs.add(a.id);
@@ -890,6 +987,8 @@ async function flushRead(leaving = false) {
 function rerank() {
   for (const s of visible()) if (readAtLoad.has(s.id)) readAtLoad.set(s.id, new Set(state.readIDs));
 }
+/** Un article vient d'être lu, gardé ou marqué : la fenêtre « Tout voir » le montre aussi. */
+const articlesChanged = () => document.dispatchEvent(new CustomEvent('lookout:articles'));
 function setRead(ids, read, advance = false) {
   if (app.viewing) return;   // on ne marque rien comme lu à la place de quelqu'un d'autre
   for (const id of namesOf(ids, read)) {
@@ -900,6 +999,7 @@ function setRead(ids, read, advance = false) {
   }
   storeReads();
   flushRead();
+  articlesChanged();
   // « Tout marquer comme lu » : on a fini ces articles, les cartes passent tout de suite aux non lus suivants.
   if (advance) rerank();
   for (const s of visible()) if (state.data.get(s.id)?.articles) renderCard(s.id);
@@ -955,13 +1055,25 @@ function topics(page = currentPage()) {
   return memo;
 }
 setTopicProvider((section) => { const { topics: map } = topics(section.page); return map.size ? (a) => map.get(a.id) ?? null : null; });
+// Nombre de médias qui parlent de la même chose sur la page : « les plus couvertes d'abord ».
+setCoverageProvider((section) => {
+  const memo = topics(section.page);
+  memo.coverage ??= new Map([...memo.members].map(([topic, list]) => [topic, outletsOf(list)]));
+  return (a) => memo.coverage.get(memo.topics.get(a.id)) ?? 1;
+});
 /** Ce qui identifie une nouvelle pour l'écarter ailleurs : son adresse, son titre, et son sujet quand il est regroupé. */
 function keysOf(article, page = currentPage()) {
-  const topic = topics(page).topics.get(article.id);
-  return topic == null ? articleKeys(article) : [...articleKeys(article), `s:${topic}`];
+  const map = topics(page).topics, keys = articleKeys(article);
+  for (const a of article.members ?? [article]) {
+    const topic = map.get(a.id);
+    if (topic != null) keys.push(`s:${topic}`);
+    if (a.key) keys.push(`k:${a.key}`);
+  }
+  return keys;
 }
 /** Autres sources qui couvrent le même sujet : une par source, la plus récente, quatre au plus. */
 function related(article) {
+  if (article.others) return article.others.slice(0, 4);
   const { topics: map, members } = topics(), topic = map.get(article.id);
   if (topic == null) return [];
   const bySource = new Map();
@@ -973,10 +1085,11 @@ function related(article) {
 
 /** Filtre pour une section : vrai pour un article qu'une section placée avant elle affiche déjà. Nul si l'option est coupée. */
 function skipFor(section) {
-  if (!general().dedupeArticles) return null;
+  if (!general().dedupeArticles || section.kind === 'top') return null;   // L'essentiel garde son classement
   const taken = new Set(), skip = (a) => keysOf(a, section.page).some((key) => taken.has(key));
   for (const s of onPage(section.page)) {
     if (s.id === section.id) return taken.size ? skip : null;
+    if (!shownNow(s)) continue;   // elle n'est pas là : ce qu'elle aurait montré reste aux suivantes
     const articles = state.data.get(s.id)?.articles;
     if (articles) for (const a of shownArticles(s, articles, general(), skip)) for (const key of keysOf(a, section.page)) taken.add(key);
   }
@@ -996,10 +1109,19 @@ function sectionKeys(s) {
 }
 /** Titres des sections placées après celle-ci qui reçoivent la même nouvelle (et ne l'affichent donc pas). */
 function alsoIn(article, section) {
-  if (!general().dedupeArticles) return [];
-  const list = visible(), at = list.findIndex((s) => s.id === section.id), keys = keysOf(article, section.page);
+  if (!general().dedupeArticles || section.kind === 'top') return [];
+  const list = displayed(), at = list.findIndex((s) => s.id === section.id), keys = keysOf(article, section.page);
   if (at < 0 || !keys.length) return [];
   return list.slice(at + 1).filter((s) => { const theirs = sectionKeys(s); return theirs && keys.some((key) => theirs.has(key)); }).map((s) => t(s.title));
+}
+
+/** Ajoute un rendez-vous ; un bandeau permet de l'enlever, si le calendrier le permet. */
+function addEvent(s, day) {
+  const reload = () => { loadSection(s.id); renderCard(s.id); };
+  openNewEvent(s, day, (title, undo) => {
+    reload();
+    if (undo) showToast(t('Ajouté : {0}', title), undoLabel(), () => undo().then(reload).catch((error) => showNotice(error.message))); else showNotice(t('Ajouté : {0}', title));
+  });
 }
 
 // --- Home Assistant : actionner une entité depuis sa carte ---
@@ -1017,6 +1139,7 @@ async function callEntity(s, entity, command = null, value = null) {
   } catch (error) { showNotice(error.message); }
   count();
   renderCard(s.id);
+  syncShown();
 }
 
 // --- Nouveaux et non lus d'abord ---
@@ -1026,7 +1149,7 @@ setRankProvider((s) => {
   return (a) => (isReadIn(read, a) ? 2 : arrivedSince(a) ? 0 : 1);
 });
 
-const ctx = { get general() { return general(); }, skipFor, alsoIn, related, get viewing() { return Boolean(app.viewing); }, get openRadar() { return app.display ? null : openRadar; }, get openPicture() { return app.display ? null : openPicture; }, get openEvent() { return app.display ? null : openEvent; },
+const ctx = { get general() { return general(); }, get browse() { return app.display ? null : (s) => browse(t(s.title), [s]); }, skipFor, alsoIn, related, get viewing() { return Boolean(app.viewing); }, get openRadar() { return app.display ? null : openRadar; }, get openBulletin() { return app.display ? null : openBulletin; }, get redraw() { return app.display ? null : renderCard; }, get openPicture() { return app.display ? null : openPicture; }, get openEvent() { return app.display ? null : openEvent; }, get openMonth() { return app.display ? null : openMonth; }, get addEvent() { return app.display || app.viewing ? null : addEvent; },
   sectionOf: section, get edit() { return app.viewing || app.display ? null : commit; }, get withUndo() { return app.viewing || app.display ? null : withUndo; }, iconURL: (s, item) => `/api/links/icon?${new URLSearchParams({ section: s.id, id: item.id, v: shortHash(item.url) })}`,
   cameraURL: (s, entity, at) => (app.viewing ? null : `/api/hass/camera?${new URLSearchParams({ section: s.id, entity, at: String(at ?? 0) })}`), get configure() { return app.viewing || app.display ? null : (s) => openSettings(app, { sectionID: s.id }); }, get callEntity() { return app.viewing ? null : callEntity; }, isRead: (article) => isReadIn(state.readIDs, article), setRead,
   get canSave() { return !app.viewing && !app.display; }, get playVideo() { return app.display ? null : playVideo; }, get readArticle() { return app.display ? null : readArticle; },
@@ -1036,7 +1159,7 @@ const ctx = { get general() { return general(); }, skipFor, alsoIn, related, get
 // --- Barre supérieure et en-tête ---
 /** « Mis à jour à 14 h 05 · prochaine à 14 h 35 » : l'heure réelle des données, pas celle du dernier clic. */
 function freshness() {
-  const payloads = visible().map((s) => state.data.get(s.id)).filter(Boolean);
+  const payloads = displayed().map((s) => state.data.get(s.id)).filter(Boolean);
   const updated = Math.max(0, ...payloads.map((p) => p.updatedAt ?? 0));
   const next = Math.min(...payloads.map((p) => p.nextUpdateAt ?? Infinity));
   if (!updated) return '';
@@ -1065,27 +1188,66 @@ function updateToolbar() {
 }
 /** Le bouton « tout lu » de la page n'apparaît que s'il reste des articles non lus à l'écran. */
 function updateReadAll() {
-  $('btn-readall').hidden = Boolean(app.viewing) || app.display || state.editing || !state.config || !visible().some((s) => unreadIDs(s).length > 0);
+  $('btn-all').hidden = app.display || state.editing || !state.config || !displayed().some(hasArticles);
+  $('btn-readall').hidden = Boolean(app.viewing) || app.display || state.editing || !state.config || !displayed().some((s) => unreadIDs(s).length > 0);
 }
 
 function renderHero() {
   const g = general(), hero = $('hero');
-  hero.replaceChildren();
-  if (!g.showGreeting) return;
+  if (!g.showGreeting) return hero.replaceChildren();
   const now = new Date(), hour = now.getHours();
   const greeting = t(hour < 5 ? 'Bonne nuit' : hour < 12 ? 'Bonjour' : hour < 18 ? 'Bon après-midi' : 'Bonsoir');
   const name = g.displayName.trim();
-  hero.append(h('div', {}, h('div', { class: 'hero-date' }, fmt.longDate(now)),
-    h('h1', { class: 'hero-greeting' }, name ? `${greeting}, ${name}` : greeting)));
-  if (!g.showGlance) return;
-  // Résumé en un coup d'œil : météo et premier trajet.
-  const chips = [];
-  const w = visible().filter((s) => s.kind === 'weather').map((s) => state.data.get(s.id)?.weather).find(Boolean);
-  if (w) chips.push(h('span', { class: 'chip' }, WMO.icon(w.code, w.isDay), h('span', {}, `${Math.round(w.temperature)}° · ${WMO.label(w.code)}`)));
-  const route = visible().filter((s) => s.kind === 'commute').flatMap((s) => state.data.get(s.id)?.routes ?? []).find((r) => !r.error);
-  if (route) chips.push(h('span', { class: 'chip' }, icon(route.mode === 'walking' ? 'walk' : route.mode === 'transit' ? 'transit' : 'car'),
-    h('span', {}, raw(`${route.name} · ${fmt.duration(route.duration)}`))));
-  if (chips.length) hero.append(h('div', { class: 'glance' }, chips));
+  const parts = [h('div', {}, h('div', { class: 'hero-date' }, fmt.longDate(now)), h('h1', { class: 'hero-greeting' }, name ? `${greeting}, ${name}` : greeting))];
+  // Résumé en un coup d'œil : ce qui compte en ce moment, d'où que ça vienne.
+  if (g.showGlance) {
+    const chips = glanceOf(app.viewing ? visible() : state.config.sections.filter((s) => s.enabled), (id) => state.data.get(id), { wanted: g.glance, here: currentPage(), now: now.getTime() }).map((x) => glanceChip(x, now.getTime()));
+    if (chips.length) parts.push(h('div', { class: 'glance' }, chips));
+  }
+  if (parts.length === hero.children.length && parts.every((part, i) => part.outerHTML === hero.children[i].outerHTML)) return;   // rien n'a changé
+  keepFocus(() => hero.replaceChildren(...parts));
+}
+/** Une puce du coup d'œil : elle mène à sa carte. */
+function glanceChip(x, now) {
+  const s = x.section, days = (ms) => Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 864e5), at = (ms) => (days(ms) === 1 ? t('demain, {0}', fmt.time(ms)) : fmt.time(ms));
+  const [sign, text, tone = ''] = ({
+    weather: () => [WMO.icon(x.weather.code, x.weather.isDay), `${Math.round(x.weather.temperature)}° · ${WMO.label(x.weather.code)}`],
+    commute: () => [icon(x.route.mode === 'walking' ? 'walk' : x.route.mode === 'transit' ? 'transit' : 'car'), `${x.route.name} · ${fmt.duration(x.route.duration)}`],
+    event: () => {
+      const e = x.event, title = e.title || t('(sans titre)');
+      if (e.leave && now < e.start && e.leave.at - now < 90 * 60e3) return [icon('car'), t('Partir à {0} · {1}', fmt.time(e.leave.at), title), e.leave.at - now < 15 * 60e3 ? 'warn' : ''];
+      return [icon('calendar'), e.allDay ? title : e.start <= now ? t('{0} · jusqu’à {1}', title, fmt.time(e.end)) : `${at(e.start)} · ${title}`];
+    },
+    game: () => {
+      const g = x.game, short = (team) => team.abbreviation || team.name, score = `${short(g.away)} ${g.away.score} – ${g.home.score} ${short(g.home)}`;
+      return [sfIcon(s.symbol), g.state === 'scheduled' ? [`${short(g.away)} – ${short(g.home)}`, fmt.time(g.date), g.tv?.join(', ')].filter(Boolean).join(' · ') : `${score} · ${g.detail}`, g.state === 'live' ? 'live' : ''];
+    },
+    peak: () => [icon('warning'), x.peak.start <= now ? t('Pointe jusqu’à {0}', fmt.time(x.peak.end)) : t('Pointe : {0}', at(x.peak.start)), 'warn'],
+    outage: () => [icon('warning'), x.outage.planned ? t('Interruption planifiée à votre adresse') : x.mine ? t('Panne à votre adresse') : t('Panne à {0} km', fmt.number(x.outage.km)), 'bad'],
+    service: () => [icon('offline'), x.names.length === 1 ? t('{0} ne répond pas', x.names[0]) : t('{0} services ne répondent pas', x.names.length), 'bad'],
+    task: () => [icon('check-on'), x.tasks.length === 1 ? x.tasks[0].text : t('{0} à faire', x.tasks.length), x.late ? 'warn' : ''],
+  })[x.kind]();
+  const content = [sign, h('span', {}, raw(text))], cls = `chip${tone ? ` tone-${tone}` : ''}`;
+  if (app.display) return h('span', { class: cls }, content);
+  const title = x.kind === 'task' ? x.tasks.slice(0, 12).map((item) => [item.text, dueText(item, fmt, now)].join(' — ')).join('\n') : x.kind === 'service' ? x.names.join(', ') : t('Aller à la section « {0} »', t(s.title));
+  return h('button', { class: cls, type: 'button', 'data-act': `glance-${x.kind}`, title: raw(title), onClick: () => goToCard(s.id) }, content);
+}
+/** Va à une carte, sur quelque page qu'elle soit, et la signale un instant. */
+function goToCard(id) {
+  const s = section(id);
+  if (!s) return;
+  showPage(s.page);
+  if (!shownNow(s)) { peeking = s.page; renderAll(); catchUp(); }   // une carte en attente se montre, puisqu'on l'a demandée
+  if (isFolded(s)) foldCard(s, false);
+  setTimeout(() => {
+    const card = cards.get(id);
+    if (!card) return;
+    layout();
+    const frame = frames.get(id), top = $('grid').getBoundingClientRect().top + (frame?.y ?? 0);
+    if (top < $('topbar').offsetHeight + 8 || top + Math.min(frame?.h ?? 0, 260) > innerHeight) window.scrollBy({ top: top - $('topbar').offsetHeight - 16, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    card.classList.remove('just-added');
+    requestAnimationFrame(() => card.classList.add('just-added'));
+  }, 120);
 }
 
 // --- Le temps qui passe ---
@@ -1106,6 +1268,7 @@ function tick() {
       : s.kind === 'hydro' ? payload?.hydro && [...payload.hydro.peaks ?? [], ...payload.hydro.planned ?? []].some((x) => passed(x.start) || passed(x.end))
       : s.kind === 'calendar' && payload?.events?.some((e) => moments(e).some(passed))) renderCard(s.id);
   }
+  syncShown();
 }
 setInterval(tick, 30e3);
 setInterval(() => { if (state.config && !document.hidden) refreshImages(section); }, 5e3);
@@ -1230,9 +1393,13 @@ document.addEventListener('touchend', () => {
 });
 document.addEventListener('touchcancel', endSwipe);
 
+enablePull({ allowed: (target) => Boolean(state.config) && !state.editing && !app.display && !hasOverlay() && !drag && !target.closest('input, textarea, select, .note-grip, #pages, #layer, .player, .toast'),
+  refresh: () => { refreshAll(); sync(); }, busy: () => state.loading.size > 0 });
+
 function showPage(id) {
   if (id === currentPage()) return;
   state.page = id;
+  peeking = null;
   if (!app.viewing) remember('lookout.page', id);
   hideToast();
   rerank();
@@ -1272,8 +1439,10 @@ function renamePage(id) {
 // Pages déjà garnies : un point de départ qu'on ajuste ensuite comme n'importe quelle page.
 const PAGE_TEMPLATES = [
   { name: 'Matin', icon: 'sun.max.fill', detail: 'Météo, trajets, agenda et grands titres', kinds: ['weather', 'commute', 'calendar'], feeds: ['Actualités'] },
-  { name: 'Actualités', icon: 'newspaper.fill', detail: 'À la une, international, politique, économie', feeds: ['Actualités', 'International', 'Politique', 'Économie'] },
+  { name: 'Actualités', icon: 'newspaper.fill', detail: 'L’essentiel, à la une, international, politique, économie', kinds: ['top'], feeds: ['Actualités', 'International', 'Politique', 'Économie'] },
   { name: 'Sports', icon: 'sportscourt.fill', detail: 'Pointages et nouvelles du sport', kinds: ['sports'], feeds: ['Sports'] },
+  { name: 'Maison', icon: 'house.fill', detail: 'Pannes et pointes, essence, liste à cocher', kinds: ['hydro', 'gas', 'notes'] },
+  { name: 'Serveur', icon: 'gauge', detail: 'Services, mesures, médias', kinds: ['links', 'metrics', 'media'] },
   { name: 'Cinéma et séries', icon: 'film.fill', detail: 'Sorties de la semaine, films, séries', kinds: ['releases'], feeds: ['Films', 'Séries et télé'] },
   { name: 'Techno', icon: 'cpu.fill', detail: 'Techno, intelligence artificielle, jeux vidéo', feeds: ['Techno', 'Intelligence artificielle', 'Jeux vidéo'] },
   { name: 'Culture', icon: 'music.note', detail: 'Culture, musique, livres', feeds: ['Culture', 'Musique', 'Livres'] },
@@ -1303,7 +1472,7 @@ function addPage(sectionID = null, tpl = null) {
     pages().push(page);
     const s = sectionID && section(sectionID);
     if (s) { s.page = page.id; s.column = -1; }
-    if (tpl) state.config.sections.push(...templateSections(tpl).map((x) => ({ ...x, page: page.id })));
+    if (tpl) for (const x of templateSections(tpl)) state.config.sections.push(seedSection({ ...x, page: page.id }, state.config));
   });
   state.page = page.id;
   remember('lookout.page', page.id);
@@ -1414,6 +1583,7 @@ function renderBanner() {
 function setEditing(on) {
   state.editing = on;
   renderAll();
+  if (on) catchUp();   // les cartes en attente se montrent aussi
 }
 
 // --- Annuler ---
@@ -1524,7 +1694,7 @@ const nextSpan = (span) => SPANS[(SPANS.findIndex(([value]) => value === span) +
 /** Nombre d'articles non lus qu'une section a à montrer, au-delà de ceux qui tiennent dans la carte. */
 function unreadIDs(s, skip = skipFor(s)) {
   const articles = state.data.get(s.id)?.articles;
-  return articles ? shownArticles(s, articles, general(), skip, Infinity).filter((a) => !isReadIn(state.readIDs, a)).map((a) => a.id) : [];
+  return articles ? shownArticles(s, articles, general(), skip, Infinity).filter((a) => !isReadIn(state.readIDs, a)).flatMap(idsOf) : [];
 }
 /** Articles « Nouveau » d'une section : parus depuis la dernière visite et pas encore lus (les mêmes que l'étiquette). */
 function newIDs(s) {
@@ -1541,7 +1711,7 @@ function markAllRead(s) {
 /** Marque comme lus tous les articles affichés sur la page courante, toutes sections confondues. */
 function markPageRead() {
   // Doublons compris : sinon un article écarté d'une section referait surface dès que celle d'avant est vidée.
-  const ids = [...new Set(visible().flatMap((s) => unreadIDs(s, null)))];
+  const ids = [...new Set(displayed().flatMap((s) => unreadIDs(s, null)))];
   if (!ids.length) return;
   setRead(ids, true, true);
   showToast(ids.length > 1 ? t('{0} articles marqués comme lus', ids.length) : t('Article marqué comme lu'), undoLabel(), () => setRead(ids, false, true));
@@ -1550,9 +1720,11 @@ function markPageRead() {
 function cardMenu(anchor, s) {
   const payload = state.data.get(s.id);
   // Profil d'un autre : on peut seulement redemander les données.
-  if (app.viewing) return openMenu(anchor, [{ label: 'Mettre à jour maintenant', icon: icon('refresh'), action: () => loadSection(s.id, true) }]);
+  if (app.viewing) return openMenu(anchor, [{ label: 'Mettre à jour maintenant', icon: icon('refresh'), action: () => loadSection(s.id, true) }, payload?.articles && { label: 'Tout voir', icon: icon('list'), action: () => browse(t(s.title), [s]) }]);
   openMenu(anchor, [
+    { label: isFolded(s) ? 'Déplier' : 'Replier', detail: 'Sur cet appareil', icon: icon(isFolded(s) ? 'down' : 'up'), action: () => foldCard(s, !isFolded(s)) },
     !LOCAL_KINDS.has(s.kind) && { label: 'Mettre à jour maintenant', icon: icon('refresh'), action: () => loadSection(s.id, true) },
+    payload?.articles && { label: 'Tout voir', icon: icon('list'), action: () => browse(t(s.title), [s]) },
     payload?.articles && { label: 'Tout marquer comme lu', icon: icon('check-on'), action: () => markAllRead(s) },
     '-',
     { heading: 'Largeur' },
@@ -1595,7 +1767,8 @@ document.addEventListener('lookout:notice', (e) => showNotice(e.detail));
 
 function sourceErrorText(s, payload) {
   const names = new Map([...s.feed.sources, ...s.sports.leagues, ...s.standings.leagues, ...s.calendar.calendars, ...s.hass.entities.map((e) => ({ id: e.id, name: e.name || e.entity })),
-    ...s.stocks.symbols.map((x) => ({ id: x.id, name: x.name || x.symbol })), ...(s.mail?.accounts ?? []).map((x) => ({ id: x.id, name: x.name || x.user })), ...(s.hydro ? HYDRO_PARTS.map(([id, name]) => ({ id, name: t(name) })) : [])].map((x) => [x.id, x.name]));
+    ...s.weather.places, ...s.stocks.symbols.map((x) => ({ id: x.id, name: x.name || x.symbol })), ...(s.mail?.accounts ?? []).map((x) => ({ id: x.id, name: x.name || x.user })), ...(s.hydro ? HYDRO_PARTS.map(([id, name]) => ({ id, name: t(name) })) : []), ...(s.media?.services ?? []).map((x) => ({ id: x.id, name: x.name || t(MEDIA_SERVICES.find(([id]) => id === x.type)?.[1] ?? '') })),
+    ...(s.metrics?.sources ?? []).map((x) => ({ id: x.id, name: x.name || t(METRIC_SOURCES.find(([id]) => id === x.type)?.[1] ?? '') })), ...(s.metrics?.items ?? []).map((x) => ({ id: x.id, name: x.name || x.query })), ...s.releases.shows].map((x) => [x.id, x.name]));
   return Object.entries(payload.sourceErrors ?? {}).map(([id, message]) => `${names.get(id) ?? t('Source')} : ${message}`).sort().join('\n');
 }
 
@@ -1607,7 +1780,7 @@ function countPill(count) {
   return h('span', { class: 'new-count', title: raw(label) }, h('span', { 'aria-hidden': 'true' }, count > 99 ? '99+' : String(count)), h('span', { class: 'sr-only' }, raw(`, ${label}`)));
 }
 /** Articles « Nouveau » d'une page, toutes sections confondues (un article repris par deux sections compte une fois). */
-const newOnPage = (page) => new Set(onPage(page).flatMap(newIDs)).size;
+const newOnPage = (page) => new Set(onPage(page).filter(shownNow).flatMap(newIDs)).size;
 /**
  * Met à jour la pastille de chaque onglet, sans redessiner les onglets (une saisie ou un glisser peut être en cours).
  * Le calcul passe en revue tous les articles de toutes les pages : à l'ouverture, quand les sections arrivent l'une après
@@ -1644,7 +1817,7 @@ function paintCounts() {
 
 function buildCard(s) {
   const payload = state.data.get(s.id), loading = state.loading.has(s.id);
-  const hasContent = payload && (payload.hydro || payload.articles || payload.weather || payload.games || payload.routes || payload.releases || payload.events || payload.entities || payload.quotes || payload.tables || payload.local || payload.links || payload.mail || payload.private);
+  const hasContent = payload && (payload.hydro || payload.gas || payload.media || payload.photos || payload.metrics || payload.articles || payload.weather || payload.games || payload.routes || payload.releases || payload.events || payload.entities || payload.quotes || payload.tables || payload.local || payload.links || payload.mail || payload.private);
   const errors = payload && !payload.links ? sourceErrorText(s, payload) : '';   // l'état d'un service se voit sur sa tuile
 
   const controls = state.editing
@@ -1665,12 +1838,14 @@ function buildCard(s) {
         title: payload?.updatedAt ? t('Mettre à jour maintenant (données de {0})', fmt.time(payload.updatedAt)) : 'Mettre à jour maintenant',
         onClick: () => { if (!isLoading(s.id)) loadSection(s.id, true); } }, icon('refresh')),
       // Profil d'un autre : d'une note ou d'une image, il n'y a rien à redemander.
+      isFolded(s) && h('button', { class: 'icon-btn', 'data-act': 'unfold', 'aria-expanded': 'false', title: 'Déplier', 'aria-label': t('Déplier la section {0}', t(s.title)), onClick: () => foldCard(s, false) }, icon('down')),
       !(app.viewing && LOCAL_KINDS.has(s.kind)) && h('button', { class: 'icon-btn', 'data-act': 'options', 'aria-haspopup': 'menu', 'aria-label': t('Options de la section {0}', t(s.title)),
         title: payload?.updatedAt ? t('Mis à jour {0}', fmt.ago(payload.updatedAt)) : 'Options', 'data-updated': payload?.updatedAt ? String(payload.updatedAt) : null, onClick: (e) => cardMenu(e.currentTarget, s) }, icon('more')),
     ];
 
   let body;
-  if (hasContent) {
+  if (isFolded(s)) body = null;
+  else if (hasContent) {
     body = [cardBody(s, payload, ctx),
       payload.error && h('div', { class: 'note' }, icon('offline'), t('Actualisation impossible : {0}', payload.error))];
   } else if (payload?.error && !loading) {
@@ -1682,9 +1857,10 @@ function buildCard(s) {
       Array.from({ length: (s.kind === 'weather' ? 3 : Math.min(s.maxItems, 5)) * 2 }, () => h('i')));
   }
 
-  const card = h('article', { class: `card${state.editing ? ' editing' : ''}`, 'data-id': s.id, 'aria-label': s.title },
+  const card = h('article', { class: `card${state.editing ? ' editing' : ''}${isFolded(s) ? ' folded' : ''}`, 'data-id': s.id, 'aria-label': s.title },
     h('header', { class: 'card-head' }, badge(s),
-      h('div', { class: 'card-title' }, h('h2', {}, s.title, !state.editing && countPill(newIDs(s).length)), s.kind === 'weather' && h('small', {}, raw(s.weather.locationName))), controls),
+      h('div', { class: 'card-title' }, h('h2', {}, s.title, !state.editing && countPill(newIDs(s).length)), state.editing && s.when.mode !== 'always' ? h('small', { class: 'when-note' }, icon('clock'), raw(whenText(s.when, fmt)))
+        : s.kind === 'weather' && h('small', {}, raw(payload?.weather ? weatherShown(s, payload).name : s.weather.locationName))), controls),
     h('div', { class: 'card-body', inert: state.editing }, body));   // en mode « Organiser », on ne va pas dans le contenu
 
   enableDrag(card, s.id);
@@ -1740,7 +1916,7 @@ function drawPage() {
   renderPages();
   renderBanner();
   updateToolbar();
-  const grid = $('grid'), list = visible(), previous = new Map(cards);
+  const grid = $('grid'), list = displayed(), previous = new Map(cards);
   for (const card of cards.values()) observer.unobserve(card);
   cards.clear();
   for (const s of list) cards.set(s.id, freshCard(s, previous.get(s.id)));
@@ -1749,10 +1925,14 @@ function drawPage() {
   if (elements.length !== grid.children.length || elements.some((card, i) => grid.children[i] !== card)) grid.replaceChildren(...elements);
   for (const card of elements) observer.observe(card);
 
-  const empty = $('empty');
+  drawLater(list);
+  const empty = $('empty'), waitingCards = visible().length;
   empty.hidden = list.length > 0;
   if (!list.length) {
-    if (app.viewing) empty.replaceChildren(h('div', { class: 'error-state' }, h('span', {}, 'Ce profil n’affiche aucune section sur cette page.')));
+    if (waitingCards) empty.replaceChildren(h('div', { class: 'error-state' }, h('h2', { style: { margin: '0', color: 'var(--text)' } }, 'Rien à signaler'),
+      h('span', {}, tn(waitingCards, 'La carte de cette page s’affichera au bon moment.', 'Les {0} cartes de cette page s’afficheront au bon moment.')),
+      !app.display && h('div', {}, h('button', { class: 'btn', onClick: () => { peeking = currentPage(); renderAll(); catchUp(); } }, icon('show'), 'Les voir quand même'))));
+    else if (app.viewing) empty.replaceChildren(h('div', { class: 'error-state' }, h('span', {}, 'Ce profil n’affiche aucune section sur cette page.')));
     else if (state.editing) empty.replaceChildren(h('div', { class: 'error-state drop-here' }, h('h2', { style: { margin: '0', color: 'var(--text)' } }, 'Cette page est vide'),
       h('span', {}, 'Cliquez sur un type de section ci-dessus, ou glissez-le ici.')));
     else empty.replaceChildren(h('div', { class: 'error-state' }, h('h2', { style: { margin: '0', color: 'var(--text)' } }, pages().length > 1 ? 'Cette page est vide' : 'Votre tableau de bord est vide'),
@@ -1946,7 +2126,7 @@ function moveNew(e) {
   if (!d.active) {
     if (Math.hypot(d.x - d.startX, d.y - d.startY) < 6) return;
     d.active = true;
-    if (!metrics.columnWidth || frames.size !== visible().length) layout();
+    if (!metrics.columnWidth || frames.size !== cards.size) layout();
     d.ghost = h('div', { class: 'pal ghost' }, badge({ icon: d.item.icon, colorHex: d.item.color }, true), h('span', {}, d.item.label));
     document.body.append(d.ghost);
     document.body.classList.add('is-dragging');
@@ -1999,7 +2179,7 @@ function layout() {
   Object.assign(metrics, { columns, columnWidth, gap });
   const heights = new Array(columns).fill(0);
   frames.clear();
-  const items = visible().map((s) => ({ s, card: cards.get(s.id), span: Math.min(Math.max(1, s.span), columns) })).filter((x) => x.card);
+  const items = visible().filter((s) => cards.has(s.id)).map((s) => ({ s, card: cards.get(s.id), span: Math.min(Math.max(1, s.span), columns) })).filter((x) => x.card);
   for (const item of items) item.card.style.width = `${columnWidth * item.span + gap * (item.span - 1)}px`;
   for (const { s, card, span } of items) {
     let col, y;
@@ -2037,7 +2217,7 @@ const app = {
   viewing: null,   // { id, name } quand un administrateur consulte le profil d'un autre, en lecture seule
   version: '',
   build: '',
-  state, commit, withUndo, saveNow, loadSection, refreshAll, restartTimer, renderAll, currentPage,
+  state, commit, withUndo, saveNow, loadSection, refreshAll, restartTimer, renderAll, currentPage, openNotices: () => noticesDialog(),
   /** Réglages remplacés d'un coup (importation, réinitialisation, retour à une version) ; `message` : on propose d'annuler. */
   async replaceConfig(answer, message = '') {
     const { before, ...kept } = answer;
@@ -2080,8 +2260,11 @@ function renderUserButton() {
   button.textContent = app.user.name.charAt(0).toUpperCase();
   button.setAttribute('aria-haspopup', 'menu');
   const update = app.sharedKeys?.update;
-  button.title = update ? t('{0} — Lookout {1} est disponible', app.user.name, update.version) : app.user.name;
+  const unseen = app.viewing ? 0 : state.unseen, news = unseen ? tn(unseen, '{0} nouvelle notification', '{0} nouvelles notifications') : '';
+  button.title = [update ? t('{0} — Lookout {1} est disponible', app.user.name, update.version) : app.user.name, news].filter(Boolean).join(' — ');
+  button.setAttribute('aria-label', [t('Compte'), news].filter(Boolean).join(', '));
   button.classList.toggle('has-update', Boolean(update));
+  button.classList.toggle('has-news', unseen > 0);
   // Sur un téléphone, la barre ne garde que l'essentiel : le reste se trouve dans ce menu (voir app.css, « Téléphone »).
   const phone = () => matchMedia('(max-width: 560px)').matches;
   button.onclick = () => openMenu(button, app.viewing ? [
@@ -2093,7 +2276,9 @@ function renderUserButton() {
     { heading: app.user.name },
     app.sharedKeys?.update && { label: t('Lookout {0} est disponible', app.sharedKeys.update.version), detail: 'Voir ce qui change', icon: icon('download'), action: () => window.open(app.sharedKeys.update.url, '_blank', 'noopener') },
     app.sharedKeys?.update && '-',
-    phone() && state.saved.length > 0 && { label: t('À lire plus tard ({0})', state.saved.length), icon: sfIcon('bookmark.fill'), action: savedDialog },
+    phone() && { label: state.saved.length ? t('À lire plus tard ({0})', state.saved.length) : 'À lire plus tard', icon: sfIcon('bookmark.fill'), action: savedDialog },
+    phone() && displayed().some(hasArticles) && { label: 'Tout voir sur cette page', icon: icon('list'), action: browsePage },
+    { label: state.unseen ? t('Notifications ({0})', state.unseen) : 'Notifications', icon: icon('bell'), action: noticesDialog },
     { label: 'Historique de lecture', icon: icon('history'), action: historyDialog },
     phone() && { label: 'Organiser', icon: icon('grid'), action: () => setEditing(!state.editing) },
     phone() && { label: 'Réglages', icon: icon('gear'), action: () => openSettings(app) },
@@ -2110,7 +2295,7 @@ function renderUserButton() {
 // --- Raccourcis clavier ---
 // Le troisième élément marque les raccourcis à une seule touche, qu'on peut désactiver.
 const SHORTCUTS = [[['/'], 'Rechercher dans les articles et les agendas', true], [['⌘', 'K'], 'Rechercher (Ctrl+K sous Windows et Linux)'], [['R'], 'Actualiser les sections', true],
-  [['E'], 'Organiser le tableau de bord', true], [['M'], 'Tout marquer comme lu sur la page', true], [['L'], 'Ouvrir « À lire plus tard »', true], [['H'], 'Ouvrir l’historique de lecture', true], [['J', 'K'], 'Article suivant ou précédent', true], [['O'], 'Ouvrir l’article', true], [['V'], 'Lire l’article ici', true], [['S'], 'Garder l’article, ou le retirer', true], [['U'], 'Marquer l’article comme lu ou non lu', true], [['1', '…', '9'], 'Aller à la page de ce rang', true], [['←', '→'], 'Page précédente ou suivante'],
+  [['E'], 'Organiser le tableau de bord', true], [['T'], 'Tout voir sur la page', true], [['M'], 'Tout marquer comme lu sur la page', true], [['L'], 'Ouvrir « À lire plus tard »', true], [['H'], 'Ouvrir l’historique de lecture', true], [['N'], 'Ouvrir le journal des notifications', true], [['J', 'K'], 'Article suivant ou précédent', true], [['O'], 'Ouvrir l’article', true], [['V'], 'Lire l’article ici', true], [['S'], 'Garder l’article, ou le retirer', true], [['U'], 'Marquer l’article comme lu ou non lu', true], [['1', '…', '9'], 'Aller à la page de ce rang', true], [['←', '→'], 'Page précédente ou suivante'],
   [['⌘', ','], 'Ouvrir les réglages'], [['?'], 'Afficher cette aide', true], [['Échap'], 'Fermer une fenêtre, quitter le mode affichage']];
 function shortcutsDialog() {
   if (hasOverlay()) return;
@@ -2135,6 +2320,8 @@ $('btn-settings').addEventListener('click', () => openSettings(app));
 $('btn-saved').addEventListener('click', savedDialog);
 $('btn-readall').append(icon('check-on'));
 $('btn-readall').addEventListener('click', markPageRead);
+$('btn-all').append(icon('list'));
+$('btn-all').addEventListener('click', browsePage);
 $('btn-search').append(icon('search'));
 $('btn-search').addEventListener('click', searchDialog);
 $('display-exit').addEventListener('click', stopDisplay);
@@ -2156,17 +2343,20 @@ document.addEventListener('keydown', (e) => {
     if (onTabs) $('pages').querySelector('[aria-current]')?.focus();
   }
   if (!single) return;
+  if (/^[?emtlhnjkosuv]$/.test(e.key)) e.preventDefault();   // la lettre ne s'écrit pas dans le champ d'une fenêtre qui vient de s'ouvrir
   if (e.key === '?') shortcutsDialog();
   if (e.key === 'e' && !app.viewing) setEditing(!state.editing);
   if (e.key === 'm' && !app.viewing) markPageRead();
-  if (e.key === 'l' && state.saved.length && !app.viewing) savedDialog();
+  if (e.key === 't') browsePage();
+  if (e.key === 'l' && !app.viewing) savedDialog();
   if (e.key === 'h' && !app.viewing) historyDialog();
+  if (e.key === 'n') noticesDialog();
   if (e.key === 'j' || e.key === 'k') { e.preventDefault(); stepArticle(e.key === 'j' ? 1 : -1); }
   const here = ['o', 's', 'u', 'v'].includes(e.key) && !app.viewing && focusedArticle();
   if (here && e.key === 'o') document.activeElement.click();
   if (here && e.key === 'v' && readable(here.article)) readArticle(here.article, here.section);
   if (here && e.key === 's' && here.article.link) toggleSaved(here.article, here.section);
-  if (here && e.key === 'u') setRead([here.article.id], !isReadIn(state.readIDs, here.article));
+  if (here && e.key === 'u') setRead(idsOf(here.article), !isReadIn(state.readIDs, here.article));
   if (/^[1-9]$/.test(e.key) && list[Number(e.key) - 1] && list.length > 1) showPage(list[Number(e.key) - 1].id);
 });
 
@@ -2182,7 +2372,7 @@ function takeSection(id, payload) {
   state.data.set(id, payload);
   if (payload.articles) readAtLoad.set(id, new Set(state.readIDs));
   // Servie depuis le cache pendant que le serveur interroge les sources : on revient la chercher sous peu.
-  if (payload.refreshing) setTimeout(() => { if (state.data.get(id) === payload && !state.loading.has(id)) loadSection(id); }, Math.max(1500, payload.nextUpdateAt - Date.now()));
+  if (payload.refreshing) setTimeout(() => { const now = section(id); if (state.data.get(id) === payload && !state.loading.has(id) && now && !asleep(now)) loadSection(id); }, Math.max(1500, payload.nextUpdateAt - Date.now()));
 }
 /**
  * La page telle qu'elle était la dernière fois sur cet appareil, montrée tout de suite : le serveur confirmera ou corrigera. Rien de
@@ -2286,6 +2476,7 @@ async function showKept() {
     catchUp();
     updatePageCounts();
     openAsked();
+    askedToKeep();
   } catch (error) {
     $('empty').hidden = false;
     $('empty').replaceChildren(h('div', { class: 'error-state' }, icon('offline'), h('span', {}, error.message),

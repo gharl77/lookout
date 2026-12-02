@@ -244,14 +244,14 @@ si vous êtes en train de faire quelque chose.
 | Étiquette d'image | Contenu |
 |---|---|
 | `latest` | Dernière version officielle |
-| `2026.12.2` | Une version précise |
+| `2026.12.3` | Une version précise |
 | `test` | Branche de développement, pour essayer avant une version |
 
 ## Ce que contient le dossier de données
 
 | Fichier ou dossier | Contenu |
 |---|---|
-| `users.json` | Comptes : nom, rôle, empreinte du mot de passe (scrypt), clés d'accès (partie publique) |
+| `users.json` | Comptes : nom, rôle, empreinte du mot de passe (scrypt), clés d'accès (partie publique), empreinte de la clé de partage |
 | `sessions.json` | Sessions ouvertes (seule l'empreinte du jeton y est écrite) |
 | `shared-keys.json` | Clés partagées et règles d'accès à la clé Anthropic |
 | `server.json` | Réglages du serveur (adresse, noms à la connexion, avis de nouvelle version) |
@@ -260,6 +260,7 @@ si vous êtes en train de faire quelque chose.
 | `health.json` | État des sources |
 | `push-keys.json` | Clés du serveur pour les notifications |
 | `geocode.json` | Cache des adresses des trajets |
+| `gas.json` | Prix moyen de l'essence des deux dernières semaines, sans adresse |
 | `usual.json` | Durées des trajets surveillés, sans adresse, pour connaître leur durée habituelle |
 | `profiles/<id>/config.json` | Réglages du profil, clés comprises |
 | `seen.json` | Moment où chaque article a été reçu (étiquette *Nouveau*) |
@@ -269,7 +270,8 @@ si vous êtes en train de faire quelque chose.
 | `profiles/<id>/saved.json`, `texts/` | Articles gardés « à lire plus tard », et leur texte |
 | `profiles/<id>/versions/` | Réglages précédents du profil, clés comprises (quarante au plus ; soixante jours, sauf les dix derniers) |
 | `profiles/<id>/history.json` | Articles ouverts (mille au plus, quatre mois) |
-| `profiles/<id>/push.json` | Appareils abonnés aux notifications |
+| `profiles/<id>/push.json` | Appareils abonnés aux notifications, et ce que chacun refuse |
+| `profiles/<id>/notices.json` | Journal des notifications (deux cents au plus, trente jours) |
 | `profiles/<id>/google.json` | Jeton du compte Google relié |
 | `avant-les-comptes/` | Réglages d'avant la version multiutilisateur |
 | `avant-restauration-<date>/` | Données en place avant une restauration |
@@ -300,10 +302,15 @@ Les trois derniers ne sont jamais nettoyés automatiquement : supprimez-les quan
 - **Clés et jetons** : en écriture seule. Le serveur ne les renvoie jamais au navigateur ; ils sont absents des
   exports de profil. Ils sont cachés pendant la saisie, et la page n'en garde rien une fois enregistrés. Ils sont
   enregistrés en clair sur le disque : protégez `/data`. Un jeton (Home Assistant, en-tête
-  d'une API JSON, boîte de courriel, compte CalDAV) ne part que vers le serveur qui l'a déjà accepté ; pour une autre adresse, il faut
+  d'une API JSON, boîte de courriel, compte CalDAV, service de la maison) ne part que vers le serveur qui l'a déjà accepté ; pour une autre adresse, il faut
   le ressaisir. Le mot de passe que contient l'adresse d'un fil ou d'une API (`https://nom:motdepasse@…`) est masqué aussi.
+- **Clé de partage** : celle d'un raccourci qui garde des pages. Elle ne permet qu'une chose, ajouter une page à la liste de son profil ; le
+  serveur n'en garde que l'empreinte, elle suit les mêmes limites d'essais qu'une connexion, et tombe quand un administrateur donne
+  un nouveau mot de passe.
+- **Certificat non reconnu** : accepté service par service (médias, souvenirs, mesures), seulement si la personne le coche. La clé ne suit
+  jamais une redirection vers une autre machine, et les images de ces services sont désignées par un numéro, jamais par un chemin.
 - **Ce que le serveur visite** : les adresses que chaque profil met dans ses sections, y compris sur votre réseau local (services
-  surveillés, caméras, Home Assistant, calendriers, API). Ne créez de profil qu'aux personnes à qui vous feriez confiance sur ce réseau.
+  surveillés, caméras, Home Assistant, calendriers, médias, mesures, API). Ne créez de profil qu'aux personnes à qui vous feriez confiance sur ce réseau.
 - **Lecteur d'article** : il n'ouvre jamais une adresse du réseau local, même atteinte par une redirection.
 - **Notifications** : les adresses d'envoi sont limitées aux services d'Apple, Google, Mozilla et Microsoft.
   Un abonnement est lié à la session de l'appareil et disparaît avec elle.
@@ -322,6 +329,8 @@ Ne publiez pas Lookout directement sur Internet sans HTTPS.
 | « La copie des sauvegardes dans le second dossier a échoué » | Dossier absent, plein ou non accessible en écriture | Vérifier le montage et `sudo chown 1000:1000 /chemin/du/dossier` |
 | « L'adresse du serveur a changé : ressaisissez le jeton » | Adresse modifiée dans une section Home Assistant ou API JSON, une boîte de courriel ou un compte CalDAV | Ressaisir le jeton ou le mot de passe, ou remettre l'ancienne adresse |
 | « Ce site limite les demandes : nouvel essai dans … » | Le site (souvent Reddit ou Google Actualités) n'en accepte que quelques-unes à la fois | Attendre : Lookout reprend de lui-même, et garde les derniers articles |
+| « Certificat non reconnu » dans *Médias*, *Souvenirs* ou *Mesures* | Certificat fait maison (Portainer, par exemple) | Cocher *Accepter un certificat non reconnu* pour ce service |
+| Pas de bouton *Ajouter* dans l'agenda | Calendrier suivi par son adresse, ou compte en lecture seule | Utiliser un compte CalDAV où vous pouvez écrire, ou un calendrier local de Home Assistant |
 | Pas de bouton *Ajouter une clé d'accès* | Adresse sans HTTPS, ou adresse numérique | Ouvrir Lookout par un nom, en HTTPS |
 | Une clé d'accès n'est pas proposée | Créée à une autre adresse | Se connecter par le mot de passe, puis en ajouter une à cette adresse |
 | « Connexion refusée : vérifiez l'utilisateur et le mot de passe d'application » | Mot de passe principal du compte, refusé par Gmail et iCloud | Créer un mot de passe d'application ; Outlook.com n'en accepte aucun |

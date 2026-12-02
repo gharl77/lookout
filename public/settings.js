@@ -2,8 +2,9 @@
 import { h, raw, icon, sfIcon, badge, fmt, SF_NAMES, t, tn, api, passkeysOffered, createPasskey, passkeyDismissed, registerWorker, keepCopy, copyHere, copyOffered, openMenu, openPopover, openDialog, confirmDialog, keepFocus, refill } from './ui.js';
 import { signOut } from './auth.js';
 import { KINDS, SWATCHES, FEED_CATALOG, LEAGUES, PROVIDER_LABELS, REFRESH_CHOICES, template, feedSource, league as newLeague, commuteRoute, calendarSource, REMIND_CHOICES, HYDRO_OFFERS, HYDRO_RADIUS, seedSection, hassEntity, stockSymbol, YOUTUBE_REFRESH, newPage, uuid, SECRET_MASK, MIN_PASSWORD, digestRole,
-  categorySection, youtubeSection, youtubeFeedURL, youtubeChannelID, parseSubscriptions, SUMMARY_MODELS, searcher, completeURL, parseOPML, buildOPML, sectionFromFeeds, movePageIn, removePageFrom, LIMITS, linkItem, imageItem, mailAccount, LOCAL_KINDS } from './shared.js';
+  categorySection, youtubeSection, youtubeFeedURL, youtubeChannelID, parseSubscriptions, SUMMARY_MODELS, searcher, completeURL, parseOPML, buildOPML, sectionFromFeeds, movePageIn, removePageFrom, LIMITS, linkItem, imageItem, mailAccount, LOCAL_KINDS, GLANCE_ITEMS, NOTICE_KINDS } from './shared.js';
 import { searchFeeds, followDialog } from './finder.js';
+import { moreEditors } from './settings-more.js';
 
 let closeCurrent = null, renderCurrent = null;
 /** Réglages changés par un autre appareil : la fenêtre ouverte les montre, sauf si l'on est en train d'y écrire. */
@@ -134,11 +135,13 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       : h('span', { class: 'status-ok', title: 'Source fonctionnelle', role: 'img', 'aria-label': 'Source fonctionnelle' }, icon('check-on'));
   };
 
+  const more = moreEditors({ app, config, commit, render: () => render(), group, line, text, toggle, select, secret, rowControls, statusDot, full, fullNote, completeOn, placeSearch, daysRow, noteView: (note) => noteView(note) });
+
   // --- Éditeur de section ---
   const SPANS = [[1, '1 colonne'], [2, '2 colonnes'], [3, '3 colonnes'], [99, 'Pleine largeur']];
   const INTERVAL_LABELS = { 5: 'Toutes les 5 minutes', 10: 'Toutes les 10 minutes', 15: 'Toutes les 15 minutes', 30: 'Toutes les 30 minutes', 60: 'Toutes les heures', 120: 'Toutes les 2 heures' };
   const intervalLabel = (minutes) => t(INTERVAL_LABELS[minutes] ?? 'Toutes les 30 minutes');
-  const ITEMS_LABEL = { calendar: "Nombre d'événements", feed: "Nombre d'articles", api: "Nombre d'articles", sports: 'Nombre de matchs', commute: 'Nombre de trajets', releases: 'Nombre de sorties', hass: "Nombre d'entités", stocks: 'Nombre de cours', standings: 'Meneurs par catégorie', links: 'Adresses affichées', image: 'Images affichées', notes: 'Éléments affichés', mail: 'Messages affichés', hydro: 'Lignes par rubrique' };
+  const ITEMS_LABEL = { calendar: "Nombre d'événements", feed: "Nombre d'articles", api: "Nombre d'articles", sports: 'Nombre de matchs', commute: 'Nombre de trajets', releases: 'Nombre de sorties', hass: "Nombre d'entités", stocks: 'Nombre de cours', standings: 'Meneurs par catégorie', links: 'Adresses affichées', image: 'Images affichées', notes: 'Éléments affichés', mail: 'Messages affichés', hydro: 'Lignes par rubrique', top: 'Nombre de nouvelles', gas: 'Stations affichées', media: 'Titres par rubrique', metrics: 'Mesures affichées' };
 
   function iconPicker(s) {
     return h('button', { class: 'btn', 'aria-label': 'Choisir une icône', onClick: (e) => openPopover(e.currentTarget, (close) =>
@@ -157,11 +160,12 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       line('Afficher dans le tableau de bord', toggle(s, 'enabled', { label: 'Afficher dans le tableau de bord' })),
       line('Largeur', select(s, 'span', SPANS, { label: 'Largeur' })),
       line('Page', pageSelect(s)),
-      s.kind !== 'weather' && !(s.kind === 'notes' && s.notes.mode === 'note') && line(ITEMS_LABEL[s.kind], stepper(s, 'maxItems', 1, s.kind === 'standings' ? 10 : 40)),
+      !['weather', 'photos'].includes(s.kind) && !(s.kind === 'notes' && s.notes.mode === 'note') && line(ITEMS_LABEL[s.kind], stepper(s, 'maxItems', 1, s.kind === 'standings' ? 10 : 40)),
+      more.whenRows(s),
       // Après le changement, on redemande la section : le serveur applique tout de suite le nouvel intervalle.
       !LOCAL_KINDS.has(s.kind) && line('Interroger les sources', h('span', { onChange: () => app.saveNow().then(() => app.loadSection(s.id)) }, select(s, 'refreshMinutes',
         [[0, t('Par défaut ({0} min)', s.kind === 'feed' && s.feed.youtube ? YOUTUBE_REFRESH : config().general.refreshMinutes)], ...REFRESH_CHOICES.map((m) => [m, intervalLabel(m)])], { label: 'Interroger les sources' }))),
-    ], KINDS[s.kind].detail);
+    ], more.whenNote(s) ?? KINDS[s.kind].detail);
   }
 
   /** Choix de la page d'une section ; la dernière entrée crée une page et y place la section. */
@@ -356,24 +360,25 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     ], "Collez l'adresse d'un site : Lookout trouve son fil. Celle d'un fil RSS, Atom ou JSON, d'un compte Mastodon ou Bluesky, d'un dépôt GitHub ou d'un balado convient aussi. Quelques mots (« Canadiens de Montréal ») donnent un fil d'actualité sur ce sujet. L'ordre des sources sert à alterner les articles.");
   }
 
-  function articleDisplay(s, isFeed) {
-    const o = s.feed;
+  /** `part` : « feed » (fils), « api » ou « top » (L'essentiel, qui a son propre ordre et sa propre période). */
+  function articleDisplay(s, part) {
+    const o = s.feed, isFeed = part !== 'api';
     return [
       group('Affichage', [
         line('Présentation', select(o, 'layout', [['list', 'Liste'], ['headline', 'À la une'], ['grid', 'Vignettes'], ['compact', 'Titres seulement']], { rerender: true, label: 'Présentation' })),
-        isFeed && line('Ordre', select(o, 'ordering', [['newest', "Plus récents d'abord"], ['balanced', 'Alterner entre les sources']], { label: 'Ordre' })),
+        part === 'feed' && line('Ordre', select(o, 'ordering', [['newest', "Plus récents d'abord"], ['balanced', 'Alterner entre les sources'], ...(o.youtube ? [] : [['covered', 'Les plus couvertes d’abord']])], { label: 'Ordre' })),
         o.layout !== 'compact' && line('Images', toggle(o, 'showImages', { label: 'Images' })),
         o.layout !== 'compact' && line(isFeed ? 'Résumé' : 'Sous-titre', toggle(o, 'showSummary', { label: 'Résumé' })),
         isFeed && o.layout !== 'compact' && line('Nom de la source', toggle(o, 'showSource', { label: 'Nom de la source' })),
         line('Heure de publication', toggle(o, 'showTime', { label: 'Heure de publication' })),
       ]),
       group('Filtres', [
-        line('Âge maximal', select(o, 'maxAgeHours', [[0, 'Aucune limite'], [12, '12 heures'], [24, '24 heures'], [48, '48 heures'], [72, '3 jours'], [168, '7 jours']], { label: 'Âge maximal' })),
+        part !== 'top' && line('Âge maximal', select(o, 'maxAgeHours', [[0, 'Aucune limite'], [12, '12 heures'], [24, '24 heures'], [48, '48 heures'], [72, '3 jours'], [168, '7 jours']], { label: 'Âge maximal' })),
         line('Doit contenir', text(o, 'includeKeywords', { placeholder: 'ex. Canadiens, budget', label: 'Doit contenir' })),
         line('Exclure', text(o, 'excludeKeywords', { placeholder: 'ex. horoscope, publicité', label: 'Exclure' })),
         line('Mettre en évidence', text(o, 'highlightKeywords', { placeholder: 'ex. Montréal, grève', label: 'Mettre en évidence' })),
       ], 'Mots-clés séparés par des virgules, recherchés dans le titre et le résumé, sans tenir compte des accents. Un mot de trois lettres ou moins doit être entier ; un plus long compte dès le début d’un mot (tarif : tarifs, tarifaire). Entre guillemets : le mot exact.'),
-      group('Notifications', [
+      part !== 'top' && group('Notifications', [
         line('Notifier les nouveaux articles', toggle(o, 'notify', { label: 'Notifier les nouveaux articles' })),
       ], "Chaque nouvel article qui passe les filtres ci-dessus envoie une notification aux appareils abonnés (Réglages → Notifications). Un toucher sur la notification ouvre l'article. Au-delà de trois nouveautés d'un coup, une seule notification les annonce."),
     ];
@@ -424,15 +429,20 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         line('Lieu actuel', h('span', {}, icon('pin'), ' ', o.locationName)),
         placeSearch((p) => Object.assign(o, { locationName: p.shortLabel, latitude: p.latitude, longitude: p.longitude })),
       ]),
+      more.placesGroup(s),
       group('Affichage', [
+        line('Conditions mesurées à la station la plus proche (au Canada)', toggle(o, 'observed', { label: 'Conditions mesurées à la station la plus proche' })),
+        line('Écart avec hier à la même heure', toggle(o, 'showYesterday', { label: 'Écart avec hier à la même heure' })),
         line('Alertes météo (Environnement Canada)', toggle(o, 'showAlerts', { label: 'Alertes météo' })),
         line('Ressenti, vent, humidité, soleil et UV', toggle(o, 'showDetails', { label: 'Détails', rerender: true })),
         o.showDetails && line('Qualité de l’air', toggle(o, 'showAir', { label: 'Qualité de l’air' })),
         line('Quantités de neige et de pluie', toggle(o, 'showAmounts', { label: 'Quantités de neige et de pluie' })),
         line('Pluie et neige des deux prochaines heures', toggle(o, 'showSoon', { label: 'Pluie et neige des deux prochaines heures' })),
         line('Bouton du radar (au Canada)', toggle(o, 'showRadar', { label: 'Bouton du radar' })),
+        line('Bouton du bulletin d’Environnement Canada', toggle(o, 'showBulletin', { label: 'Bouton du bulletin d’Environnement Canada' })),
         line('Prévisions horaires', toggle(o, 'showHourly', { label: 'Prévisions horaires', rerender: true })),
         o.showHourly && line('Heures affichées', stepper(o, 'hourlyCount', 4, 24)),
+        o.showHourly && line('Courbe des températures', toggle(o, 'showCurve', { label: 'Courbe des températures' })),
         line('Prévisions quotidiennes', toggle(o, 'showDaily', { label: 'Prévisions quotidiennes', rerender: true })),
         o.showDaily && line('Jours affichés', stepper(o, 'dailyCount', 2, 10)),
       ]),
@@ -464,6 +474,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         hass && line('Adresse', text(o, 'hassURL', { placeholder: 'http://homeassistant.local:8123', mono: true, url: true })),
         hass && line('Jeton', secret(o, 'hassToken', { placeholder: "Jeton d'accès longue durée", label: "Jeton d'accès" })),
         !hass && line('Afficher les itinéraires de rechange', toggle(o, 'showAlternates', { label: 'Itinéraires de rechange' })),
+        !hass && line('État des routes, fermetures et chantiers (Québec 511)', toggle(o, 'showRoads', { label: 'État des routes, fermetures et chantiers' })),
       ], o.provider === 'osrm' ? 'OSRM est un service libre, sans données de circulation en direct.'
         : o.provider === 'tomtom' ? 'TomTom tient compte de la circulation en direct. Une fois enregistrée, la clé reste sur le serveur et n\'est plus affichée.'
           : 'Le temps affiché est celui que Waze fournit à Home Assistant. Une fois enregistré, le jeton reste sur le serveur et n\'est plus affiché.'),
@@ -575,9 +586,11 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         line("Résultats d'hier", toggle(o, 'showYesterday', { label: "Résultats d'hier" })),
         line('Matchs de demain', toggle(o, 'showUpcoming', { label: 'Matchs de demain' })),
         line('Logos des équipes', toggle(o, 'showLogos', { label: 'Logos des équipes' })),
+        line('Chaîne de télé', select(o, 'tv', [['CA', 'Au Canada'], ['US', 'Aux États-Unis'], ['', 'Ne pas afficher']], { label: 'Chaîne de télé' })),
+        line('Marqueurs (hockey)', toggle(o, 'showGoals', { label: 'Marqueurs' })),
         line('Classement de mes équipes', toggle(o, 'showStandings', { label: 'Classement de mes équipes' })),
         line('Suivre les matchs en direct (mise à jour chaque minute)', toggle(o, 'liveRefresh', { label: 'Suivre les matchs en direct' })),
-      ]),
+      ], 'Les chaînes et les marqueurs sont ceux de la LNH ; pour les autres ligues, les chaînes sont celles que donne la source. Les notifications de but se choisissent dans Réglages → Notifications.'),
     ];
   }
 
@@ -604,7 +617,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   // --- Sorties : films et séries ---
   function releasesEditor(s) {
     const o = s.releases, shared = app.sharedKeys?.tmdbKey;
-    return [group('Contenu', [
+    return [more.showsGroup(s), group('Contenu', [
       line('Pays', select(o, 'country', [['CA', 'Canada'], ['US', 'États-Unis'], ['FR', 'France'], ['GB', 'Royaume-Uni'], ['BE', 'Belgique'], ['CH', 'Suisse']], { label: 'Pays' })),
       line('Période', select(o, 'days', [[3, '3 jours'], [7, '7 jours'], [14, '14 jours'], [30, '30 jours']], { label: 'Période' })),
       line('Nouvelles saisons de séries', toggle(o, 'showSeries', { label: 'Nouvelles saisons de séries' })),
@@ -686,13 +699,22 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
           { label: 'Compte CalDAV (iCloud, Nextcloud, Stalwart…)', action: () => add('caldav') },
           { label: 'Calendriers de Home Assistant', disabled: !homes.length, action: () => add('hass') }]) }, icon('plus'), 'Ajouter un calendrier'),
         h('button', { class: 'info-btn', title: "Où trouver l'adresse de mon calendrier", 'aria-label': "Où trouver l'adresse de mon calendrier", onClick: calendarHelp }, 'i')),
-    ], ["Lookout lit les calendriers, sans jamais les modifier. L'adresse d'un calendrier et le mot de passe d'un compte ne sont plus affichés une fois enregistrés ; ils restent sur le serveur.",
+    ], ["Lookout ne modifie vos calendriers que si vous y ajoutez un rendez-vous vous-même. L'adresse d'un calendrier et le mot de passe d'un compte ne sont plus affichés une fois enregistrés ; ils restent sur le serveur.",
       !homes.length && 'Pour les calendriers de Home Assistant, ajoutez d’abord une section Home Assistant : sa connexion sert aussi ici.'].filter(Boolean).map((x) => t(x)).join(' ')),
     group('Affichage', [
+      line('Présentation', seg(o, 'view', [['list', 'Liste'], ['month', 'Mois']], { rerender: false })),
       line('Période', select(o, 'days', [[1, "Aujourd'hui"], [2, '2 jours'], [3, '3 jours'], [7, '7 jours'], [14, '14 jours'], [30, '30 jours']], { label: 'Période' })),
       line('Lieu', toggle(o, 'showLocation', { label: 'Lieu' })),
       line("Événements d'aujourd'hui déjà terminés", toggle(o, 'showEnded', { label: "Événements d'aujourd'hui déjà terminés" })),
-    ]),
+      line('Matchs de mes équipes', toggle(o, 'games', { label: 'Matchs de mes équipes' })),
+    ], 'Les matchs sont ceux des équipes choisies dans vos sections Pointages sportifs.'),
+    group('Ajouter', [
+      line('Ajouter un rendez-vous depuis la carte', toggle(o, 'canAdd', { label: 'Ajouter un rendez-vous depuis la carte' })),
+    ], 'Avec un compte CalDAV ou Home Assistant. Un calendrier suivi par son adresse (.ics) ne peut pas être modifié.'),
+    group('Partez à', [
+      line('Adresse de départ', text(o, 'leaveFrom', { placeholder: 'ex. 1 rue Principale, Lévis', label: 'Adresse de départ', max: '200' })),
+      o.leaveFrom.trim() && line('Marge', select(o, 'leaveMargin', [0, 5, 10, 15, 20, 30].map((n) => [n, n === 0 ? 'Aucune' : t('{0} min', n)]), { label: 'Marge' })),
+    ], 'Pour un rendez-vous qui a un lieu, dans les dix-huit prochaines heures : l’heure de partir, dans la carte et en notification. Votre adresse et celle du rendez-vous sont alors envoyées à OpenStreetMap et au service d’itinéraires (TomTom si vous en avez la clé, sinon OSRM). Vide : rien n’est envoyé.'),
     group('Rappels', [
       line('Me rappeler les rendez-vous', select(o, 'remind', REMIND_CHOICES.map((n) => [n, n === 0 ? 'Jamais' : n === 60 ? '1 heure avant' : t('{0} minutes avant', n)]), { label: 'Me rappeler les rendez-vous' })),
     ], 'Une notification avant chaque rendez-vous, sauf ceux d’une journée entière. Un rappel passe même pendant les heures calmes (Réglages → Notifications pour abonner un appareil).')];
@@ -845,6 +867,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     ], "Les symboles sont ceux de Yahoo Finance : « .TO » pour la Bourse de Toronto (SHOP.TO), « =X » pour une paire de devises (USDCAD=X), « ^ » pour un indice (^GSPTSE)."),
     group('Affichage', [
       line('Variation du jour', toggle(o, 'showChange', { label: 'Variation du jour' })),
+      line('Courbe', select(o, 'curve', [['1d', 'La séance'], ['1mo', 'Le dernier mois'], ['', 'Aucune']], { label: 'Courbe' })),
     ], "Cours fournis par Yahoo Finance, sans clé, souvent différés d'une quinzaine de minutes. À titre indicatif seulement : ce service n'est pas garanti et peut cesser de répondre.")];
   }
 
@@ -897,7 +920,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   // --- Notes et listes ---
   function notesEditor(s) {
     const o = s.notes;
-    return group('Contenu', [line('Forme', seg(o, 'mode', [['list', 'Liste à cocher'], ['note', 'Note libre']]))], 'Le contenu s’écrit directement dans la carte, et suit sur tous vos appareils. Passer d’une forme à l’autre garde les deux.');
+    return group('Contenu', [line('Forme', seg(o, 'mode', [['list', 'Liste à cocher'], ['note', 'Note libre']]))], 'Le contenu s’écrit directement dans la carte, et suit sur tous vos appareils. Passer d’une forme à l’autre garde les deux. Dans une liste, le menu « … » d’un élément lui donne une échéance, une répétition et un rappel.');
   }
 
   // --- Courriels non lus ---
@@ -931,7 +954,12 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
 
   function editor(s) {
     return [commonGroup(s),
-      s.kind === 'feed' && [s.feed.youtube ? youtubeSources(s) : feedSources(s), articleDisplay(s, true)],
+      s.kind === 'feed' && [s.feed.youtube ? youtubeSources(s) : feedSources(s), articleDisplay(s, 'feed')],
+      s.kind === 'top' && [more.topEditor(s), articleDisplay(s, 'top'), more.topNotices(s)],
+      s.kind === 'gas' && more.gasEditor(s),
+      s.kind === 'media' && more.mediaEditor(s),
+      s.kind === 'photos' && more.photosEditor(s),
+      s.kind === 'metrics' && more.metricsEditor(s),
       s.kind === 'weather' && weatherEditor(s),
       s.kind === 'hydro' && hydroEditor(s),
       s.kind === 'commute' && commuteEditor(s),
@@ -940,7 +968,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       s.kind === 'image' && imageEditor(s),
       s.kind === 'notes' && notesEditor(s),
       s.kind === 'mail' && mailEditor(s),
-      s.kind === 'api' && [apiEditor(s), articleDisplay(s, false)],
+      s.kind === 'api' && [apiEditor(s), articleDisplay(s, 'api')],
       s.kind === 'releases' && releasesEditor(s),
       s.kind === 'calendar' && calendarEditor(s),
       s.kind === 'standings' && standingsEditor(s),
@@ -1194,8 +1222,9 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       group("Message d'accueil", [
         line("Afficher le message d'accueil", toggle(g, 'showGreeting', { label: "Message d'accueil" })),
         line('Votre prénom', text(g, 'displayName', { placeholder: 'Facultatif', label: 'Votre prénom' })),
-        line("Afficher le coup d'œil (météo et premier trajet)", toggle(g, 'showGlance', { label: "Coup d'œil" })),
-      ]),
+        line("Afficher le coup d'œil", toggle(g, 'showGlance', { label: "Coup d'œil", rerender: true })),
+        g.showGlance && h('div', { class: 'line' }, more.chips(GLANCE_ITEMS, (id) => g.glance.includes(id), (id, on) => { g.glance = GLANCE_ITEMS.map(([x]) => x).filter((x) => (x === id ? on : g.glance.includes(x))); commit(); }, 'Ce que montre le coup d’œil')),
+      ], 'Le coup d’œil prend ce qui compte en ce moment dans toutes vos pages (le trajet, dans la page affichée). Touchez une de ses puces pour aller à sa carte.'),
       copyOffered() && group('Hors connexion', [
         line('Garder une copie sur cet appareil', h('input', { class: 'switch', type: 'checkbox', role: 'switch', checked: copyHere(g), 'aria-label': 'Garder une copie sur cet appareil', onChange: (e) => keepCopy(copyHere(g, e.target.checked)) })),
       ], 'Quand le serveur ne répond pas (panne, avion, métro), Lookout s’ouvre quand même et montre les dernières données reçues, avec leur heure. Ce que vous y changez part dès son retour. Ce choix ne vaut que pour cet appareil ; la copie est effacée quand vous vous déconnectez.'),
@@ -1240,6 +1269,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       group('Historique', [
         line('Garder l’historique de lecture', toggle(g, 'keepHistory', { label: 'Garder l’historique de lecture' })),
       ], 'Les articles que vous ouvrez, pour les retrouver : menu du compte, touche H, ou la recherche. Les mille derniers, quatre mois au plus, sur votre serveur seulement.'),
+      more.keepGroup(),
       group('Lecteur intégré', [
         line('Ouvrir les articles dans Lookout', toggle(g, 'readerDefault', { label: 'Ouvrir les articles dans Lookout' })),
       ], "Le lecteur affiche le texte de l'article sans quitter Lookout. Activé, un clic sur un article l'ouvre dans le lecteur ; sinon, utilisez le bouton en forme de livre sur chaque article. Certains sites réservés aux abonnés ne s'y prêtent pas : un bouton ouvre alors l'article sur le site."),
@@ -1380,7 +1410,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   // --- Notifications sur cet appareil ---
   // L'abonnement est propre à l'appareil (et, sur iPhone, à l'app ajoutée à l'écran d'accueil) ; ce qui
   // déclenche une notification est un réglage du profil, commun à tous ses appareils.
-  const push = { state: 'unknown', note: null };   // unknown | unsupported | insecure | denied | off | on
+  const push = { state: 'unknown', note: null, mute: null };   // unknown | unsupported | insecure | denied | off | on
   const pushRegistration = () => registerWorker();
   /** Abonne cet appareil et l'annonce au serveur. `renew` : remplace l'abonnement en place, s'il est périmé. */
   async function subscribePush(registration, renew = false) {
@@ -1395,6 +1425,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     // Le serveur sait que cet abonnement est périmé : on en crée un neuf (une seule fois).
     if (answer.expired && !renew) return subscribePush(registration, true);
     push.endpoint = subscription.endpoint;
+    push.mute = (await api('/api/push/prefs', { method: 'POST', body: { endpoint: push.endpoint } }).catch(() => null))?.mute ?? null;
     return subscription;
   }
   async function readPushState() {
@@ -1458,20 +1489,30 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       push.state === 'on' && h('div', { class: 'line' }, h('div', {}, note), h('button', { class: 'btn', onClick: test }, sfIcon('bell.fill'), "Envoyer une notification d'essai")),
       push.state !== 'on' && note && h('div', { class: 'line' }, note),
     ], WHY[push.state] ?? "Chaque appareil s'abonne séparément : iPhone, iPad, Mac ou PC. Sur iPhone, Lookout doit d'abord être ajouté à l'écran d'accueil."),
+    push.state === 'on' && push.mute && group('Ce que reçoit cet appareil', [
+      h('div', { class: 'line' }, more.chips(NOTICE_KINDS, (kind) => !push.mute.includes(kind), (kind, on) => {
+        push.mute = on ? push.mute.filter((x) => x !== kind) : [...push.mute, kind];
+        api('/api/push/prefs', { method: 'POST', body: { endpoint: push.endpoint, mute: push.mute } }).catch((error) => { push.note = { text: error.message, ok: false }; render(); });
+      }, 'Ce que reçoit cet appareil')),
+    ], 'Éteignez ce que cet appareil ne doit pas recevoir : le téléphone peut tout annoncer, l’ordinateur seulement vos rendez-vous. Le journal garde tout.'),
+    group('Journal', [
+      line('Ce qui a été annoncé ces trente derniers jours', h('button', { class: 'btn', onClick: () => { closeCurrent?.(); app.openNotices(); } }, icon('bell'), 'Ouvrir le journal')),
+    ], 'Aussi dans le menu du compte, ou avec la touche N. Ce que les heures calmes ont tu y figure.'),
     group('Me prévenir pour', [
       line('Alertes météo', toggle(g, 'notifyAlerts', { label: 'Alertes météo' })),
       line('Nombre de nouveautés sur l’icône et l’onglet', toggle(g, 'showBadge', { label: 'Nombre de nouveautés sur l’icône et l’onglet' })),
       line("Début d'un match de mes équipes", toggle(g, 'notifyGameStart', { label: "Début d'un match" })),
       line("Résultat final d'un match de mes équipes", toggle(g, 'notifyGameEnd', { label: 'Résultat final' })),
+      line('Buts (hockey et soccer)', select(g, 'notifyGoals', [['', 'Aucun'], ['mine', 'Ceux de mes équipes'], ['all', 'Tous ceux de leurs matchs']], { label: 'Buts' })),
       line('Article qui contient un de mes mots-clés suivis', toggle(g, 'notifyKeywords', { label: 'Mots-clés suivis', rerender: true })),
       g.notifyKeywords && line('Mots-clés suivis', text(g, 'highlightKeywords', { placeholder: 'ex. Montréal, tempête', label: 'Mots-clés suivis' })),
-    ], "Lookout surveille vos sections même quand la page est fermée. Pour les matchs, seules les ligues où vous avez choisi des équipes comptent. Les mots-clés suivis sont cherchés dans tous vos fils (sauf YouTube). Le reste se choisit dans les réglages de chaque section : tous ses nouveaux articles, les rappels de l’agenda, la pluie qui approche, les trajets, les services, les pannes d’Hydro-Québec."),
+    ], "Lookout surveille vos sections même quand la page est fermée. Pour les matchs, seules les ligues où vous avez choisi des équipes comptent. Les mots-clés suivis sont cherchés dans tous vos fils (sauf YouTube). Le reste se choisit dans les réglages de chaque section : tous ses nouveaux articles, les grandes nouvelles, les rappels de l’agenda et l’heure de partir, la pluie qui approche, les trajets, les services, les mesures, les pannes d’Hydro-Québec, le prix de l’essence, les séries suivies. Le rappel d’un élément de liste se choisit dans la carte."),
     group('Heures calmes', [
       line('Ne rien envoyer pendant certaines heures', toggle(g, 'quietHours', { label: 'Heures calmes', rerender: true })),
       g.quietHours && line('De', text(g, 'quietStart', { type: 'time', bare: false, label: 'Début des heures calmes' })),
       g.quietHours && line('À', text(g, 'quietEnd', { type: 'time', bare: false, label: 'Fin des heures calmes' })),
       g.quietHours && line('Laisser passer les alertes météo', toggle(g, 'quietAllowAlerts', { label: 'Laisser passer les alertes météo' })),
-    ], "Pendant ces heures, rien n’est envoyé, sauf les rappels de rendez-vous et les alertes de trajet. Ensuite, seul ce qui est encore vrai est annoncé : une alerte, une panne. L’heure est celle du serveur."),
+    ], "Pendant ces heures, rien n’est envoyé, sauf les rappels (rendez-vous, échéances) et les alertes de trajet. Ce qui est tu reste dans le journal. Ensuite, seul ce qui est encore vrai est annoncé : une alerte, une panne. L’heure est celle du serveur."),
     group('Résumé du matin', [
       line('Recevoir un résumé chaque matin', toggle(g, 'morningBrief', { label: 'Résumé du matin', rerender: true })),
       g.morningBrief && line('Heure', text(g, 'morningTime', { type: 'time', bare: false, label: 'Heure du résumé du matin' })),
@@ -2030,14 +2071,14 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   const admin = app.user?.role === 'admin';
   const NAV = [
     { title: 'Tableau de bord', items: [
-      ['sections', 'Sections et pages', () => icon('grid'), 'cartes fils rss météo trajets sports youtube sorties résumé agenda calendrier classements statistiques meneurs standings leaders home assistant domotique bourse devises actions stocks currencies hydro-québec pannes électricité caldav icloud nextcloud rendez-vous rappels pluie neige radar liens services surveillance images caméras webcam notes listes épicerie courriels imap jmap balados opml api json onglets ajouter supprimer cards feeds weather calendar reminders outages power rain snow links monitoring cameras lists mail podcasts tabs pages add'],
+      ['sections', 'Sections et pages', () => icon('grid'), 'cartes fils rss météo trajets sports youtube sorties résumé agenda calendrier classements statistiques meneurs standings leaders home assistant domotique bourse devises actions stocks currencies hydro-québec pannes électricité caldav icloud nextcloud rendez-vous rappels pluie neige radar liens services surveillance images caméras webcam notes listes épicerie échéances courriels imap jmap balados opml api json onglets ajouter supprimer l’essentiel essence médias sonarr radarr emby jellyfin seerr immich souvenirs photos mesures prometheus pi-hole portainer séries suivies heures d’affichage cards top stories gas media memories metrics followed shows due dates display hours feeds weather calendar reminders outages power rain snow links monitoring cameras lists mail podcasts tabs pages add'],
       ['appearance', 'Apparence', () => icon('sliders'), 'thème sombre clair couleur accent densité colonnes arrière-plan taille du texte téléphone onglets en bas glisser theme dark light color density columns text size phone tabs bottom swipe'],
       ['display', 'Mode affichage', () => sfIcon('desktopcomputer'), 'écran mural télé plein écran wall screen tv kiosk'] ] },
     { title: 'Préférences', items: [
-      ['general', 'Général', () => icon('gear'), 'langue unités prénom accueil intervalle mise à jour clavier raccourcis touches copie hors connexion language units greeting refresh keyboard shortcuts keys offline copy'],
-      ['reading', 'Lecture et filtres', () => sfIcon('newspaper.fill'), 'articles lus lecteur mots masquer évidence mots-clés suivis doublons sujets regroupés historique read reader words hide highlight keywords duplicates topics history'],
+      ['general', 'Général', () => icon('gear'), 'langue unités prénom accueil coup d’œil intervalle mise à jour clavier raccourcis touches copie hors connexion language units greeting glance refresh keyboard shortcuts keys offline copy'],
+      ['reading', 'Lecture et filtres', () => sfIcon('newspaper.fill'), 'articles lus lecteur mots masquer évidence mots-clés suivis doublons sujets regroupés historique garder page raccourci iphone partage favoris read reader words hide highlight keywords duplicates topics history save page shortcut share bookmarklet'],
       ['digest', 'Résumé par courriel', () => sfIcon('bolt.fill'), 'résumé du jour matin courriel email claude anthropic quotidien digest daily summary morning'],
-      ['notifications', 'Notifications', () => sfIcon('bell.fill'), 'alertes matchs articles iphone appareil heures calmes ne pas déranger résumé du matin mots-clés rappels pluie pastille icône alerts games device quiet hours do not disturb morning summary keywords reminders rain badge icon'] ] },
+      ['notifications', 'Notifications', () => sfIcon('bell.fill'), 'alertes matchs articles iphone appareil heures calmes ne pas déranger résumé du matin mots-clés rappels pluie pastille icône buts journal alerts games device quiet hours do not disturb morning summary keywords reminders rain badge icon goals log'] ] },
     { title: 'Compte', items: [
       ['account', 'Mon compte', () => icon('user'), 'mot de passe déconnexion session clé d’accès appareils face id touch id password sign out passkey devices'],
       ['data', 'Mes données', () => icon('drive'), 'exporter importer réinitialiser configuration versions précédentes revenir annuler opml export import reset previous versions undo go back'] ] },

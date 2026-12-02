@@ -4,6 +4,7 @@
   "short_name": "Lookout",
   "start_url": ".",
   "display": "standalone",
+  "share_target": { "action": "./", "method": "GET", "params": { "title": "titre", "text": "texte", "url": "garder" } },
   "background_color": "#1c1c1e",
   "theme_color": "#1c1c1e",
   "icons": [

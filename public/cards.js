@@ -1,12 +1,17 @@
 // Contenu des cartes : articles, météo, pointages, trajets.
 import { h, raw, icon, sfIcon, fmt, t, tn, ago, openMenu, copyText, share, withLinks, webAddresses } from './ui.js';
 import { joinable, joinLink, placeName } from './event.js';
+import { monthView, canAdd } from './month.js';
+import { openDue } from './duedialog.js';
+import { sparkline, mediaView, photosView, metricsView, refreshPhotos } from './cards-more.js';
+import { nextDue, dueState } from './due.js';
+import { dueText } from './useful.js';
 import { clock, progressOf, isPlaying } from './player.js';
 import { caretAfter } from './merge.js';
-import { keywordFinder, youtubeVideoID, WMO_LABELS, present, alertColor, daysAhead, todayOf, completeURL, noteItem, trimNotes, LIMITS, HYDRO_OFFERS } from './shared.js';
+import { keywordFinder, youtubeVideoID, WMO_LABELS, present, articleFilter, alertColor, daysAhead, todayOf, completeURL, noteItem, followedShow, trimNotes, LIMITS, HYDRO_OFFERS, GAS_TYPES } from './shared.js';
 
 /** Mention de la source des données, au bas de la carte : la licence de plusieurs services la demande là où on les montre. */
-const credit = (...links) => h('p', { class: 'credit' }, links.filter(Boolean).flatMap(([label, href], i) => [i > 0 && ' · ', h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, raw(label))]));
+const credit = (...links) => h('p', { class: 'credit' }, links.filter(Boolean).flatMap(([label, href], i) => [i > 0 && ' · ', h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, raw(t(label)))]));
 
 // --- Articles (RSS et API JSON) ---
 
@@ -20,7 +25,7 @@ function highlighted(article, section, general) {
  * Une rangée : le titre est un lien, agrandi à toute la rangée (voir .row-link dans app.css). Les boutons et les autres
  * sources sont à côté de ce lien, jamais dedans : chacun se vise à la souris, au doigt, au clavier ou au lecteur d'écran.
  */
-function articleRow(article, style, section, ctx) {
+export function articleRow(article, style, section, ctx) {
   const o = section.feed;
   const saved = ctx.isSaved(article);
   /** Nom d'un bouton pour un lecteur d'écran : ce qu'il fait, et à quel article. */
@@ -39,7 +44,9 @@ function articleRow(article, style, section, ctx) {
   const read = ctx.isRead(article), fresh = ctx.isNew(article);
   const pill = fresh && h('span', { class: 'new-pill' }, 'Nouveau');
   // Le nom de la source, s'il y en a plusieurs (ou si le fil en réunit lui-même plusieurs, comme Google Actualités).
-  const active = section.kind === 'feed' ? o.sources.filter((s) => s.enabled) : [], showSource = o.showSource && (active.length > 1 || (active.length === 1 && active[0].name !== article.source));
+  const active = section.kind === 'feed' ? o.sources.filter((s) => s.enabled) : [], showSource = o.showSource && (section.kind === 'top' || active.length > 1 || (active.length === 1 && active[0].name !== article.source));
+  // Nouvelle de « L'essentiel » : combien de médias en parlent.
+  const outlets = article.story && h('span', { class: 'a-outlets', title: raw(tn(article.story.articles, '{0} article', '{0} articles')) }, raw(tn(article.story.outlets, '{0} média', '{0} médias')));
   const begun = article.audio ? progressOf(article) : 0;
   const parts = [showSource && article.source && raw(article.source), o.showTime && article.date && ago(article.date), article.duration && raw(begun ? t('reste {0}', clock(article.duration - begun)) : clock(article.duration))].filter(Boolean);
   const meta = parts.length > 0 && parts.flatMap((part, i) => (i ? [' · ', part] : [part]));
@@ -60,7 +67,7 @@ function articleRow(article, style, section, ctx) {
     article.link && (navigator.share ? { label: 'Partager…', icon: icon('share'), action: () => share(article.title, article.link) } : { label: 'Copier le lien', icon: icon('link'), action: () => copyText(article.link) }),
     keep && { label: keepLabel, icon: sfIcon('bookmark.fill'), action: () => ctx.toggleSaved(article, section) },
     '-',
-    { label: read ? 'Marquer comme non lu' : 'Marquer comme lu', icon: icon(read ? 'check-off' : 'check-on'), action: () => ctx.setRead([article.id], !read) },
+    { label: read ? 'Marquer comme non lu' : 'Marquer comme lu', icon: icon(read ? 'check-off' : 'check-on'), action: () => ctx.setRead(article.members ? article.members.map((m) => m.id) : [article.id], !read) },
     ...(ctx.muteSource && section.kind === 'feed' ? ['-',
       active.length > 1 && active.some((s) => s.name === article.source) && { label: t('Masquer {0} dans cette section', article.source), icon: icon('hide'), action: () => ctx.muteSource(article, section) },
       { label: 'Masquer un mot partout…', icon: icon('hide'), action: () => ctx.muteWord() }] : []),
@@ -68,7 +75,7 @@ function articleRow(article, style, section, ctx) {
   const more = style === 'compact' && (reader || keep || listen) && h('button', { class: `row-save row-more${saved ? ' on' : ''}`, type: 'button', 'data-act': 'more', title: 'Actions', 'aria-label': t('Actions pour {0}', article.title),
     'aria-haspopup': 'menu', onClick: (e) => menu(e.currentTarget) }, icon('more'));
   const actions = (reader || keep || listen) && h('span', { class: 'row-actions' }, listen, reader, keep, more);
-  const metaLine = (meta || pill || alsoNote || relatedNote) && h('span', { class: 'a-meta' }, pill, meta, relatedNote || alsoNote);
+  const metaLine = (meta || pill || outlets || alsoNote || relatedNote) && h('span', { class: 'a-meta' }, pill, outlets, meta, relatedNote || alsoNote);
   const foot = (metaLine || actions) && h('span', { class: 'row-foot' }, metaLine, actions);
   const img = (cls) => o.showImages && article.image
     && h('img', { class: cls, src: article.image, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onError: (e) => e.target.remove() });
@@ -99,7 +106,7 @@ function articleRow(article, style, section, ctx) {
     inner = h('div', { class: 'headline row-main' }, img(''), title, summary(true), foot);
   } else if (style === 'compact') {
     inner = h('div', { class: 'compact row-main' }, h('i', { class: 'dot' }), title,
-      pill, o.showTime && article.date && ago(article.date, 'time'), actions);
+      pill, outlets, o.showTime && article.date && ago(article.date, 'time'), actions);
   } else {
     inner = h('div', { class: 'article row-main' }, h('div', { class: 'text' }, title, summary(o.showSummary), foot), img('thumb'));
   }
@@ -119,27 +126,32 @@ function articleRow(article, style, section, ctx) {
 /** Articles affichés par une section. `skip` écarte ceux qu'une section placée avant elle montre déjà ; `limit`
  * remplace le nombre d'articles de la section (pour compter tout ce qu'elle a à montrer, pas seulement ce qui tient). */
 export function shownArticles(section, articles, general, skip = null, limit = Math.max(1, section.maxItems)) {
+  if (section.kind === 'top') return articles.filter(articleFilter({ ...section.feed, maxAgeHours: 0 }, general)).slice(0, limit);   // déjà classés
   // Sujets regroupés : dans une même section, un seul article par sujet (le plus récent).
   const topicOf = topicProvider(section);
   if (topicOf) {
     const seen = new Set();
     articles = [...articles].sort((a, b) => (b.date ?? 0) - (a.date ?? 0)).filter((a) => { const topic = topicOf(a); return topic == null || (seen.has(topic) ? false : (seen.add(topic), true)); });
   }
-  return present(articles, section.feed, section.feed.sources.map((s) => s.name), limit, general, skip, rankProvider(section));
+  return present(articles, section.feed, section.feed.sources.map((s) => s.name), limit, general, skip, rankProvider(section), section.feed.ordering === 'covered' ? coverageProvider(section) : null);
 }
 // Rang des articles d'une section (nouveaux et non lus d'abord), fourni par le tableau de bord ; nul si l'option est coupée.
 // Sujet d'un article (voir topicClusters), fourni par le tableau de bord ; nul si le regroupement est coupé.
 let topicProvider = () => null;
 export function setTopicProvider(fn) { topicProvider = fn; }
+// Nombre de médias qui parlent de la même chose (voir outletsOf), fourni par le tableau de bord.
+let coverageProvider = () => null;
+export function setCoverageProvider(fn) { coverageProvider = fn; }
 let rankProvider = () => null;
 export function setRankProvider(fn) { rankProvider = fn; }
 
 function articleList(section, articles, ctx) {
-  const shown = shownArticles(section, articles, ctx.general, ctx.skipFor?.(section));
-  if (!shown.length) return h('div', { class: 'hint' }, !articles.length ? 'Aucun article pour le moment.'
+  const skip = ctx.skipFor?.(section), all = shownArticles(section, articles, ctx.general, skip, Infinity), shown = all.slice(0, Math.max(1, section.maxItems));
+  if (!shown.length) return h('div', { class: 'hint' }, section.kind === 'top' ? (articles.length ? 'Aucun article ne correspond aux filtres.' : t('Aucune nouvelle n’est reprise par au moins {0} médias pour le moment.', section.top.min)) : !articles.length ? 'Aucun article pour le moment.'
     : shownArticles(section, articles, ctx.general).length ? 'Ses articles figurent tous plus haut sur cette page.' : 'Aucun article ne correspond aux filtres.');
-  const layout = section.feed.layout;
-  return h('div', { class: `rows${layout === 'grid' ? ' grid' : ''}` }, shown.map((a, i) => articleRow(a, layout === 'headline' ? (i === 0 ? 'headline' : 'list') : layout, section, ctx)));
+  const layout = section.feed.layout, rest = all.length - shown.length;
+  return [h('div', { class: `rows${layout === 'grid' ? ' grid' : ''}` }, shown.map((a, i) => articleRow(a, layout === 'headline' ? (i === 0 ? 'headline' : 'list') : layout, section, ctx))),
+    rest > 0 && ctx.browse && h('button', { class: 'see-all', 'data-act': 'all', 'aria-label': t('Tout voir dans la section {0}', t(section.title)), onClick: () => ctx.browse(section) }, h('span', {}, 'Tout voir'), h('small', {}, raw(tn(rest, '{0} autre', '{0} autres'))))];
 }
 
 // --- Météo ---
@@ -153,7 +165,7 @@ export const WMO = {
     if (code === 2) return isDay ? icon('w-cloud-sun', 'wi-mix') : icon('w-cloud-moon', 'wi-moon');
     if (code === 3) return icon('w-cloud', 'wi-cloud');
     if (code === 45 || code === 48) return icon('w-fog', 'wi-cloud');
-    if ([68, 69, 71, 73, 75, 77, 85, 86].includes(code)) return icon('w-snow', 'wi-snow');
+    if ([71, 73, 75, 77, 85, 86].includes(code)) return icon('w-snow', 'wi-snow');
     if (code >= 95) return icon('w-storm', 'wi-storm');
     return icon('w-rain', 'wi-rain');
   },
@@ -193,16 +205,47 @@ function soonView(w, metric, now) {
     h('div', { class: 'w-bars', 'aria-hidden': 'true' }, steps.map((x) => h('i', { title: raw(`${fmt.time(x.time, w.timeZone)} · ${fmt.number(x.mm)} mm`), style: { '--h': wet(x) ? String(Math.max(0.14, Math.min(1, Math.sqrt(x.mm / 2.5))).toFixed(2)) : '0' } }))),
     h('div', { class: 'w-scale', 'aria-hidden': 'true' }, h('span', {}, 'Maint.'), h('span', {}, raw(`+1 ${t('h')}`)), h('span', {}, raw(`+2 ${t('h')}`))));
 }
-function weatherView(section, w, ctx) {
+// Lieu montré dans chaque carte qui en a plusieurs : gardé tant que la page reste ouverte.
+const placeChoice = new Map();   // id de section -> id du lieu
+/** Ce que montre une carte météo : { name, weather, at } du lieu choisi, et `others`, les autres. */
+export function weatherShown(section, payload) {
+  const o = section.weather, all = [{ id: '', name: o.locationName, weather: payload.weather, at: o }, ...(payload.places ?? []).map((p) => { const at = o.places.find((x) => x.id === p.id); return at && { id: p.id, name: at.name || p.name, weather: p.weather, at }; }).filter(Boolean)];
+  const chosen = all.find((x) => x.id === (placeChoice.get(section.id) ?? '')) ?? all[0];
+  return { ...chosen, others: all.filter((x) => x !== chosen) };
+}
+/** Écart avec hier à la même heure, s'il se sent. */
+const sinceYesterday = (diff) => (diff == null ? '' : Math.abs(diff) < 1.5 ? t('comme hier') : diff > 0 ? t('{0}° de plus qu’hier', Math.round(diff)) : t('{0}° de moins qu’hier', Math.round(-diff)));
+/** Les prochaines heures, la température en courbe. */
+function hoursCurve(strip, tz, quantities, inHour) {
+  const temps = strip.map((x) => x.temperature), low = Math.min(...temps), high = Math.max(...temps), span = Math.max(6, high - low), middle = (low + high) / 2, n = strip.length;
+  const y = (v) => 0.5 - (v - middle) / span, points = strip.map((x, i) => [((i + 0.5) / n) * 100, y(x.temperature) * 100]);
+  const line = h('span', { class: 'w-line' });
+  const path = points.map(([a, b]) => `${a.toFixed(2)},${b.toFixed(2)}`).join(' ');   // des nombres seulement
+  line.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon points="${points[0][0].toFixed(2)},140 ${path} ${points.at(-1)[0].toFixed(2)},140"/><polyline points="${path}"/></svg>`;
+  const label = (x, i) => (i === 0 ? t('Maint.') : fmt.hour(x.time, tz));
+  return h('div', { class: 'w-hours', tabindex: '0', role: 'group', 'aria-label': 'Prévisions horaires' }, h('ul', { class: 'sr-only' }, strip.map((x, i) => h('li', {}, raw([label(x, i), WMO.label(x.code), deg(x.temperature), x.pop >= 20 && fmt.percent(x.pop), inHour(x)].filter(Boolean).join(', '))))),
+    h('div', { class: 'w-grid', style: { '--n': String(n) }, 'aria-hidden': 'true' }, strip.map((x, i) => h('small', {}, raw(label(x, i)))), strip.map((x) => h('span', { class: 'w-icon' }, WMO.icon(x.code, x.isDay))),
+      h('div', { class: 'w-curve' }, line, strip.map((x, i) => h('b', { style: { '--x': points[i][0].toFixed(2), '--y': points[i][1].toFixed(2) } }, raw(deg(x.temperature))))),
+      strip.some((x) => x.pop >= 20) && strip.map((x) => h('em', {}, raw(x.pop >= 20 ? fmt.percent(x.pop) : ''))), quantities && strip.map((x) => h('i', {}, raw(inHour(x))))));
+}
+function weatherView(section, payload, ctx) {
+  const shownPlace = weatherShown(section, payload), w = shownPlace.weather;
   const o = section.weather, tz = w.timeZone, now = Date.now();
   const parts = [];
   // Alertes en vigueur (Environnement Canada), les plus graves d'abord ; un clic déplie le texte complet.
   if (o.showAlerts !== false && w.alerts?.length) parts.push(h('div', { class: 'alerts' }, w.alerts.map((a) => alertView(a, tz))));
   const days = daysAhead(w, now), today = todayOf(w, now);
   parts.push(h('div', { class: 'w-now' }, WMO.icon(w.code, w.isDay),
-    h('div', {}, h('div', { class: 'w-temp' }, deg(w.temperature)), h('div', { class: 'w-label' }, WMO.label(w.code))),
+    h('div', { class: 'w-state' }, h('div', { class: 'w-temp' }, deg(w.temperature)), h('div', { class: 'w-label' }, w.observed?.condition ? raw(w.observed.condition) : WMO.label(w.code)),
+      (() => { const said = [w.observed && t('mesuré à {0}', fmt.time(w.observed.at, tz)), o.showYesterday !== false && sinceYesterday(w.yesterday)].filter(Boolean).join(' · '); return said && h('div', { class: 'w-sub', title: w.observed ? raw(t('Station : {0} ({1} km)', w.observed.station, w.observed.km)) : null }, raw(said.charAt(0).toUpperCase() + said.slice(1))); })()),
     today && h('div', { class: 'w-hilo' }, h('span', {}, icon('arrow-up'), ' ', deg(today.high)), h('span', {}, icon('arrow-down'), ' ', deg(today.low)))));
 
+  // Les autres lieux, en une ligne chacun ; un clic montre le sien en entier.
+  if (shownPlace.others.length) parts.push(h('div', { class: 'w-places' }, shownPlace.others.map((p) => {
+    const day = todayOf(p.weather, now), alert = o.showAlerts !== false && p.weather.alerts?.[0], content = [h('span', { class: 'w-place' }, raw(p.name.split(',')[0]), alert && h('span', { class: `w-flag ${alert.color ?? 'grey'}`, title: raw(alert.name), role: 'img', 'aria-label': raw(alert.name) }, icon('warning'))),
+      WMO.icon(p.weather.code, p.weather.isDay), h('b', {}, raw(deg(p.weather.temperature))), day && h('small', {}, raw(`↓ ${deg(day.low)}  ↑ ${deg(day.high)}`))];
+    return ctx?.redraw ? h('button', { class: 'w-other', 'data-act': `lieu-${p.id}`, onClick: () => { placeChoice.set(section.id, p.id); ctx.redraw(section.id); } }, content) : h('div', { class: 'w-other' }, content);
+  })));
   const hours = w.hours.filter((x) => x.time > now - 3600e3), metric = w.waterUnit !== 'po';
   const soon = o.showSoon !== false && soonView(w, metric, now);
   if (soon) parts.push(soon);
@@ -234,7 +277,8 @@ function weatherView(section, w, ctx) {
     const inHour = (x) => { const a = amounts({ snow: x.snow ?? 0, rain: x.water == null ? 0 : rainOf(x, metric) }, w); return a.snow || a.rain; };
     const quantities = o.showAmounts !== false && strip.some(inHour);
     // Défile de côté : au clavier aussi, donc avec le focus (Safari ne le donne pas de lui-même à ce qui défile).
-    parts.push(h('div', { class: 'w-hours', tabindex: '0', role: 'group', 'aria-label': 'Prévisions horaires' }, strip.map((x, i) => h('div', {},
+    if (o.showCurve !== false && strip.length > 3) parts.push(hoursCurve(strip.map((x, i) => (i || now - x.time > 3600e3 ? x : { ...x, temperature: w.temperature })), tz, quantities, inHour));
+    else parts.push(h('div', { class: 'w-hours', tabindex: '0', role: 'group', 'aria-label': 'Prévisions horaires' }, strip.map((x, i) => h('div', {},
       h('small', {}, i === 0 ? 'Maint.' : fmt.hour(x.time, tz)), WMO.icon(x.code, x.isDay), h('b', {}, deg(x.temperature)),
       h('em', {}, x.pop >= 20 ? fmt.percent(x.pop) : ''), quantities && h('i', {}, raw(inHour(x)))))));
   }
@@ -246,13 +290,15 @@ function weatherView(section, w, ctx) {
       const a = (d.low - low) / span, b = (d.high - low) / span, width = Math.max(b - a, 0.06), amount = quantity(d);
       const extra = [...amount, d.gusts >= (metric ? 60 : 37) && t('rafales {0}', `${Math.round(d.gusts)} ${w.windUnit}`)].filter(Boolean);
       return h('div', { class: 'w-day', title: extra.length ? raw(extra.join(' · ')) : null, 'aria-label': [t('{0} : {1}, minimum {2}, maximum {3}', fmt.weekday(d.date, tz, 'long'), WMO.label(d.code), deg(d.low), deg(d.high)), ...extra].join(', ') },
-        h('span', {}, d === today ? 'Auj.' : fmt.weekday(d.date, tz)), WMO.icon(d.code), h('em', {}, raw(amount[0] ?? (d.pop >= 20 ? fmt.percent(d.pop) : ''))),
+        h('span', {}, d === today ? 'Auj.' : fmt.weekday(d.date, tz)), WMO.icon(d.code), amount.length > 1 ? h('em', { class: 'both' }, amount.map((x) => h('span', {}, raw(x)))) : h('em', {}, raw(amount[0] ?? (d.pop >= 20 ? fmt.percent(d.pop) : ''))),
         h('span', { class: 'lo' }, deg(d.low)),
         h('span', { class: 'range' }, h('i', { style: { left: `${a * 100}%`, width: `${width * 100}%`, '--w': `${100 / width}%`, '--x': `${width >= 1 ? 0 : (a / (1 - width)) * 100}%` } })),
         h('span', { class: 'hi' }, deg(d.high)));
     })));
   }
-  parts.push(h('div', { class: 'w-foot' }, w.radar && o.showRadar !== false && ctx?.openRadar && h('button', { class: 'btn small', onClick: () => ctx.openRadar(section, w) }, sfIcon('antenna.radiowaves.left.and.right'), 'Radar'),
+  const buttons = [w.radar && o.showRadar !== false && ctx?.openRadar && h('button', { class: 'btn small', onClick: () => ctx.openRadar({ ...section, weather: { ...o, locationName: shownPlace.name, latitude: shownPlace.at.latitude, longitude: shownPlace.at.longitude } }, w) }, sfIcon('antenna.radiowaves.left.and.right'), 'Radar'),
+    w.bulletin && o.showBulletin !== false && ctx?.openBulletin && h('button', { class: 'btn small', onClick: () => ctx.openBulletin(w.bulletin, tz) }, sfIcon('doc.text.fill'), 'Bulletin')].filter(Boolean);
+  parts.push(h('div', { class: 'w-foot' }, buttons.length > 0 && h('span', { class: 'w-buttons' }, buttons),
     credit(w.source === 'metno' ? ['MET Norway (Yr)', 'https://www.yr.no/'] : ['Open-Meteo', 'https://open-meteo.com/'], w.radar && ['Environnement Canada', 'https://meteo.gc.ca/'])));
   return h('div', { class: 'weather' }, parts);
 }
@@ -310,9 +356,12 @@ function sportsView(section, games, ctx, standings) {
       h('span', {}, raw(t.name)), ['live', 'final'].includes(game.state) && h('b', {}, raw(t.score)));
     const status = game.state === 'scheduled' ? h('span', { class: 'time' }, fmt.time(game.date))
       : h('span', { class: game.state === 'live' ? 'live' : (game.state === 'other' ? 'other' : '') }, raw(game.detail));
+    // Qui a marqué, par équipe : « Suzuki 2, Caufield ».
+    const scorers = (side) => { const counts = new Map(); for (const x of game.goals ?? []) if (x.side === side) counts.set(x.short, (counts.get(x.short) ?? 0) + 1); return [...counts].map(([name, n]) => (n > 1 ? `${name} ${n}` : name)).join(', '); };
+    const goals = section.sports.showGoals !== false && game.goals?.length > 0 && h('div', { class: 'g-goals', title: raw(game.goals.map((x) => `${x.period} ${x.time} — ${x.name} (${x.away}-${x.home})`).join('\n')) }, ['away', 'home'].map((side) => scorers(side) && h('span', {}, h('b', {}, raw(game[side].abbreviation)), raw(` ${scorers(side)}`))));
     out.push(h(game.link ? 'a' : 'div', { class: 'row', href: game.link, target: '_blank', rel: 'noopener noreferrer' },
       h('div', { class: 'game' }, h('div', { class: 'teams' }, team(game.away, game.home), team(game.home, game.away)),
-        h('div', { class: 'g-status' }, status, showLeague && h('small', {}, raw(game.league))))));
+        h('div', { class: 'g-status' }, status, showLeague && h('small', {}, raw(game.league)))), game.tv?.length > 0 && h('div', { class: 'g-tv', title: 'À la télé' }, icon('tv'), raw(game.tv.join(', '))), goals));
   }
   return h('div', { class: 'rows' }, out, table);
 }
@@ -339,30 +388,52 @@ function commuteView(section, results, ctx) {
           r.error ? h('small', { class: 'bad' }, r.error) : [
             h('small', {}, raw(sub), h('span', { 'data-arrival': String(r.duration) }, raw(t('arrivée {0}', fmt.time(Date.now() + r.duration * 1000))))),
             r.notices.map((n) => h('small', { class: 'bad' }, icon('warning'), ' ', raw(n))),
+            section.commute.showRoads !== false && (r.roads ?? []).map((n) => h('small', { class: `road l${n.level}` }, icon('road'), raw(n.text))),
             section.commute.showAlternates && r.alternates.map((a) =>
               h('small', { class: 'alt' }, a.name ? t('ou via {0} · {1}', a.name, fmt.duration(a.duration)) : t('ou autre itinéraire · {0}', fmt.duration(a.duration)))),
           ]),
         !r.error && h('span', { class: 'dur' }, fmt.duration(r.duration))));
-  })), provided && results.some((r) => !r.error) && credit(...provided)];
+  })), provided && results.some((r) => !r.error) && credit(...provided, results.some((r) => r.roads?.length) && ['Québec 511', 'https://www.quebec511.info/'])];
 }
 
 // --- Sorties : films et nouvelles saisons ---
-function releasesView(section, payload) {
-  const list = payload.releases.slice(0, Math.max(1, section.maxItems));
+/** Jour d'un épisode : sa date, ou celle de son heure ici. */
+const episodeDay = (x) => (x.at ? new Date(x.at).setHours(0, 0, 0, 0) : new Date(`${x.day}T00:00`).getTime());
+/** Les séries suivies qui ont un épisode récent ou annoncé ; les autres tiennent en une ligne. */
+function showsView(section, shows, day) {
+  const today = new Date().setHours(0, 0, 0, 0), code = (x) => t('S{0} É{1}', x.season, x.number);
+  const dated = shows.map((x) => { const recent = x.previous && episodeDay(x.previous) >= today - 2 * 864e5 ? x.previous : null, at = recent ?? x.next; return at && { x, at, recent: Boolean(recent), day: episodeDay(at) }; }).filter(Boolean).sort((a, b) => a.day - b.day || (a.at.at ?? 0) - (b.at.at ?? 0));
+  const waiting = shows.filter((x) => !dated.some((d) => d.x === x));
+  return h('div', { class: 'shows' }, dated.slice(0, Math.max(1, section.maxItems)).map(({ x, at, recent, day: when }) => h(x.link ? 'a' : 'div', { class: 'show', href: x.link, target: '_blank', rel: 'noopener noreferrer' },
+    x.image ? h('img', { src: x.image, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onError: (e) => e.target.replaceWith(h('span', { class: 'blank' })) }) : h('span', { class: 'blank' }),
+    h('div', {}, h('span', { class: 'a-title' }, raw(x.name)), h('span', { class: 'a-meta' }, raw([code(at), at.name].filter(Boolean).join(' · '))),
+      h('span', { class: `a-meta${!recent && when - today < 2 * 864e5 ? ' soon' : ''}` }, raw([recent && when < today ? t('paru {0}', day(when)) : day(when), at.at && when >= today && fmt.time(at.at), x.where].filter(Boolean).join(' · ')))))),
+  waiting.length > 0 && h('p', { class: 'a-meta wrap' }, raw(t('Sans date annoncée : {0}', waiting.map((x) => x.name).join(', ')))));
+}
+function releasesView(section, payload, ctx) {
+  const list = payload.releases.slice(0, Math.max(1, section.maxItems)), shows = payload.shows ?? [];
   const day = (ms) => {
     const days = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400e3);
     return days === 0 ? t("aujourd'hui") : days === 1 ? t('demain') : days === -1 ? t('hier')
       : fmt.date(ms, { day: 'numeric', month: 'short' });
   };
+  /** Suivre la série d'une affiche, ou ne plus la suivre. */
+  const follow = (r) => {
+    const show = Number(/^tv-(\d+)-/.exec(r.id)?.[1]), options = () => (ctx.sectionOf?.(section.id) ?? section).releases, on = section.releases.shows.some((x) => x.show === show);
+    if (!show || !ctx.withUndo) return null;
+    return h('button', { class: 'icon-btn follow', type: 'button', 'aria-pressed': String(on), title: on ? 'Ne plus suivre' : 'Suivre cette série', 'aria-label': t(on ? 'Ne plus suivre {0}' : 'Suivre {0}', r.title),
+      onClick: () => ctx.withUndo(t(on ? 'Série retirée : {0}' : 'Série suivie : {0}', r.title), () => { const o = options(); o.shows = on ? o.shows.filter((x) => x.show !== show) : [...o.shows, followedShow(show, r.title, r.image ?? '')].slice(0, LIMITS.shows); }) }, icon(on ? 'check' : 'plus'));
+  };
   return [
-    !list.length && h('div', { class: 'hint' }, 'Aucune sortie dans la période choisie.'),
-    list.length > 0 && h('div', { class: 'rows grid posters' }, list.map((r) => h(r.link ? 'a' : 'div', { class: 'row', href: r.link, target: '_blank', rel: 'noopener noreferrer', title: raw(r.title) },
+    shows.length > 0 && showsView(section, shows, day),
+    !list.length && !shows.length && h('div', { class: 'hint' }, 'Aucune sortie dans la période choisie.'),
+    list.length > 0 && h('div', { class: 'rows grid posters' }, list.map((r) => h('div', { class: 'poster' }, follow(r), h(r.link ? 'a' : 'div', { class: 'row', href: r.link, target: '_blank', rel: 'noopener noreferrer', title: raw(r.title) },
       h('div', { class: 'tile' },
         h('div', { class: 'tile-img' }, r.image && h('img', { src: r.image, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onError: (e) => e.target.remove() })),
         h('span', { class: 'a-title' }, raw(r.title)),
-        h('span', { class: 'a-meta' }, raw([r.kind === 'movie' ? t('Film') : t('Saison {0}', r.season), r.where, r.date && day(r.date)].filter(Boolean).join(' · '))))))),
+        h('span', { class: 'a-meta' }, raw([r.kind === 'movie' ? t('Film') : t('Saison {0}', r.season), r.where, r.date && day(r.date)].filter(Boolean).join(' · ')))))))),
     payload.needsKey && h('div', { class: 'note' }, icon('key'), 'Pour afficher aussi les films, ajoutez une clé TMDB dans les réglages de la section.'),
-    list.length > 0 && credit(section.releases.showSeries !== false && ['TVmaze', 'https://www.tvmaze.com/'], section.releases.showMovies !== false && !payload.needsKey && ['TMDB', 'https://www.themoviedb.org/']),
+    (list.length > 0 || shows.length > 0) && credit((section.releases.showSeries !== false || shows.length > 0) && ['TVmaze', 'https://www.tvmaze.com/'], section.releases.showMovies !== false && !payload.needsKey && ['TMDB', 'https://www.themoviedb.org/']),
   ];
 }
 
@@ -376,23 +447,26 @@ function calendarView(section, payload, ctx) {
   const dayOf = (e) => { const key = e.allDay ? new Date(e.start).toISOString().slice(0, 10) : ymd(new Date(e.start)); return key < today ? today : key; };
   const dayLabel = (key) => (key === today ? t("Aujourd'hui") : key === tomorrow ? t('Demain')
     : fmt.date(Date.parse(`${key}T12:00:00Z`), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }));
-  const list = payload.events.slice(0, Math.max(1, section.maxItems)), days = new Map();
+  // Jour par jour : une journée entière de demain, qui commence à minuit UTC, ne passe pas devant un rendez-vous de ce soir.
+  const list = [...payload.events].sort((a, b) => dayOf(a).localeCompare(dayOf(b)) || Number(b.allDay) - Number(a.allDay) || a.start - b.start).slice(0, Math.max(1, section.maxItems)), days = new Map();
   for (const e of list) { const key = dayOf(e); if (!days.has(key)) days.set(key, []); days.get(key).push(e); }
-  const several = new Set(payload.events.map((e) => e.calendar)).size > 1;
+  const several = new Set(payload.events.map((e) => e.calendar)).size > 1, add = ctx.addEvent && canAdd(section) ? (day) => ctx.addEvent(section, day) : null;
+  if (o.view === 'month') return monthView(section, { events: payload.events, add, interactive: Boolean(ctx.openEvent) });
   return [
     !list.length && h('div', { class: 'hint' }, 'Rien de prévu dans la période choisie.'),
     [...days].map(([key, events]) => h('div', { class: 'agenda-day' },
       h('h3', { class: key === today ? 'today' : null }, dayLabel(key)),
       events.map((e) => {
-        const sub = [several && e.calendar, o.showLocation && placeName(e.location)].filter(Boolean).join(' · '), open = ctx.openEvent;
+        const sub = [several && e.calendar, o.showLocation && placeName(e.location), e.tv?.length > 0 && e.tv.join(', ')].filter(Boolean).join(' · '), open = ctx.openEvent, leave = e.leave && e.leave.at > Date.now() - 10 * 60e3 && e.start > Date.now();
         const content = [h('time', {}, e.allDay ? t('Journée') : (dayOf(e) === ymd(new Date(e.start)) ? fmt.time(e.start) : t('En cours'))),
-          h('span', { class: 'agenda-text' }, h('span', { class: 'a-title' }, e.title ? raw(e.title) : '(sans titre)'), sub && h('span', { class: 'a-meta' }, raw(sub)))];
+          h('span', { class: 'agenda-text' }, h('span', { class: 'a-title' }, e.title ? raw(e.title) : '(sans titre)'), sub && h('span', { class: 'a-meta' }, raw(sub)), leave && h('span', { class: `a-meta leave${e.leave.at < Date.now() + 10 * 60e3 ? ' now' : ''}` }, icon('car'), raw(e.leave.at <= Date.now() ? t('Partez maintenant') : t('Partir à {0}', fmt.time(e.leave.at)))))];
         const title = e.allDay ? null : `${fmt.time(e.start)} – ${fmt.time(e.end)}`;
         return h('div', { class: `agenda-row${!e.allDay && e.end < Date.now() ? ' past' : ''}`, style: { '--c': e.colorHex || section.colorHex } },
           open ? h('button', { class: 'agenda-open', title, 'aria-haspopup': 'dialog', onClick: () => open(e) }, content) : h('div', { class: 'agenda-open', title }, content),
           open && joinable(e) && joinLink(e));
       }))),
     payload.events.length > list.length && h('div', { class: 'a-meta more' }, tn(payload.events.length - list.length, 'et {0} autre', 'et {0} autres')),
+    (ctx.openMonth || add) && h('div', { class: 'card-buttons' }, ctx.openMonth && h('button', { class: 'btn small', 'data-act': 'mois', onClick: () => ctx.openMonth(section, payload.events, add) }, icon('calendar'), 'Mois'), add && h('button', { class: 'btn small', 'data-act': 'ajouter', onClick: () => add(null) }, icon('plus'), 'Ajouter')),
   ];
 }
 
@@ -547,14 +621,15 @@ function refreshCameras() {
 
 // --- Bourse et devises ---
 function stocksView(section, payload) {
-  const lang = document.documentElement.lang;
+  const lang = document.documentElement.lang, curves = Boolean(section.stocks.curve);
   const price = (q) => new Intl.NumberFormat(lang, { minimumFractionDigits: 2, maximumFractionDigits: q.price < 10 ? 4 : 2 }).format(q.price);
   return h('div', { class: 'rows' }, payload.quotes.slice(0, Math.max(1, section.maxItems)).map((q) => {
     const up = q.change > 0, flat = !q.change;
     const pct = q.changePct == null ? '' : `${up ? '+' : flat ? '' : '−'}${fmt.percent(new Intl.NumberFormat(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(q.changePct)))}`;
     return h('a', { class: 'row', href: `https://finance.yahoo.com/quote/${encodeURIComponent(q.symbol)}`, target: '_blank', rel: 'noopener noreferrer',
       title: q.time ? t('Cours de {0}', fmt.ago(q.time)) : null },
-    h('div', { class: 'quote' }, h('div', { class: 'text' }, h('span', { class: 'name' }, raw(q.name)), h('small', {}, raw([q.symbol, q.currency].filter(Boolean).join(' · ')))),
+    h('div', { class: `quote${curves ? ' drawn' : ''}` }, h('div', { class: 'text' }, h('span', { class: 'name' }, raw(q.name)), h('small', {}, raw([q.symbol, q.currency].filter(Boolean).join(' · ')))),
+      curves && (q.curve ? sparkline(q.curve.points, { base: q.curve.base, tone: q.curve.points.at(-1)[1] >= (q.curve.base ?? q.curve.points[0][1]) ? 'up' : 'down', label: section.stocks.curve === '1mo' ? t('Le dernier mois') : t('La séance') }) : h('span', { class: 'spark' })),
       h('b', {}, price(q)),
       section.stocks.showChange !== false && pct && h('span', { class: `delta ${flat ? 'flat' : up ? 'up' : 'down'}`, 'aria-label': t(up ? 'en hausse de {0}' : flat ? 'inchangé' : 'en baisse de {0}', pct.replace(/^[+−]/, '')) }, pct)));
   }));
@@ -605,6 +680,20 @@ function hydroView(section, payload, ctx) {
   ];
 }
 
+// --- Essence ---
+function gasView(section, payload, ctx) {
+  const o = section.gas, { stations, average, trend, count } = payload.gas;
+  if (!stations) return h('div', { class: 'hint' }, h('p', {}, 'Indiquez un lieu pour voir les prix autour de lui.'), ctx.configure && h('button', { class: 'btn small', onClick: () => ctx.configure(section) }, icon('pin'), 'Indiquer un lieu'));
+  if (!stations.length) return [h('div', { class: 'hint' }, t('Aucune station à moins de {0} km.', o.radius)), credit(['Régie de l’énergie du Québec', 'https://regieessencequebec.ca/'])];
+  const price = (c) => `${fmt.number(c, 1)} ¢`, list = [...stations].sort((a, b) => (o.sort === 'distance' ? a.km - b.km : a.price - b.price || a.km - b.km)).slice(0, Math.max(1, section.maxItems)), lowest = Math.min(...stations.map((s) => s.price));
+  const moved = trend && Math.abs(trend.change) >= 0.1 && t(trend.change > 0 ? '{0} de plus que la veille' : '{0} de moins que la veille', price(Math.abs(trend.change)));
+  return [h('p', { class: 'gas-head' }, h('b', {}, GAS_TYPES.find(([id]) => id === o.type)?.[1] ?? ''), h('span', {}, raw([t('moyenne {0}', price(average)), moved].filter(Boolean).join(' · ')))),
+    h('div', { class: 'rows' }, list.map((s) => h('a', { class: 'row', href: `https://maps.apple.com/?${new URLSearchParams({ q: s.brand || s.name, ll: `${s.latitude},${s.longitude}` })}`, target: '_blank', rel: 'noopener noreferrer', title: raw([s.name, s.address].filter(Boolean).join(' · ')) },
+      h('div', { class: 'gas' }, h('div', { class: 'text' }, h('span', { class: 'name' }, raw(s.brand || s.name)), h('small', {}, raw([fmt.distance(s.km * 1000, ctx.general.units), s.address.split(',')[0]].filter(Boolean).join(' · ')))), h('b', { class: s.price === lowest ? 'low' : null }, raw(price(s.price))))))),
+    count > list.length && h('div', { class: 'a-meta more' }, tn(count - list.length, 'et {0} autre', 'et {0} autres')),
+    credit(['Régie de l’énergie du Québec', 'https://regieessencequebec.ca/'])];
+}
+
 // --- Images et caméras ---
 const imageSource = (section, item, moment) => {
   if (item.proxy) return `/api/image?${new URLSearchParams({ section: section.id, id: item.id, at: String(moment) })}`;
@@ -627,6 +716,7 @@ function imageView(section, ctx) {
 /** Remplace chaque image dont le moment est passé. La nouvelle n'apparaît qu'une fois reçue : rien ne clignote. */
 export function refreshImages(sectionOf) {
   refreshCameras();
+  refreshPhotos(sectionOf);
   for (const img of document.querySelectorAll('img[data-image]')) {
     if (!near(img.closest('figure') ?? img)) continue;
     const [id, itemID] = img.dataset.image.split('|'), section = sectionOf(id), item = section?.image?.items.find((x) => x.id === itemID);
@@ -682,6 +772,7 @@ function notesView(section, ctx) {
   const menu = (anchor, item) => {
     const todo = options().items.filter((x) => !x.done), at = todo.findIndex((x) => x.id === item.id);
     openMenu(anchor, [{ label: 'Modifier', icon: icon('edit'), action: () => correct(item) },
+      { label: item.due ? 'Changer l’échéance…' : 'Échéance…', icon: icon('clock'), action: () => openDue(item, (due) => change((o) => { const x = o.items.find((y) => y.id === item.id); if (x) Object.assign(x, due); })) },
       at >= 0 && { label: 'Monter', icon: icon('up'), disabled: at === 0, action: () => shift(item, -1) }, at >= 0 && { label: 'Descendre', icon: icon('down'), disabled: at === todo.length - 1, action: () => shift(item, 1) },
       '-', { label: 'Retirer', icon: icon('close'), action: () => remove(item) }]);
   };
@@ -698,6 +789,13 @@ function notesView(section, ctx) {
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); done(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } });
     return input;
   };
+  /** Coche un élément. S'il se répète, il est reporté à la fois suivante ; un bandeau permet de revenir en arrière. */
+  const tick = (item, done) => {
+    const next = done && nextDue(item);
+    if (!next) return change((o) => { const x = o.items.find((y) => y.id === item.id); if (x) x.done = done; });
+    const put = (o) => { const x = o.items.find((y) => y.id === item.id); if (x) x.due = next; };
+    takeAway(t('Fait : {0}. Prochaine fois : {1}', item.text.slice(0, 40), dueText({ ...item, due: next }, fmt)), put);
+  };
   const draw = () => {
     const items = options().items, todo = items.filter((x) => !x.done), done = items.filter((x) => x.done);
     const keys = (item) => (e) => {
@@ -709,7 +807,9 @@ function notesView(section, ctx) {
         const moved = order.map((id) => o.items.find((x) => x.id === id)).filter(Boolean), ids = new Set(order);
         o.items = o.items.map((x) => (ids.has(x.id) ? moved.shift() ?? x : x));
       })) }, icon('grip')),
-      editing === item.id ? field(item) : h('label', {}, h('input', { type: 'checkbox', checked: item.done, disabled: !canEdit, 'aria-label': raw(item.text), onChange: (e) => change((o) => { const x = o.items.find((y) => y.id === item.id); if (x) x.done = e.target.checked; }) }), h('span', {}, withLinks(item.text))),
+      editing === item.id ? field(item) : h('div', { class: `note-main${item.due && !item.done ? ' dated' : ''}` },
+        h('label', {}, h('input', { type: 'checkbox', checked: item.done, disabled: !canEdit, 'aria-label': raw(item.text), onChange: (e) => tick(item, e.target.checked) }), h('span', {}, withLinks(item.text))),
+        item.due && !item.done && h(canEdit ? 'button' : 'div', { class: `due ${dueState(item)}`, ...(canEdit ? { type: 'button', title: 'Changer l’échéance…', onClick: () => openDue(item, (due) => change((o) => { const x = o.items.find((y) => y.id === item.id); if (x) Object.assign(x, due); })) } : {}) }, dueState(item) === 'late' && h('span', { class: 'sr-only' }, 'En retard : '), raw(dueText(item, fmt)), item.repeat && icon('repeat'), item.remind && icon('bell'))),
       canEdit && h('button', { class: 'icon-btn note-more', title: 'Options', 'aria-label': t('Options de {0}', item.text), 'aria-haspopup': 'menu', onClick: (e) => menu(e.currentTarget, item) }, icon('more')),
       canEdit && h('button', { class: 'icon-btn note-remove', title: 'Retirer', 'aria-label': t('Retirer {0}', item.text), onClick: () => remove(item) }, icon('close')));
     const limit = Math.max(1, section.maxItems);
@@ -855,13 +955,17 @@ export function cardBody(section, payload, ctx) {
   if (payload.links) return linksView(section, payload, ctx);
   if (payload.mail) return mailView(section, payload);
   if (payload.hydro) return hydroView(section, payload, ctx);
-  if (payload.releases) return releasesView(section, payload);
+  if (payload.gas) return gasView(section, payload, ctx);
+  if (payload.releases) return releasesView(section, payload, ctx);
   if (payload.events) return calendarView(section, payload, ctx);
   if (payload.entities) return hassView(section, payload, ctx);
   if (payload.quotes) return stocksView(section, payload);
   if (payload.tables) return leagueView(section, payload, ctx);
   if (payload.articles) return articleList(section, payload.articles, ctx);
-  if (payload.weather) return weatherView(section, payload.weather, ctx);
+  if (payload.weather) return weatherView(section, payload, ctx);
+  if (payload.media) return mediaView(section, payload, ctx);
+  if (payload.photos) return photosView(section, payload, ctx);
+  if (payload.metrics) return metricsView(section, payload);
   if (payload.games) return sportsView(section, payload.games, ctx, payload.standings);
   if (payload.routes) return commuteView(section, payload.routes, ctx);
   return null;

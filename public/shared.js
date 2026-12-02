@@ -1,6 +1,7 @@
 // Modèle de configuration partagé par le serveur et le navigateur.
 
 import { t } from './i18n.js';
+import { tidyDue } from './due.js';
 
 export function uuid() {
   // crypto.randomUUID() n'existe pas hors HTTPS dans le navigateur ; getRandomValues, si.
@@ -13,8 +14,10 @@ export function uuid() {
 
 export const KINDS = {
   feed: { label: 'Fils RSS', detail: 'Articles de un ou plusieurs fils RSS / Atom', icon: 'newspaper.fill', color: '#EF4444', maxItems: 6 },
+  top: { label: 'L’essentiel', detail: 'Les nouvelles dont le plus de médias parlent, dans tous vos fils', icon: 'chart.bar.fill', color: '#EF4444', maxItems: 8 },
   weather: { label: 'Météo', detail: 'Conditions et prévisions (API Open-Meteo)', icon: 'cloud.sun.fill', color: '#0EA5E9', maxItems: 1 },
   commute: { label: 'Trajets', detail: 'Temps de parcours (API OSRM, TomTom ou Home Assistant)', icon: 'car.fill', color: '#10B981', maxItems: 4 },
+  gas: { label: 'Essence', detail: 'Les prix à la pompe autour de vous (Régie de l’énergie du Québec)', icon: 'fuelpump.fill', color: '#0EA5E9', maxItems: 5 },
   sports: { label: 'Pointages sportifs', detail: 'Résultats et matchs à venir (API ESPN, HockeyTech ou API-Sports)', icon: 'sportscourt.fill', color: '#F59E0B', maxItems: 8 },
   standings: { label: 'Classements et statistiques', detail: 'Classement complet et meneurs de vos ligues (ESPN, HockeyTech)', icon: 'trophy.fill', color: '#F59E0B', maxItems: 5 },
   api: { label: 'API JSON', detail: "Liste tirée de n'importe quelle API JSON", icon: 'curlybraces', color: '#8B5CF6', maxItems: 6 },
@@ -23,9 +26,12 @@ export const KINDS = {
   stocks: { label: 'Bourse et devises', detail: 'Cours de titres, d’indices et de devises (Yahoo Finance)', icon: 'chart.line.uptrend.xyaxis', color: '#22C55E', maxItems: 8 },
   hydro: { label: 'Hydro-Québec', detail: 'Pannes près de chez vous, interruptions planifiées et événements de pointe', icon: 'bolt.fill', color: '#F59E0B', maxItems: 4 },
   releases: { label: 'Sorties', detail: 'Films en salle et nouvelles saisons de séries (TMDB, TVmaze)', icon: 'film.fill', color: '#F97316', maxItems: 12 },
+  media: { label: 'Médias', detail: 'Épisodes et films à venir, derniers ajouts, demandes (Sonarr, Radarr, Emby, Jellyfin, Seerr)', icon: 'play.tv.fill', color: '#8B5CF6', maxItems: 8 },
   mail: { label: 'Courriels non lus', detail: 'Derniers messages non lus de vos boîtes (IMAP ou JMAP)', icon: 'envelope.fill', color: '#3B82F6', maxItems: 6 },
   links: { label: 'Liens et services', detail: 'Vos adresses favorites, avec l’état de vos services', icon: 'square.grid.2x2.fill', color: '#6366F1', maxItems: 24 },
+  metrics: { label: 'Mesures', detail: 'Chiffres, jauges et courbes (Prometheus, Pi-hole, Portainer, API JSON)', icon: 'gauge', color: '#6366F1', maxItems: 12 },
   image: { label: 'Images et caméras', detail: 'Webcam, caméra ou image qui se met à jour', icon: 'camera.fill', color: '#64748B', maxItems: 4 },
+  photos: { label: 'Souvenirs', detail: 'Vos photos prises ce jour-là, les autres années (Immich)', icon: 'photo.fill', color: '#F97316', maxItems: 12 },
   notes: { label: 'Notes et listes', detail: 'Une note libre, ou une liste à cocher', icon: 'checklist', color: '#F59E0B', maxItems: 30 },
 };
 /** Sections sans source de données : leur contenu est dans les réglages, ou vient directement de son adresse. */
@@ -273,7 +279,7 @@ export const REFRESH_CHOICES = [5, 10, 15, 30, 60, 120];
  * Intervalle propre à un type de section, en minutes ; 0 = suivre l'intervalle par défaut des réglages.
  * Les pointages et les trajets changent vite : ils sont interrogés plus souvent que les nouvelles.
  */
-export const KIND_REFRESH = { feed: 0, weather: 0, api: 0, commute: 5, sports: 5, releases: 120, calendar: 15, hass: 5, stocks: 15, standings: 60, mail: 5, links: 5, image: 0, notes: 0, hydro: 15 };
+export const KIND_REFRESH = { feed: 0, weather: 0, api: 0, commute: 5, sports: 5, releases: 120, calendar: 15, hass: 5, stocks: 15, standings: 60, mail: 5, links: 5, image: 0, notes: 0, hydro: 15, top: 10, gas: 15, media: 15, photos: 60, metrics: 5 };
 
 export const PROVIDER_LABELS = { espn: 'ESPN', hockeytech: 'HockeyTech', cfl: 'cfl.ca', apisports: 'API-Sports' };
 
@@ -292,7 +298,9 @@ const GENERAL = { displayName: '', showGreeting: true, showGlance: true, appeara
   readerDefault: false,   // un clic sur un article l'ouvre dans le lecteur intégré plutôt que dans un nouvel onglet
   muteKeywords: '', highlightKeywords: '',   // filtres appliqués à tous les fils
   displaySeconds: 30,     // mode affichage : durée de chaque page (0 = ne pas changer de page)
+  glance: ['weather', 'commute', 'event', 'game', 'peak', 'outage', 'service', 'task'],   // ce que montre le coup d'œil
   notifyAlerts: true, notifyGameStart: true, notifyGameEnd: false,   // ce qui déclenche une notification
+  notifyGoals: '',         // buts : aucun, ceux de mes équipes (« mine »), ou tous ceux de leurs matchs (« all »)
   notifyKeywords: false,   // notification quand un article contient un mot-clé suivi (highlightKeywords)
   quietHours: false, quietStart: '22:00', quietEnd: '07:00', quietAllowAlerts: true,   // heures calmes : aucune notification, sauf les alertes météo si on le veut
   morningBrief: false, morningTime: '07:00',   // résumé du matin envoyé en notification
@@ -305,14 +313,30 @@ const FEED = { sources: [], layout: 'list', ordering: 'balanced', showImages: tr
   youtube: false,    // section YouTube : les sources sont des chaînes
   playInline: true,  // un clic sur une vidéo YouTube l'ouvre dans Lookout plutôt que sur youtube.com
   youtubeSync: false, youtubeSyncedAt: 0 };   // chaînes tenues à jour d'après les abonnements du compte Google relié
+/** Ce que le coup d'œil peut montrer, dans l'ordre : [code, nom]. */
+export const GLANCE_ITEMS = [['weather', 'Météo'], ['commute', 'Premier trajet'], ['event', 'Prochain rendez-vous'], ['game', 'Match d’une équipe suivie'], ['peak', 'Événement de pointe'], ['outage', 'Panne de courant'], ['service', 'Service qui ne répond pas'], ['task', 'Échéances du jour']];
+/** Sortes de notifications : [code, nom]. Chaque appareil peut refuser celles qu'il ne veut pas. */
+export const NOTICE_KINDS = [['alert', 'Alertes météo'], ['rain', 'Pluie ou neige qui approche'], ['event', 'Rendez-vous'], ['task', 'Échéances des listes'], ['commute', 'Trajets'], ['hydro', 'Pannes et événements de pointe'], ['service', 'Services surveillés'], ['measure', 'Mesures'],
+  ['match', 'Début et fin des matchs'], ['goal', 'Buts'], ['top', 'Grandes nouvelles'], ['article', 'Nouveaux articles'], ['keyword', 'Mots-clés suivis'], ['show', 'Épisodes des séries suivies'], ['gas', 'Prix de l’essence'], ['brief', 'Résumé du matin']];
+/** Quand une carte s'affiche : toujours, seulement quand elle a quelque chose à dire, ou certains jours à certaines heures. */
+const WHEN = { mode: 'always', start: '06:00', end: '09:30', days: [1, 2, 3, 4, 5] };
+/** Types de section qui savent dire s'ils ont quelque chose à signaler. */
+export const TELLING_KINDS = new Set(['weather', 'commute', 'sports', 'calendar', 'hass', 'hydro', 'links', 'mail', 'notes', 'metrics', 'media', 'photos', 'top', 'gas']);
 const WEATHER = { locationName: 'Montréal, Québec', latitude: 45.5019, longitude: -73.5674, showDetails: true,
   showHourly: true, hourlyCount: 12, showDaily: true, dailyCount: 7, showAlerts: true,
-  showAmounts: true, showAir: true, showRadar: true, showSoon: true, notifyRain: false };   // quantités de neige et de pluie, qualité de l'air, bouton du radar
+  showAmounts: true, showAir: true, showRadar: true, showSoon: true, notifyRain: false,   // quantités de neige et de pluie, qualité de l'air, bouton du radar
+  places: [],         // autres lieux, dans la même carte : [{ id, name, latitude, longitude }]
+  alertPlaces: true,  // leurs alertes font aussi une notification
+  observed: true,     // au Canada, les conditions mesurées à la station la plus proche
+  showBulletin: true, showYesterday: true, showCurve: true };   // bulletin d'Environnement Canada, écart avec hier, courbe des heures
 const COMMUTE = { routes: [], provider: 'osrm', showAlternates: true, tomtomKey: '', hassURL: '', hassToken: '',
+  showRoads: true,   // état des routes, fermetures et chantiers sur le trajet (Québec 511)
   // Notification quand un trajet est plus long que d'habitude d'au moins `alertExtra` minutes, ces jours-là (0 = dimanche), entre ces heures.
   alertOn: false, alertStart: '06:30', alertEnd: '09:00', alertDays: [1, 2, 3, 4, 5], alertExtra: 10 };
 const SPORTS = { leagues: [], showYesterday: true, showUpcoming: true, showLogos: true, apiSportsKey: '',
-  showStandings: true, liveRefresh: true };
+  showStandings: true, liveRefresh: true,
+  tv: 'CA',            // chaînes de télé montrées : celles du Canada, des États-Unis, ou aucune
+  showGoals: true };   // qui a marqué, sous le match
 const API = { url: '', headers: '', itemsPath: '', titlePath: 'title', subtitlePath: '', linkPath: 'url', datePath: '', imagePath: '' };
 
 // Paramètres ajoutés aux liens pour mesurer d'où vient le lecteur : ils ne changent pas la page.
@@ -417,8 +441,9 @@ export function completeURL(text) {
  * Filtre, trie et limite les articles selon les réglages d'affichage de la section.
  * `rank` (facultatif) donne le rang d'un article : 0 = nouveau, 1 = non lu, 2 = déjà lu. Les rangs sont servis l'un
  * après l'autre : tant qu'il reste des nouveaux ou des non lus, ils passent devant les articles lus, même plus récents.
+ * `coverage` (facultatif) donne le nombre de médias qui parlent de la même chose : les plus couverts d'abord.
  */
-export function present(articles, options, sourceOrder, limit, general = {}, skip = null, rank = null) {
+export function present(articles, options, sourceOrder, limit, general = {}, skip = null, rank = null, coverage = null) {
   if (rank) {
     const tiers = [[], [], []];
     for (const a of articles) tiers[rank(a)].push(a);
@@ -427,7 +452,7 @@ export function present(articles, options, sourceOrder, limit, general = {}, ski
     const titles = new Set(), fresh = (a) => { const key = a.title.toLowerCase(); return titles.has(key) ? false : (titles.add(key), true); };
     for (const tier of tiers) {
       if (out.length >= limit) break;
-      out.push(...present(tier.filter((a) => !titles.has(a.title.toLowerCase())), options, sourceOrder, limit - out.length, general, skip).filter(fresh));
+      out.push(...present(tier.filter((a) => !titles.has(a.title.toLowerCase())), options, sourceOrder, limit - out.length, general, skip, null, coverage).filter(fresh));
     }
     return out;
   }
@@ -437,6 +462,7 @@ export function present(articles, options, sourceOrder, limit, general = {}, ski
     const key = a.title.toLowerCase();
     return seen.has(key) ? false : (seen.add(key), true);
   }).sort((a, b) => (b.date ?? 0) - (a.date ?? 0));
+  if (coverage) sorted.sort((a, b) => coverage(b) - coverage(a));   // (le tri garde l'ordre des dates à égalité)
   if (options.ordering !== 'balanced') return sorted.slice(0, limit);
 
   // Alterne entre les sources pour qu'un fil très actif ne monopolise pas la section.
@@ -461,8 +487,12 @@ const STOPWORDS = new Set(('avec pour dans plus sans sous vers chez entre apres 
   + 'mais comme aussi encore deja tres bien alors donc dont quand pourquoi comment quel quelle quels quelles votre notre deux trois nouveau nouvelle nouvelles nouveaux premier premiere '
   + 'face annee annees jour jours depuis pendant veut peut doit vont sera serait etait ete voici voila moins autre autres meme '
   + 'the with from that this have will what when where after before about over into than they their were been more says said your here just could would should first year years '
-  + 'most some there which while being does make made new news video photos live update').split(' '));
-/** Mots significatifs d'un titre : sans accents ni ponctuation, sans mots courants, pluriels ramenés au singulier. */
+  + 'most some there which while being does make made new news video photos live update '
+  // Ce qui se dit de n'importe quel disque, film, jeu ou rabais ; les mois (une date n'est pas un sujet).
+  + 'tour tours tournee announce announces announced launch launches reveals revealed trailer teaser season seasons saison saisons episode episodes review reviews critique best '
+  + 'deal deals sale sales promo code codes coupon coupons north american americain americaine americains '
+  + 'janvier fevrier mars avril juin juillet aout septembre octobre novembre decembre january february march april june july august september october november december').split(' '));
+/** Mots significatifs d'un titre : sans accents ni ponctuation, sans mots courants ni années, pluriels ramenés au singulier. */
 export function topicWords(title) {
   const text = fold(title);
   const words = text.split(/[^a-z0-9]+/);
@@ -470,15 +500,27 @@ export function topicWords(title) {
   const out = new Set(text.match(/\b\d{1,3}-\d{1,3}\b/g) ?? []);
   for (const w of words) {
     if (w.length < 4 && !/^\d{2,}$/.test(w)) continue;
-    if (STOPWORDS.has(w)) continue;
+    if (STOPWORDS.has(w) || /^(19|20)\d\d$/.test(w)) continue;
     out.add(w.length > 4 ? w.replace(/(es|s|x)$/, '') : w);
   }
   return out;
 }
+const TOPIC_MS = 48 * 3600e3;
+const sharedWords = (a, b) => { let n = 0; for (const w of a) if (b.has(w)) n++; return n; };
+/** Les mots qui disent de quoi parle un sujet : ceux d'au moins la moitié de ses titres. */
+function coreOf(members) {
+  if (members.length === 1) return members[0].words;
+  const counts = new Map(), need = Math.max(2, Math.ceil(members.length / 2));
+  for (const { words } of members) for (const w of words) counts.set(w, (counts.get(w) ?? 0) + 1);
+  return new Set([...counts].filter(([, n]) => n >= need).map(([w]) => w));
+}
+/** Deux sujets de la même période ? */
+const sameDays = (a, b) => a.first - b.last < TOPIC_MS && b.first - a.last < TOPIC_MS && Math.max(a.last, b.last) - Math.min(a.first, b.first) < TOPIC_MS * 1.5;
 /**
  * Regroupe les articles qui parlent du même événement d'après leurs titres. Prudent par construction : il faut au
  * moins trois mots significatifs en commun et une forte ressemblance, à moins de deux jours d'écart. Deux titres dans
- * des langues différentes ne se rejoignent donc pas. Renvoie Map(id d'article -> numéro de sujet) pour les seuls
+ * des langues différentes ne se rejoignent donc pas. Les sujets qui ont les mêmes mots au cœur sont ensuite réunis, et les
+ * articles seuls qui les ont aussi s'y ajoutent. Renvoie Map(id d'article -> numéro de sujet) pour les seuls
  * sujets couverts par au moins deux articles d'adresses différentes.
  */
 export function topicClusters(articles) {
@@ -492,7 +534,7 @@ export function topicClusters(articles) {
     let best = -1, bestScore = 0;
     for (const [i, common] of shared) {
       const seed = seeds[i];
-      if (common < 3 || Math.abs((seed.date ?? 0) - (article.date ?? 0)) > 48 * 3600e3) continue;
+      if (common < 3 || Math.abs((seed.date ?? 0) - (article.date ?? 0)) > TOPIC_MS) continue;
       const jaccard = common / (words.size + seed.words.size - common), overlap = common / Math.min(words.size, seed.words.size);
       if ((jaccard >= 0.4 || (common >= 4 && overlap >= 0.6)) && jaccard > bestScore) { best = i; bestScore = jaccard; }
     }
@@ -501,16 +543,68 @@ export function topicClusters(articles) {
       seeds.push({ words, date: article.date, members: [] });
       for (const w of words) { if (!byWord.has(w)) byWord.set(w, []); byWord.get(w).push(best); }
     }
-    seeds[best].members.push(article);
+    seeds[best].members.push({ article, words });
   }
-  seeds.forEach((seed, i) => {
-    if (new Set(seed.members.map((a) => a.link ?? a.id)).size < 2) return;
-    for (const a of seed.members) assigned.set(a.id, i);
-  });
+  const made = (members) => { const dates = members.map((m) => m.article.date ?? 0); return { members, core: coreOf(members), first: Math.min(...dates), last: Math.max(...dates) }; };
+  const several = (seed) => new Set(seed.members.map((m) => m.article.link ?? m.article.id)).size > 1;
+  const groups = seeds.filter(several).map((seed) => made(seed.members)).sort((a, b) => b.members.length - a.members.length);
+  // Un même événement raconté de deux façons donne deux sujets : leurs titres n'ont que les mots du cœur en commun.
+  for (let i = 0; i < groups.length; i++) {
+    for (let j = i + 1; j < groups.length; j++) {
+      const a = groups[i], b = groups[j], small = Math.min(a.core.size, b.core.size);
+      if (small < 3) continue;
+      const common = sharedWords(a.core, b.core);
+      if (common < 3 || common / small < 0.6 || !sameDays(a, b)) continue;
+      groups[i] = made([...a.members, ...b.members]);
+      groups.splice(j, 1);
+      j = i;   // ce sujet a changé : les autres sont revus
+    }
+  }
+  const index = new Map();
+  groups.forEach((g, i) => { if (g.core.size >= 4) for (const w of g.core) { if (!index.has(w)) index.set(w, []); index.get(w).push(i); } });
+  const joined = groups.map(() => []);
+  for (const seed of seeds) {
+    if (several(seed)) continue;
+    const { article, words } = seed.members[0], shared = new Map(), date = article.date ?? 0;
+    for (const w of words) for (const i of index.get(w) ?? []) shared.set(i, (shared.get(i) ?? 0) + 1);
+    let best = -1, bestScore = 0;
+    for (const [i, common] of shared) {
+      const g = groups[i];
+      if (common < 3 || common / g.core.size < 0.75 || !sameDays(g, { first: date, last: date })) continue;
+      const score = common / (words.size + g.core.size - common);
+      if (score > bestScore) { best = i; bestScore = score; }
+    }
+    if (best >= 0) joined[best].push(...seed.members);
+  }
+  groups.forEach((g, i) => { for (const { article } of [...g.members, ...joined[i]]) assigned.set(article.id, i); });
   return assigned;
 }
 
-const CALENDAR = { calendars: [], days: 7, showLocation: true, showEnded: false, remind: 0 };
+/** Nombre de médias qui parlent d'un sujet. Un média, c'est un site ; deux qui publient le même titre n'en font qu'un (texte d'agence, même groupe). */
+export function outletsOf(articles) {
+  const titles = new Set(), outlets = new Set();
+  for (const a of articles) {
+    const outlet = outletOf(a), title = fold(a.title).trim();
+    if (outlets.has(outlet)) { titles.add(title); continue; }
+    if (titles.has(title)) continue;
+    titles.add(title);
+    outlets.add(outlet);
+  }
+  return outlets.size;
+}
+/** Le média d'un article : son site, sinon le nom de sa source (Google Actualités ne donne que sa propre adresse). */
+export function outletOf(article) {
+  let host = '';
+  try { host = new URL(article.link).hostname.toLowerCase(); } catch { /* sans adresse */ }
+  if (!host || /(^|\.)(news\.google\.com|bing\.com|feedproxy\.google\.com)$/.test(host)) return `s:${fold(String(article.source ?? '').split(/ [–-] /)[0])}`;
+  const parts = host.split('.');
+  return parts.slice(parts.length > 2 && /^(co|com|org|net|gov|gc|gouv|qc|on)$/.test(parts.at(-2)) ? -3 : -2).join('.');
+}
+
+const CALENDAR = { calendars: [], days: 7, showLocation: true, showEnded: false, remind: 0, view: 'list',
+  canAdd: true,                            // on peut y ajouter un rendez-vous (compte CalDAV, Home Assistant)
+  games: false,                            // les matchs des équipes suivies y figurent
+  leaveFrom: '', leaveMargin: 10 };        // « Partez à… » : adresse de départ, et minutes de marge
 /** Minutes d'avance offertes pour le rappel d'un rendez-vous (0 : aucun). */
 export const REMIND_CHOICES = [0, 5, 10, 15, 30, 60];
 /**
@@ -530,7 +624,7 @@ export const linkItem = (name = '', url = '') => ({ id: uuid(), name, url, enabl
 const IMAGE = { items: [], seconds: 60 };
 export const imageItem = (name = '', url = '') => ({ id: uuid(), name, url, enabled: true, link: '', proxy: false });
 const NOTES = { mode: 'list', text: '', items: [] };
-export const noteItem = (text = '') => ({ id: uuid(), text, done: false });
+export const noteItem = (text = '') => ({ id: uuid(), text, done: false, due: '', time: '', repeat: '', remind: '' });
 const MAIL = { accounts: [], webmail: '', showSender: true, showPreview: false };
 export const mailAccount = () => ({ id: uuid(), name: '', enabled: true, protocol: 'imap', host: '', port: 993, security: 'tls', user: '', password: '', folder: '' });
 /** Offres d'Hydro-Québec qui comptent des événements de pointe (données ouvertes) : [code, nom]. */
@@ -541,11 +635,56 @@ export const HYDRO_RADIUS = [1, 2, 5, 10, 25, 50];
 const HYDRO = { locationName: '', latitude: null, longitude: null, precise: false, radius: 5, showOutages: true, showPlanned: true, offer: '', notifyOutage: false, notifyPlanned: false, notifyPeak: false };
 /** Un point du Québec (ou tout près) : ailleurs, Hydro-Québec n'a rien à dire. */
 export const inQuebec = (latitude, longitude) => latitude >= 44.9 && latitude <= 62.7 && longitude >= -79.9 && longitude <= -56.9;
-const OWN = { links: LINKS, image: IMAGE, notes: NOTES, mail: MAIL, hydro: HYDRO };
+/** L'essentiel : période, nombre de médias qu'il faut, sections de fils mises à part, et à partir de combien de médias prévenir (0 : jamais). */
+const TOP = { hours: 24, min: 2, exclude: [], notify: 0 };
+export const TOP_HOURS = [6, 12, 24, 48];
+/** Essence : carburants suivis par la Régie de l'énergie : [code, nom]. */
+export const GAS_TYPES = [['regular', 'Ordinaire'], ['super', 'Super'], ['diesel', 'Diesel']];
+export const GAS_RADIUS = [2, 5, 10, 25, 50];
+const GAS = { locationName: '', latitude: null, longitude: null, precise: false, radius: 5, type: 'regular', sort: 'price', notifyBelow: 0 };
+/** Services de la carte « Médias » : [code, nom, adresse habituelle]. */
+export const MEDIA_SERVICES = [['sonarr', 'Sonarr', 'http://192.168.1.10:8989'], ['radarr', 'Radarr', 'http://192.168.1.10:7878'], ['emby', 'Emby', 'http://192.168.1.10:8096'], ['jellyfin', 'Jellyfin', 'http://192.168.1.10:8096'], ['seerr', 'Seerr (Overseerr, Jellyseerr)', 'http://192.168.1.10:5055']];
+const MEDIA = { services: [], days: 7, showUpcoming: true, showAdded: true, showRequests: true };
+export const mediaService = (type = 'sonarr') => ({ id: uuid(), type, name: '', url: '', web: '', key: '', enabled: true, insecure: false });   // `web` : adresse à ouvrir dans le navigateur, si ce n'est pas la même
+const PHOTOS = { url: '', web: '', key: '', insecure: false, seconds: 30, showDate: true };
+export const PHOTO_SECONDS = [0, 10, 30, 60, 300];
+/** D'où viennent les mesures : [code, nom, adresse habituelle]. */
+export const METRIC_SOURCES = [['prometheus', 'Prometheus', 'http://192.168.1.10:9090'], ['pihole', 'Pi-hole', 'http://192.168.1.10'], ['portainer', 'Portainer', 'https://192.168.1.10:9443'], ['json', 'API JSON', 'https://exemple.com/api/valeur']];
+const METRICS = { sources: [], items: [] };
+export const metricSource = (type = 'prometheus') => ({ id: uuid(), type, name: '', url: '', key: '', enabled: true, insecure: false });
+export const metricItem = (source = '', values = {}) => ({ id: uuid(), source, name: '', query: '', unit: '', decimals: 1, display: 'number', min: 0, max: 100, warn: null, alert: null, below: false, notify: false, enabled: true, ...values });
+/** Où en est une mesure par rapport à ses seuils : « ok », « warn » ou « alert ». */
+export function metricState(item, value) {
+  if (!Number.isFinite(value)) return 'ok';
+  const past = (limit) => limit !== null && Number.isFinite(limit) && (item.below ? value <= limit : value >= limit);
+  return past(item.alert) ? 'alert' : past(item.warn) ? 'warn' : 'ok';
+}
+const SCALES = { octets: [1024, ['o', 'Ko', 'Mo', 'Go', 'To', 'Po'], ''], 'octets/s': [1024, ['o', 'Ko', 'Mo', 'Go', 'To'], '/s'], 'bits/s': [1000, ['bit', 'kbit', 'Mbit', 'Gbit'], '/s'] };
+const UNIT_NAMES = { bytes: 'octets', 'bytes/s': 'octets/s', duration: 'durée', duree: 'durée' };   // leurs noms en anglais, ou sans accent
+/** Unités offertes dans les réglages ; Lookout met à l'échelle les octets, les bits et les durées. */
+export const METRIC_UNITS = ['%', '°C', 'W', 'ms', 'octets', 'octets/s', 'bits/s', 'durée'];
+/** Valeur d'une mesure, avec son unité : « 42,5 % », « 3,2 Go », « 12 j 4 h ». `number(n, décimales)` met un nombre en forme. */
+export function metricText(item, value, number) {
+  if (!Number.isFinite(value)) return '—';
+  const unit = item.unit.trim(), code = UNIT_NAMES[unit.toLowerCase()] ?? unit.toLowerCase(), scale = SCALES[code];
+  if (scale) {
+    const [by, names, suffix] = scale;
+    let n = value, i = 0;
+    while (Math.abs(n) >= by && i < names.length - 1) { n /= by; i++; }
+    return `${number(n, i ? Math.max(item.decimals, Math.abs(n) < 10 ? 1 : 0) : 0)}\u00a0${t(names[i])}${suffix}`;
+  }
+  if (code === 'durée') {
+    const s = Math.max(0, Math.round(value)), days = Math.floor(s / 86400), hours = Math.floor((s % 86400) / 3600), minutes = Math.floor((s % 3600) / 60);
+    return days ? t('{0} j {1} h', days, hours) : hours ? t('{0} h {1} min', hours, minutes) : minutes ? t('{0} min', minutes) : t('{0} s', s);
+  }
+  const shown = number(value, item.decimals);
+  return unit === '%' ? t('{0} %', shown) : unit === '°' ? `${shown}°` : unit ? `${shown}\u00a0${unit}` : shown;
+}
+const OWN = { links: LINKS, image: IMAGE, notes: NOTES, mail: MAIL, hydro: HYDRO, top: TOP, gas: GAS, media: MEDIA, photos: PHOTOS, metrics: METRICS };
 /** Intervalles offerts pour une image, en secondes. */
 export const IMAGE_SECONDS = [10, 30, 60, 300, 900, 3600];
 /** Ce qu'une section peut contenir au plus. L'interface s'arrête là et le dit : rien ne se perd sans un mot. */
-export const LIMITS = { links: 60, images: 20, notes: 500, noteItem: 300, note: 20000, mailboxes: 8, entities: 60, symbols: 40 };
+export const LIMITS = { links: 60, images: 20, notes: 500, noteItem: 300, note: 20000, mailboxes: 8, entities: 60, symbols: 40, places: 6, services: 8, metrics: 40, shows: 60, labels: 8 };
 /** Liste pleine : ce qui est déjà coché cède la place, le plus ancien d'abord. Sans élément coché, ce qui dépasse. */
 export function trimNotes(list) {
   const out = [...list];
@@ -554,6 +693,13 @@ export function trimNotes(list) {
 }
 const items = (list, make, max) => (Array.isArray(list) ? list : []).filter((x) => x && typeof x === 'object').map((x) => ({ ...make(), ...x, id: typeof x.id === 'string' && x.id ? x.id : uuid() })).slice(0, max);
 const texts = (obj, keys, max = 500) => { for (const key of keys) obj[key] = String(obj[key] ?? '').slice(0, max); };
+const METRIC = { min: 0, max: 100 };
+/** Un lieu a ses deux coordonnées, ou aucune. */
+function placed(o) {
+  const known = [o.latitude, o.longitude].every((x) => typeof x === 'number' && Number.isFinite(x)) && Math.abs(o.latitude) <= 90 && Math.abs(o.longitude) <= 180;
+  if (!known) o.latitude = o.longitude = null;
+  return known;
+}
 /** Réglages propres aux sections de ces types, complétés et ramenés à ce qui est permis. */
 function ownOptions(s, raw) {
   for (const kind of Object.keys(OWN)) if (kind !== s.kind) delete s[kind];
@@ -569,16 +715,52 @@ function ownOptions(s, raw) {
     if (!IMAGE_SECONDS.includes(o.seconds)) o.seconds = IMAGE.seconds;
   } else if (s.kind === 'notes') {
     o.items = trimNotes(items(o.items, noteItem, 5000));
-    for (const x of o.items) { texts(x, ['text'], LIMITS.noteItem); x.done = x.done === true; }
+    for (const x of o.items) { texts(x, ['text'], LIMITS.noteItem); x.done = x.done === true; tidyDue(x); }
     texts(o, ['text'], LIMITS.note);
     if (!['list', 'note'].includes(o.mode)) o.mode = 'list';
   } else if (s.kind === 'hydro') {
     texts(o, ['locationName'], 120);
-    const placed = [o.latitude, o.longitude].every((x) => typeof x === 'number' && Number.isFinite(x)) && Math.abs(o.latitude) <= 90 && Math.abs(o.longitude) <= 180;
-    if (!placed) o.latitude = o.longitude = null;
+    placed(o);
     if (!HYDRO_RADIUS.includes(o.radius)) o.radius = HYDRO.radius;
     if (!HYDRO_OFFERS.some(([id]) => id === o.offer)) o.offer = '';
     for (const key of ['precise', 'showOutages', 'showPlanned', 'notifyOutage', 'notifyPlanned', 'notifyPeak']) o[key] = o[key] === true;
+  } else if (s.kind === 'top') {
+    if (!TOP_HOURS.includes(o.hours)) o.hours = TOP.hours;
+    o.min = Math.min(6, Math.max(2, Math.round(Number(o.min)) || TOP.min));
+    o.exclude = (Array.isArray(o.exclude) ? o.exclude : []).filter((x) => typeof x === 'string').slice(0, 200);
+    o.notify = [0, 3, 4, 5, 6, 8].includes(o.notify) ? o.notify : 0;
+  } else if (s.kind === 'gas') {
+    texts(o, ['locationName'], 120);
+    placed(o);
+    o.precise = o.precise === true;
+    if (!GAS_RADIUS.includes(o.radius)) o.radius = GAS.radius;
+    if (!GAS_TYPES.some(([id]) => id === o.type)) o.type = GAS.type;
+    if (!['price', 'distance'].includes(o.sort)) o.sort = GAS.sort;
+    o.notifyBelow = Math.min(400, Math.max(0, Math.round((Number(o.notifyBelow) || 0) * 10) / 10));
+  } else if (s.kind === 'media') {
+    o.services = items(o.services, mediaService, LIMITS.services);
+    for (const x of o.services) { texts(x, ['name']); texts(x, ['url', 'web'], 2000); texts(x, ['key'], 4000); x.insecure = x.insecure === true; if (!MEDIA_SERVICES.some(([id]) => id === x.type)) x.type = 'sonarr'; }
+    if (![1, 3, 7, 14, 30].includes(o.days)) o.days = MEDIA.days;
+    for (const key of ['showUpcoming', 'showAdded', 'showRequests']) o[key] = o[key] !== false;
+  } else if (s.kind === 'photos') {
+    texts(o, ['url', 'web'], 2000);
+    texts(o, ['key'], 4000);
+    o.insecure = o.insecure === true;
+    o.showDate = o.showDate !== false;
+    if (!PHOTO_SECONDS.includes(o.seconds)) o.seconds = PHOTOS.seconds;
+  } else if (s.kind === 'metrics') {
+    o.sources = items(o.sources, metricSource, LIMITS.services);
+    for (const x of o.sources) { texts(x, ['name']); texts(x, ['url'], 2000); texts(x, ['key'], 4000); x.insecure = x.insecure === true; if (!METRIC_SOURCES.some(([id]) => id === x.type)) x.type = 'prometheus'; }
+    o.items = items(o.items, metricItem, LIMITS.metrics);
+    for (const x of o.items) {
+      texts(x, ['source', 'name', 'unit'], 80);
+      texts(x, ['query'], 1000);
+      x.decimals = Math.min(4, Math.max(0, Math.round(Number(x.decimals)) || 0));
+      if (!['number', 'gauge', 'curve'].includes(x.display)) x.display = 'number';
+      for (const key of ['min', 'max']) x[key] = Number.isFinite(Number(x[key])) ? Number(x[key]) : METRIC[key];
+      for (const key of ['warn', 'alert']) x[key] = x[key] === null || x[key] === '' || !Number.isFinite(Number(x[key])) ? null : Number(x[key]);
+      for (const key of ['below', 'notify']) x[key] = x[key] === true;
+    }
   } else {
     o.accounts = items(o.accounts, mailAccount, LIMITS.mailboxes);
     for (const x of o.accounts) {
@@ -591,7 +773,7 @@ function ownOptions(s, raw) {
     texts(o, ['webmail']);
   }
 }
-const STOCKS = { symbols: [], showChange: true };
+const STOCKS = { symbols: [], showChange: true, curve: '1d' };   // courbe : du jour, du mois, ou aucune
 export const stockSymbol = (symbol = '', name = '') => ({ id: uuid(), symbol, name, enabled: true });
 /** Heure « HH:MM » valide, sinon la valeur de repli. */
 const clockTime = (value, fallback) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(value)) ? String(value) : fallback);
@@ -630,7 +812,9 @@ export function todayOf(weather, now = Date.now()) {
   const first = daysAhead(weather, now)[0];
   return first && (first.date == null || dayIn(first.date, weather.timeZone) === dayIn(now, weather.timeZone)) ? first : null;
 }
-const RELEASES = { country: 'CA', days: 7, showMovies: true, showSeries: true, tmdbKey: '' };
+const RELEASES = { country: 'CA', days: 7, showMovies: true, showSeries: true, tmdbKey: '',
+  shows: [], notifyShows: false };   // séries suivies (TVmaze) : leurs prochains épisodes
+export const followedShow = (show, name, image = '') => ({ id: uuid(), show, name, image });
 /** « claude-opus-5-5 » -> « Claude Opus 5.5 ». */
 export const modelName = (id) => String(id ?? '').replace(/^claude-([a-z]+)-(\d+)-(\d+).*$/, (m, family, major, minor) => `Claude ${family[0].toUpperCase()}${family.slice(1)} ${major}.${minor}`);
 /** Modèles offerts pour le résumé, du plus capable au plus économique. */
@@ -654,6 +838,7 @@ export function newSection(kind, overrides = {}) {
   const k = KINDS[kind];
   return { id: uuid(), kind, title: k.label, icon: k.icon, colorHex: k.color, enabled: true, span: 1, maxItems: k.maxItems,
     refreshMinutes: KIND_REFRESH[kind],
+    when: clone(WHEN),   // quand la carte s'affiche
     page: '',     // page du tableau de bord (vide = première page)
     column: -1,   // colonne dans la grille ; -1 = pas encore placée à la main (colonne la moins remplie)
     feed: clone(FEED), weather: clone(WEATHER), commute: clone(COMMUTE), sports: clone(SPORTS), api: clone(API),
@@ -792,9 +977,12 @@ export function defaultConfig() {
 
 /** Une section qu'on ajoute commence par ce que les autres savent déjà : Hydro-Québec, le lieu de la météo. */
 export function seedSection(s, config) {
-  if (s.kind !== 'hydro' || s.hydro.latitude !== null) return s;
-  const w = config.sections.find((x) => x.kind === 'weather' && inQuebec(x.weather.latitude, x.weather.longitude))?.weather;
-  if (w) Object.assign(s.hydro, { locationName: w.locationName, latitude: w.latitude, longitude: w.longitude, precise: false });
+  const own = s.kind === 'hydro' ? s.hydro : s.kind === 'gas' ? s.gas : null;
+  if (!own || own.latitude !== null) return s;
+  // L'adresse donnée à l'une sert à l'autre ; à défaut, le lieu de la météo.
+  const known = config.sections.filter((x) => (x.kind === 'hydro' || x.kind === 'gas') && x[x.kind].latitude !== null).map((x) => x[x.kind])[0]
+    ?? config.sections.find((x) => x.kind === 'weather' && inQuebec(x.weather.latitude, x.weather.longitude))?.weather;
+  if (known) Object.assign(own, { locationName: known.locationName, latitude: known.latitude, longitude: known.longitude, precise: known.precise === true });
   return s;
 }
 
@@ -830,6 +1018,8 @@ export function normalize(input) {
   if (!REFRESH_CHOICES.includes(config.general.refreshMinutes)) config.general.refreshMinutes = 30;
   if (!TEXT_SIZES[config.general.textSize]) config.general.textSize = 'normal';
   if (!['bottom', 'top'].includes(config.general.phoneTabs)) config.general.phoneTabs = 'bottom';
+  if (!['', 'mine', 'all'].includes(config.general.notifyGoals)) config.general.notifyGoals = '';
+  config.general.glance = (Array.isArray(config.general.glance) ? config.general.glance : GENERAL.glance).filter((x, i, all) => GLANCE_ITEMS.some(([id]) => id === x) && all.indexOf(x) === i);
   for (const [key, fallback] of [['quietStart', GENERAL.quietStart], ['quietEnd', GENERAL.quietEnd], ['morningTime', GENERAL.morningTime]]) config.general[key] = clockTime(config.general[key], fallback);
   for (const raw of input.sections) {
     if (!raw || !KINDS[raw.kind]) continue;
@@ -839,9 +1029,16 @@ export function normalize(input) {
     if (s.refreshMinutes !== 0 && !REFRESH_CHOICES.includes(s.refreshMinutes)) s.refreshMinutes = KIND_REFRESH[s.kind];
     if (!Number.isInteger(s.column) || s.column < -1 || s.column > 3) s.column = -1;
     if (![1, 2, 3, 99].includes(s.span)) s.span = 1;   // largeurs offertes : 1, 2 ou 3 colonnes, ou pleine largeur
+    s.when = { ...clone(WHEN), ...(raw.when && typeof raw.when === 'object' ? raw.when : {}) };
+    if (!['always', 'useful', 'hours'].includes(s.when.mode) || (s.when.mode === 'useful' && !TELLING_KINDS.has(s.kind))) s.when.mode = 'always';
+    for (const key of ['start', 'end']) s.when[key] = clockTime(s.when[key], WHEN[key]);
+    s.when.days = weekDays(s.when.days, WHEN.days);
     s.feed = { ...FEED, ...(raw.feed ?? {}) };
+    if (!['newest', 'balanced', 'covered'].includes(s.feed.ordering)) s.feed.ordering = FEED.ordering;
     s.feed.sources = (s.feed.sources ?? []).map((x) => ({ ...feedSource('', ''), ...x }));
     s.weather = { ...WEATHER, ...(raw.weather ?? {}) };
+    s.weather.places = items(s.weather.places, () => ({ id: uuid(), name: '', latitude: null, longitude: null }), LIMITS.places).filter(placed);
+    for (const x of s.weather.places) texts(x, ['name'], 120);
     s.commute = { ...COMMUTE, ...(raw.commute ?? {}) };
     // Service inconnu ou retiré : on revient au service sans clé.
     if (!['osrm', 'tomtom', 'hass'].includes(s.commute.provider)) s.commute.provider = 'osrm';
@@ -852,9 +1049,15 @@ export function normalize(input) {
     s.sports = { ...SPORTS, ...(raw.sports ?? {}) };
     s.sports.leagues = leagues(s.sports.leagues);
     s.api = { ...API, ...(raw.api ?? {}) };
+    if (!['CA', 'US', ''].includes(s.sports.tv)) s.sports.tv = SPORTS.tv;
     s.releases = { ...RELEASES, ...(raw.releases ?? {}) };
+    s.releases.shows = items(s.releases.shows, () => followedShow(0, ''), LIMITS.shows).filter((x) => Number.isInteger(x.show) && x.show > 0);
+    for (const x of s.releases.shows) { texts(x, ['name'], 120); texts(x, ['image'], 500); }
     s.calendar = { ...CALENDAR, ...(raw.calendar ?? {}) };
     if (!REMIND_CHOICES.includes(s.calendar.remind)) s.calendar.remind = 0;
+    if (!['list', 'month'].includes(s.calendar.view)) s.calendar.view = 'list';
+    texts(s.calendar, ['leaveFrom'], 200);
+    s.calendar.leaveMargin = [0, 5, 10, 15, 20, 30].includes(s.calendar.leaveMargin) ? s.calendar.leaveMargin : 10;
     s.calendar.calendars = (Array.isArray(s.calendar.calendars) ? s.calendar.calendars : []).filter((x) => x && typeof x === 'object').map((x) => ({ ...calendarSource(), ...x }));
     for (const c of s.calendar.calendars) {
       if (!['ics', 'caldav', 'hass'].includes(c.type)) c.type = 'ics';
@@ -879,6 +1082,7 @@ export function normalize(input) {
     s.hass = { ...HASS, ...(raw.hass ?? {}) };
     s.hass.entities = (Array.isArray(s.hass.entities) ? s.hass.entities : []).filter((x) => x && typeof x === 'object').map((x) => ({ ...hassEntity(), ...x })).slice(0, LIMITS.entities);
     s.stocks = { ...STOCKS, ...(raw.stocks ?? {}) };
+    if (!['', '1d', '1mo'].includes(s.stocks.curve)) s.stocks.curve = '1d';
     s.stocks.symbols = (Array.isArray(s.stocks.symbols) ? s.stocks.symbols : []).filter((x) => x && typeof x === 'object').map((x) => ({ ...stockSymbol(), ...x })).slice(0, LIMITS.symbols);
     ownOptions(s, raw);
     if (!config.pages.some((p) => p.id === s.page)) s.page = config.pages[0].id;   // page inconnue ou supprimée
@@ -910,15 +1114,20 @@ function digestFromLegacy(legacy, sections) {
 
 /** Empreinte des réglages qui exigent de retélécharger les données (pas la présentation). */
 export function fetchSignature(s, units) {
-  const data = s.kind === 'feed' ? s.feed.sources : s.kind === 'weather' ? [s.weather.latitude, s.weather.longitude, s.weather.showAlerts, s.weather.showAir]
+  const data = s.kind === 'feed' ? s.feed.sources : s.kind === 'weather' ? [s.weather.latitude, s.weather.longitude, s.weather.showAlerts, s.weather.showAir, s.weather.observed, s.weather.places.map((x) => [x.id, x.latitude, x.longitude])]
     : s.kind === 'commute' ? { ...s.commute, alertOn: undefined, alertStart: undefined, alertEnd: undefined, alertDays: undefined, alertExtra: undefined }
     : s.kind === 'sports' ? [s.sports.leagues.map((l) => [l.id, l.path, l.enabled, l.provider, l.key]), s.sports.showYesterday, s.sports.showUpcoming, s.sports.apiSportsKey,
-      s.sports.showStandings, s.sports.leagues.map((l) => l.teams.map((x) => x.id))]
-    : s.kind === 'releases' ? s.releases
-    : s.kind === 'calendar' ? [s.calendar.calendars.map((c) => [c.id, c.url, c.enabled, c.name, c.colorHex, ...(c.type === 'ics' ? [] : [c.type, c.user, c.password, c.home, c.only])]), s.calendar.days, s.calendar.showEnded]
+      s.sports.showStandings, s.sports.leagues.map((l) => l.teams.map((x) => x.id)), s.sports.tv, s.sports.showGoals]
+    : s.kind === 'releases' ? { ...s.releases, notifyShows: undefined }
+    : s.kind === 'calendar' ? [s.calendar.calendars.map((c) => [c.id, c.url, c.enabled, c.name, c.colorHex, ...(c.type === 'ics' ? [] : [c.type, c.user, c.password, c.home, c.only])]), s.calendar.days, s.calendar.showEnded, s.calendar.games, s.calendar.leaveFrom, s.calendar.leaveMargin]
     : s.kind === 'hass' ? [s.hass.url, s.hass.token, s.hass.entities.map((e) => [e.id, e.entity, e.enabled]), s.hass.showHistory]
     : s.kind === 'standings' ? [s.standings.leagues.map((l) => [l.id, l.name, l.path, l.enabled, l.provider, l.key, l.teams.map((x) => x.id)]), s.standings.showStandings, s.standings.showLeaders, s.standings.showTeams, s.standings.upcoming, s.standings.grouping, s.maxItems]
-    : s.kind === 'stocks' ? s.stocks.symbols.map((x) => [x.id, x.symbol, x.enabled])
+    : s.kind === 'stocks' ? [s.stocks.symbols.map((x) => [x.id, x.symbol, x.enabled]), s.stocks.curve]
+    : s.kind === 'top' ? [s.top.hours, s.top.min, s.top.exclude]
+    : s.kind === 'gas' ? [s.gas.latitude, s.gas.longitude, s.gas.radius, s.gas.type, s.gas.sort]
+    : s.kind === 'media' ? [s.media.services, s.media.days, s.media.showUpcoming, s.media.showAdded, s.media.showRequests]
+    : s.kind === 'photos' ? [s.photos.url, s.photos.key, s.photos.insecure]
+    : s.kind === 'metrics' ? [s.metrics.sources, s.metrics.items.map((x) => [x.id, x.source, x.query, x.enabled, x.display])]
     : s.kind === 'links' ? [s.links.check, s.links.items.map((x) => [x.id, x.url, x.enabled, x.check, x.checkURL])]
     : s.kind === 'mail' ? s.mail.accounts
     : s.kind === 'hydro' ? [s.hydro.latitude, s.hydro.longitude, s.hydro.radius, s.hydro.showOutages, s.hydro.showPlanned, s.hydro.offer]

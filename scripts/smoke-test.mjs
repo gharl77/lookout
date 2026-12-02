@@ -354,6 +354,50 @@ await check('nouvelles cartes : mots de passe jamais renvoyés, et contenu priv�
   expect((await request(`/api/users/${other.id}`, { method: 'DELETE' })).status === 200, 'suppression refusée');
   expect((await request('/api/config?replace=1', { method: 'PUT', ...json(config) })).status === 200, 'remise en état refusée');
 });
+await check('maison : clés jamais renvoyées, photos cachées à un administrateur, images sans détour', async () => {
+  const own = structuredClone(config), page = own.pages[0].id, blank = () => ({ ...structuredClone(own.sections[0]), id: crypto.randomUUID(), page, enabled: true });
+  const media = { ...blank(), kind: 'media', title: 'Médias', media: { services: [{ id: 's1', type: 'sonarr', name: '', url: 'http://127.0.0.1:1', key: 'SECRET-SONARR-1', enabled: true }] } };
+  const photos = { ...blank(), kind: 'photos', title: 'Souvenirs', photos: { url: 'http://127.0.0.1:1', key: 'SECRET-IMMICH-1' } };
+  const metrics = { ...blank(), kind: 'metrics', title: 'Mesures', metrics: { sources: [{ id: 'p1', type: 'pihole', name: '', url: 'http://127.0.0.1:1', key: 'SECRET-PIHOLE-1', enabled: true }], items: [{ id: 'm1', source: 'p1', name: 'x', query: 'percent', enabled: true }] } };
+  own.sections.push(media, photos, metrics);
+  const saved = await (await request('/api/config?replace=1', { method: 'PUT', ...json(own) })).text(), read = await (await request('/api/config')).text();
+  for (const text of [saved, read]) expect(!/SECRET-(SONARR|IMMICH|PIHOLE)-1/.test(text), 'une clé est renvoyée');
+  for (const s of [media, photos, metrics]) {
+    const answer = await request(`/api/section/${s.id}`), text = await answer.text();
+    expect(answer.status === 200 && JSON.parse(text).error && !/SECRET-/.test(text), `${s.kind} : service injoignable mal signalé, ou clé renvoyée`);
+    if (s.kind === 'photos') expect(answer.headers.get('x-lookout-copie') === 'non', 'les photos restent sur l’appareil');
+  }
+  // Une image est désignée par un numéro, jamais par un chemin.
+  for (const query of [`section=${media.id}&service=s1&ref=..%2Fconfig%2Fhost`, `section=${media.id}&service=inconnu&ref=1`, `section=${photos.id}&service=s1&ref=1`]) expect((await request(`/api/media/image?${query}`)).status === 404, `image servie : ${query}`);
+  for (const query of [`section=${photos.id}&id=..%2Fusers%2Fme`, `section=${media.id}&id=00000000-0000-4000-8000-000000000001`]) expect((await request(`/api/photos/image?${query}`)).status === 404, `photo servie : ${query}`);
+  expect((await request('/api/metrics/choices', { method: 'POST', ...json({ section: media.id, source: 's1' }) })).status === 404, 'choix d’une autre section servis');
+  const me = (await (await request('/api/auth/state')).json()).user;
+  const other = await (await request('/api/users', { method: 'POST', ...json({ name: 'Troisième', password: 'troisieme-123', role: 'admin', copyFrom: me.id }) })).json();
+  let there = sessionFrom(await request('/api/auth/login', { method: 'POST', ...json({ name: 'Troisième', password: 'troisieme-123' }) }, ''));
+  there = sessionFrom(await request('/api/auth/password', { method: 'POST', ...json({ next: 'troisieme-456' }) }, there)) || there;
+  const view = { headers: { 'X-View-As': me.id } };
+  expect((await (await request(`/api/section/${photos.id}`, view, there)).json()).private === true, 'un administrateur voit les souvenirs d’un autre profil');
+  expect((await request(`/api/photos/image?section=${photos.id}&id=00000000-0000-4000-8000-000000000001`, view, there)).status >= 400, 'et ses photos');
+  expect((await (await request('/api/config', {}, there)).json()).sections.find((s) => s.kind === 'photos').photos.key === '', 'la copie d’un profil emporte la clé de ses photos');
+  expect((await request(`/api/users/${other.id}`, { method: 'DELETE' })).status === 200, 'suppression refusée');
+  expect((await request('/api/config?replace=1', { method: 'PUT', ...json(config) })).status === 200, 'remise en état refusée');
+});
+await check('garder une page d’ailleurs : avec sa clé seulement ; le journal et les choix d’un appareil sont à soi', async () => {
+  expect((await (await request('/api/keep/key')).json()).key === null, 'une clé existe déjà');
+  const { made, key } = await (await request('/api/keep/key', { method: 'POST', ...json({}) })).json(), away = (body, headers = {}) => fetch(`${base}/api/keep`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  expect(/^lookout_/.test(made) && key.createdAt && !JSON.stringify(await (await request('/api/keep/key')).json()).includes(made), 'clé montrée plus d’une fois');
+  expect((await away({ url: 'https://exemple.test/a' })).status === 401 && (await away({ url: 'https://exemple.test/a', key: 'lookout_fausse' })).status === 401, 'page gardée sans clé');
+  expect((await away({ url: 'javascript:alert(1)', key: made })).status === 400, 'adresse dangereuse acceptée');
+  const kept = await (await away({ text: 'À voir : https://exemple.test/une-longue-page-a-lire', title: 'Une page' }, { Authorization: `Bearer ${made}` })).json();
+  expect(kept.ok === true && (await (await request('/api/saved')).json()).some((a) => a.link === 'https://exemple.test/une-longue-page-a-lire' && a.title === 'Une page'), 'page non gardée');
+  expect((await fetch(`${base}/api/config`, { headers: { Authorization: `Bearer ${made}` } })).status === 401, 'la clé de partage ouvre autre chose');
+  expect((await (await request('/api/keep/key', { method: 'POST', ...json({ remove: true }) })).json()).key === null && (await away({ url: 'https://exemple.test/b', key: made })).status === 401, 'clé retirée encore bonne');
+  await request('/api/saved', { method: 'POST', ...json({ clear: true }) });
+  const journal = await (await request('/api/notices')).json();
+  expect(Array.isArray(journal.list) && (await request('/api/notices', {}, '')).status === 401, 'journal mal protégé');
+  expect((await (await request('/api/notices', { method: 'POST', ...json({ clear: true }) })).json()).unseen === 0, 'journal non effacé');
+  expect((await (await request('/api/push/prefs', { method: 'POST', ...json({ endpoint: 'https://web.push.apple.com/inconnu', mute: ['goal'] }) })).json()).mute === null, 'choix gardés pour un appareil inconnu');
+});
 await check('ouverture : tout ce qu’il faut d’un coup, rien sans connexion', async () => {
   const closed = await (await request('/api/start', {}, '')).json();
   expect(closed.auth && !closed.auth.user && !closed.config && !closed.sections, 'des réglages sont donnés sans connexion');

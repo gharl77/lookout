@@ -13,12 +13,14 @@ D'où viennent les données de chaque section, ce qui demande une clé, et comme
 | YouTube | Fils publics de chaque chaîne | Aucune | Gratuit |
 | YouTube, synchronisation | API YouTube (Google) | Identifiant client Google (administrateur) | Gratuit |
 | Météo, qualité de l'air | Open-Meteo ; MET Norway en relève | Aucune | Gratuit |
-| Alertes et radar | Environnement Canada ; carte de Ressources naturelles Canada | Aucune | Gratuit |
+| Conditions mesurées, bulletin, alertes et radar | Environnement Canada ; carte de Ressources naturelles Canada | Aucune | Gratuit |
 | Recherche de lieux | Open-Meteo (GeoNames), Zippopotam (codes postaux), OpenStreetMap | Aucune | Gratuit |
 | Trajets | OSRM | Aucune | Gratuit |
 | Trajets | TomTom | Clé | Forfait gratuit |
 | Trajets | Home Assistant | Adresse et jeton | Le vôtre |
-| Pointages | ESPN, HockeyTech, cfl.ca (LCF) | Aucune | Gratuit |
+| Trajets, état des routes | Québec 511 (ministère des Transports) | Aucune | Gratuit |
+| Essence | Régie de l'énergie du Québec | Aucune | Gratuit |
+| Pointages | ESPN, HockeyTech, cfl.ca (LCF) ; l'API publique de la LNH pour les chaînes et les marqueurs | Aucune | Gratuit |
 | Pointages | API-Sports | Clé | Forfait gratuit : 100 requêtes par jour et par sport |
 | Classements et statistiques | ESPN, HockeyTech, cfl.ca | Aucune | Gratuit |
 | Agenda | L'adresse iCal de chaque calendrier | Aucune | Gratuit |
@@ -27,8 +29,13 @@ D'où viennent les données de chaque section, ce qui demande une clé, et comme
 | Home Assistant | Votre propre Home Assistant | Adresse et jeton d'accès longue durée | Le vôtre |
 | Bourse et devises | Yahoo Finance (service sans garantie) | Aucune | Gratuit |
 | Hydro-Québec | Données ouvertes d'Hydro-Québec | Aucune | Gratuit |
-| Sorties, séries | TVmaze | Aucune | Gratuit |
+| Sorties, séries et séries suivies | TVmaze | Aucune | Gratuit |
 | Sorties, films | TMDB | Clé | Gratuit |
+| Balados, recherche par nom | Annuaire d'Apple (iTunes) | Aucune | Gratuit |
+| Médias | Vos propres Sonarr, Radarr, Emby, Jellyfin, Seerr | Clé d'API de chacun | Le vôtre |
+| Souvenirs | Votre propre Immich | Clé d'API | Le vôtre |
+| Mesures | Vos propres Prometheus, Pi-hole, Portainer, ou une API JSON | Selon la source | Le vôtre |
+| Agenda, *Partez à* | OpenStreetMap, puis OSRM ou TomTom | Aucune, ou celle de TomTom | Gratuit |
 | Liens et services | Les adresses que vous donnez | Aucune | Gratuit |
 | Images et caméras | Les adresses que vous donnez | Aucune | Gratuit |
 | Courriels non lus | Votre serveur de courriel (IMAP ou JMAP) | Mot de passe d'application ou jeton | Le vôtre |
@@ -117,6 +124,23 @@ sans toucher au reste.
 Outlook.com et Microsoft 365 n'acceptent plus de mot de passe en IMAP : ils ne peuvent pas être lus ainsi. Laissez
 *Utilisateur* vide pour un jeton JMAP.
 
+### Médias, souvenirs et mesures
+
+| Service | Adresse habituelle | Où trouver la clé |
+|---|---|---|
+| Sonarr, Radarr | `http://nas:8989`, `http://nas:7878` | Settings → General → API Key |
+| Emby | `http://nas:8096` | Réglages → Clés d'API |
+| Jellyfin | `http://nas:8096` | Tableau de bord → Clés d'API |
+| Seerr (Overseerr, Jellyseerr) | `http://nas:5055` | Paramètres → Général |
+| Immich | `http://nas:2283` | Paramètres du compte → Clés d'API ; droits `memory.read`, `asset.read`, `asset.view` |
+| Prometheus | `http://nas:9090` | Aucune, d'ordinaire ; sinon un jeton, ou `nom:motdepasse` |
+| Pi-hole | `http://nas` | Le mot de passe de l'interface, ou mieux, un *mot de passe d'application* (Settings → Web interface / API) |
+| Portainer | `https://nas:9443` | My account → Access tokens. Le certificat est d'ordinaire fait maison : cochez *Accepter un certificat non reconnu* |
+
+Lookout ne fait que lire. Une clé ne part que vers l'adresse qui l'a acceptée ; si vous changez l'adresse, ressaisissez-la. Dans un
+conteneur, l'adresse est celle que le serveur de Lookout peut joindre (`http://sonarr:8989` sur le même réseau Docker) ; l'adresse à
+ouvrir d'un clic, celle de votre navigateur.
+
 ### Google (abonnements YouTube)
 
 C'est l'administrateur qui crée l'identifiant client : voir le
@@ -179,7 +203,11 @@ Lookout ménage les sources.
 - Home Assistant *en direct* est redemandé toutes les 30 secondes, et seulement tant qu'une page l'affiche. Une image l'est au
   rythme choisi, dans les mêmes conditions.
 - L'état des services surveillés est vérifié à l'intervalle de leur section.
-- Un mot de passe de courriel ou de calendrier, ou un jeton Home Assistant, refusé n'est pas présenté de nouveau avant une heure, pour ne pas faire
+- Le coup d'œil demande, à leur intervalle, l'agenda, les pointages de vos équipes, Hydro-Québec et les services des autres pages.
+  Une carte réglée *à certaines heures* n'est pas demandée le reste du temps.
+- La liste de la Régie de l'énergie est téléchargée au plus une fois toutes les dix minutes, pour tous les profils ; les chantiers de
+  Québec 511, aux trente minutes.
+- Un mot de passe de courriel ou de calendrier, un jeton Home Assistant ou la clé d'un service de la maison, refusé n'est pas présenté de nouveau avant une heure, pour ne pas faire
   bannir votre serveur ; *Mettre à jour maintenant* l'essaie tout de suite. Une panne passagère du serveur de courriel n'est pas un
   refus.
 - Une boîte qui ne finit pas de répondre est abandonnée après 45 secondes, jusqu'à la fois suivante.
@@ -194,7 +222,7 @@ Lookout ménage les sources.
 
 ## Avertissement
 
-ESPN, HockeyTech, cfl.ca et les fils publics de YouTube, de Google Actualités et de Bing Actualités sont des interfaces non
+ESPN, HockeyTech, cfl.ca, l'API de la LNH, l'annuaire d'Apple et les fils publics de YouTube, de Google Actualités et de Bing Actualités sont des interfaces non
 documentées, qui peuvent changer sans préavis ; ceux de Bing sont offerts pour un usage personnel. Les données d'Open-Meteo et de MET
-Norway sont sous licence CC BY 4.0, celles d'OpenStreetMap sous licence ODbL, celles de TVmaze sous licence CC BY-SA. Celles
+Norway sont sous licence CC BY 4.0, celles de Québec 511 aussi, celles d'OpenStreetMap sous licence ODbL, celles de TVmaze sous licence CC BY-SA. Celles
 d'Hydro-Québec sont données à titre indicatif ; les événements de pointe sont sous licence CC BY-NC 4.0 (usage non commercial). Respectez les conditions d'utilisation de chaque service que vous branchez.

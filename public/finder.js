@@ -3,7 +3,7 @@
 import { h, raw, icon, fmt, t, tn, api, openDialog, refill } from './ui.js';
 import { sectionFromFeeds, isTopicFeed } from './shared.js';
 
-const feedFacts = (f) => [f.audio ? tn(f.count, '{0} épisode', '{0} épisodes') : tn(f.count, '{0} article', '{0} articles'), f.latest && t('le dernier {0}', fmt.ago(f.latest))].filter(Boolean).join(' · ');
+const feedFacts = (f) => [f.audio && t('Balado'), isTopicFeed(f.url) && t('Actualité du sujet'), f.audio ? tn(f.count, '{0} épisode', '{0} épisodes') : tn(f.count, '{0} article', '{0} articles'), f.latest && t('le dernier {0}', fmt.ago(f.latest))].filter(Boolean).join(' · ');
 /** Plusieurs fils trouvés : on choisit lesquels. Renvoie ceux qui sont cochés (aucun si la fenêtre est fermée). */
 const chooseFeeds = (feeds) => new Promise((resolve) => {
   const picked = new Set(feeds.slice(0, 1));
@@ -50,7 +50,7 @@ export function followDialog(onAdd) {
       } catch (error) {
         status.replaceChildren(document.createTextNode(`${error.message} `), ...(error.suggestion ? [h('button', { class: 'btn small', type: 'button', onClick: () => add(typed, [error.suggestion]) }, 'Ajouter quand même')] : []));
       } finally { button.disabled = false; }
-    } }, h('h3', {}, 'Suivre un site ou un sujet'), h('p', {}, 'L’adresse d’un site, d’un fil, d’une chaîne ou d’un balado, ou quelques mots.'), input, status,
+    } }, h('h3', {}, 'Suivre un site ou un sujet'), h('p', {}, 'L’adresse d’un site, d’un fil, d’une chaîne ou d’un balado, le nom d’un balado, ou quelques mots.'), input, status,
     h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onClick: close }, 'Annuler'), button));
   });
 }

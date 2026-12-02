@@ -37,12 +37,12 @@ async function showLookout(open = null) {
 const noteOpened = (article) => Promise.all([['api/read', { add: [article.id] }], ['api/history', { add: article }]].map(([path, body]) => fetch(new URL(path, self.registration.scope), { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'lookout' }, body: JSON.stringify(body) }).catch(() => {})));
 
 // Un toucher sur la notification ouvre l'article annoncé, dans Lookout ou sur son site selon le réglage ; sans article (alerte
-// météo, match), il ramène à Lookout.
+// météo, match), il ramène à Lookout, devant la carte dont elle vient.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const { url = self.registration.scope, article, section, here } = event.notification.data ?? {};
   if (article && here) event.waitUntil(showLookout({ article, section }));
-  else if (url.startsWith(self.registration.scope)) event.waitUntil(showLookout());
+  else if (url.startsWith(self.registration.scope)) event.waitUntil(showLookout(section ? { section } : null));
   else event.waitUntil(Promise.all([self.clients.openWindow(url), article && noteOpened(article)]));
 });
 
@@ -51,7 +51,7 @@ self.addEventListener('notificationclick', (event) => {
 // toujours en premier, pour ne jamais resservir une ancienne version. La page ne demande pas cette copie si un mot de passe
 // global protège l'installation (le navigateur ne pourrait plus le redemander) ou si la personne n'en veut pas.
 const SHELL = 'lookout-interface', KEPT = 'lookout-donnees', WAIT_MS = 6000, PROBE_MS = 4000, LIMIT_MS = 120e3;
-const DATA = /^\/api\/(config|read|saved|history|shared-keys|about|auth\/state|section\/[^/]+|saved-text\/[^/]+)$/, UNKEPT = new Set(['hass', 'mail']);   // ni la maison ni les courriels ne restent ici
+const DATA = /^\/api\/(config|read|saved|history|shared-keys|about|auth\/state|section\/[^/]+|saved-text\/[^/]+)$/, UNKEPT = new Set(['hass', 'mail', 'photos']);   // ni la maison ni les courriels ne restent ici
 
 /** Le serveur est-il là ? */
 async function alive() {
@@ -151,11 +151,11 @@ async function start(event, url) {
 }
 /** Des données : celles du serveur, dont on garde copie ; à défaut, la copie, marquée de l'heure où elle a été prise. */
 async function data(event, url) {
-  const store = open(KEPT), key = url.origin + url.pathname;
+  const store = open(KEPT), key = url.origin + url.pathname, whole = url.searchParams.has('all');   // toute la liste (« Tout voir ») : la copie garde celle de la carte
   try {
     const response = await online(event.request);
     if (response.headers.get('X-Lookout-Copie') === 'non') event.waitUntil(store.then((shelf) => shelf?.delete(key)).catch(() => {}));   // le serveur ne veut pas que cela reste ici
-    else if (response.ok) {
+    else if (response.ok && !whole) {
       const copy = response.clone();
       event.waitUntil(copy.text().then((text) => keep(store, key, json(text))).catch(() => {}));
     } else if (response.status === 401) event.waitUntil(caches.delete(KEPT).catch(() => {}));   // plus connecté : rien ne reste

@@ -12,7 +12,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchChrome, sleep } from './browser.mjs';
-import { KINDS, newPage, newSection, feedSource, youtubeSection, league, hassEntity, commuteRoute, calendarSource, stockSymbol, linkItem, imageItem, noteItem, mailAccount } from '../public/shared.js';
+import { KINDS, newPage, newSection, feedSource, youtubeSection, league, hassEntity, commuteRoute, calendarSource, stockSymbol, linkItem, imageItem, noteItem, mailAccount, mediaService, metricSource, metricItem, followedShow } from '../public/shared.js';
+import { dateKey } from '../public/due.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const ACCOUNT = { name: 'Alex', password: 'essai-interface-1' };
@@ -32,6 +33,13 @@ const feeds = http.createServer((q, r) => {
   if (q.url === '/site') { r.writeHead(200, { 'Content-Type': 'text/html' }); return r.end('<html><head><title>Un site</title><link rel="alternate" type="application/rss+xml" title="Le fil du site" href="/fil/7"></head><body></body></html>'); }
   if (q.url.startsWith('/image')) { r.writeHead(200, { 'Content-Type': 'image/png' }); return r.end(fs.readFileSync(path.join(ROOT, 'public', 'lookout-180.png'))); }
   if (q.url === '/service') return r.end('ok');
+  // Une page à garder, et une maison : Sonarr, Immich, une API de mesures.
+  if (q.url === '/page') { r.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return r.end(`<html><head><title>Une recette de tourtière</title></head><body><article><h1>Une recette de tourtière</h1>${'<p>Mélanger la viande hachée, les oignons et les épices, puis laisser mijoter à feu doux pendant une bonne demi-heure.</p>'.repeat(8)}</article></body></html>`); }
+  const url = new URL(q.url, 'http://x'), keyed = q.headers['x-api-key'] === 'cle-maison', reply = (value) => { r.writeHead(keyed || url.pathname === '/mesures' ? 200 : 401, { 'Content-Type': 'application/json' }); return r.end(JSON.stringify(value)); };
+  if (url.pathname === '/sonarr/api/v3/calendar') return reply([{ id: 1, seriesId: 7, seasonNumber: 2, episodeNumber: 3, title: 'Le retour', airDateUtc: new Date(Date.now() + 3600e3).toISOString(), hasFile: true, series: { title: 'La série du soir', titleSlug: 'la-serie', network: 'ICI Télé' } }]);
+  if (/^\/sonarr\/api\/v3\/mediacover\/7\/|^\/immich\/api\/assets\/.*\/thumbnail$/.test(url.pathname)) { r.writeHead(keyed ? 200 : 401, { 'Content-Type': 'image/png' }); return r.end(fs.readFileSync(path.join(ROOT, 'public', 'lookout-180.png'))); }
+  if (url.pathname === '/immich/api/memories') return reply([2021, 2019].map((year, i) => ({ type: 'on_this_day', data: { year }, assets: [{ id: `00000000-0000-4000-8000-00000000000${i}`, type: 'IMAGE', localDateTime: `${year}-12-01T10:00:00.000Z` }] })));
+  if (url.pathname === '/mesures') return reply({ disque: 93.4, salon: 21.6 });
   if (q.url === '/agenda.ics') {
     const at = (minutes) => new Date(Date.now() + minutes * 60e3).toISOString().replace(/[-:]|\.\d+/g, ''), event = (id, title, from, to, ...more) => ['BEGIN:VEVENT', `UID:${id}`, `DTSTART:${at(from)}`, `DTEND:${at(to)}`, `SUMMARY:${title}`, ...more, 'END:VEVENT'];
     r.writeHead(200, { 'Content-Type': 'text/calendar' });
@@ -420,6 +428,123 @@ try {
   check('l’article s’écoute du titre à la fin', (await run(`return window.said.join(' | ')`)).endsWith('Intertitre | Dernière phrase.'), await run(`return window.said.join(' | ')`));
   await press('Escape');
 
+  step('Nouveautés de décembre');
+  const seventh = await call('/api/config'), fresh = newPage('Nouveautés'), H = `http://127.0.0.1:${feeds.address().port}`;
+  const put = (kind, title, fill) => { const x = newSection(kind, { title, page: fresh.id }); fill?.(x); seventh.sections.push(x); return x; };
+  const top = put('top', 'Grands titres', (x) => { x.top.min = 2; }), due = put('notes', 'À faire', (x) => { x.notes.items = [{ ...noteItem('Sortir le bac'), due: dateKey(new Date(Date.now() - 864e5)), repeat: 'week', remind: 'eve' }, { ...noteItem('Plus tard'), due: dateKey(new Date(Date.now() + 40 * 864e5)) }]; });
+  const media = put('media', 'Médias', (x) => { x.media.services = [{ ...mediaService('sonarr'), url: `${H}/sonarr`, key: 'cle-maison' }]; }), memories = put('photos', 'Souvenirs', (x) => Object.assign(x.photos, { url: `${H}/immich`, key: 'cle-maison', seconds: 0 }));
+  const gauges = put('metrics', 'Mesures', (x) => { const m = { ...metricSource('json'), url: `${H}/mesures` }; x.metrics.sources = [m]; x.metrics.items = [metricItem(m.id, { name: 'Disque', query: 'disque', unit: '%', decimals: 0, display: 'gauge', warn: 80, alert: 90 }), metricItem(m.id, { name: 'Salon', query: 'salon', unit: '°C' })]; });
+  const quietCard = put('links', 'Tout va bien', (x) => { x.when.mode = 'useful'; x.links.items = [linkItem('Ici', `${H}/service`)]; }), nightCard = put('notes', 'La nuit', (x) => { const hour = new Date().getHours(), two = (n) => String(n % 24).padStart(2, '0'); x.notes.items = [noteItem('Dormir')]; x.when = { mode: 'hours', start: `${two(hour + 5)}:00`, end: `${two(hour + 6)}:00`, days: [0, 1, 2, 3, 4, 5, 6] }; });
+  const month = put('calendar', 'Mon mois', (x) => { x.calendar.view = 'month'; x.calendar.calendars = [calendarSource('Perso', `${H}/agenda.ics`)]; });
+  seventh.pages.push(fresh);
+  await call('/api/config', 'PUT', seventh);
+  await browser.open('/', 600);
+  await settled();
+  const toFresh = async () => { await run(`document.querySelector('.page-tab[data-page="${fresh.id}"]').click()`); await until(`document.querySelector('.card[data-id="${gauges.id}"] .metric')`, 'page des nouveautés'); await settled(); };
+  await toFresh();
+  const card = (x) => `.card[data-id="${x.id}"]`;
+  check('L’essentiel : une nouvelle reprise par deux médias, et leur nombre', await run(`const c = document.querySelector('${card(top)}'); return c.querySelectorAll('.article-row').length === 0 || /2 médias/.test(c.textContent)`));
+  check('une carte sans rien à dire, et une autre hors de ses heures, attendent', await run(`return !document.querySelector('${card(quietCard)}') && !document.querySelector('${card(nightCard)}') && /2 cartes en attente/.test(document.getElementById('later').textContent)`));
+  await audit('page des nouveautés');
+  await run(`document.querySelector('#later button').click()`);
+  await until(`document.querySelector('${card(quietCard)}') && document.querySelector('${card(nightCard)}')`, 'cartes en attente montrées');
+  await run(`document.querySelector('#later button').click()`);
+  await until(`!document.querySelector('${card(quietCard)}')`, 'cartes en attente cachées');
+  await run(`document.getElementById('btn-edit').click()`);
+  await until(`document.querySelector('${card(nightCard)} .when-note')`, 'cartes montrées pour les organiser');
+  check('en mode « Organiser », tout se voit', true);
+  await run(`document.getElementById('btn-edit').click()`);
+  check('les affiches et les photos passent par le serveur, sans la clé', await run(`return [...document.querySelectorAll('${card(media)} img, ${card(memories)} img')].every((x) => x.src.startsWith(location.origin)) && !document.documentElement.outerHTML.includes('cle-maison')`) && !JSON.stringify(await call('/api/config')).includes('cle-maison'));
+  await until(`[...document.querySelectorAll('${card(media)} img, ${card(memories)} img')].filter((x) => x.naturalWidth > 0).length === 2`, 'affiche et photo');
+  await run(`document.querySelector('${card(memories)} [aria-label="Photo suivante"]').click()`);
+  await until(`document.querySelector('.memory-at').textContent === '2 / 2'`, 'photo suivante');
+  check('une affiche et des souvenirs', /Il y a \d+ ans/.test(await run(`return document.querySelector('.memory-text').textContent`)));
+  check('une mesure au-dessus de son seuil', await run(`const m = document.querySelector('${card(gauges)} .metric.is-alert'); return /93.%/.test(m.textContent) && m.querySelector('[role=meter]').getAttribute('aria-valuenow') === '93.4'`));
+  // Échéances : en retard, reportée une fois cochée, et l'on peut annuler.
+  const dues = async () => (await call('/api/config')).sections.find((x) => x.id === due.id).notes.items.map((x) => x.due);
+  check('une échéance en retard', await run(`return document.querySelector('${card(due)} .due.late') !== null`));
+  await run(`document.querySelector('${card(due)} input[type=checkbox]').click()`);
+  await until(`!document.querySelector('${card(due)} .due.late')`, 'élément reporté');
+  await sleep(900);
+  const moved = (await dues())[0];
+  check('un élément répété, une fois coché, est reporté d’une semaine', moved === dateKey(new Date(Date.now() + 6 * 864e5)), moved);
+  await run(`[...document.querySelectorAll('.toast button')].find((x) => x.textContent === 'Annuler').click()`);
+  await sleep(900);
+  check('et l’on peut revenir en arrière', (await dues())[0] === dateKey(new Date(Date.now() - 864e5)));
+  await run(`document.querySelectorAll('${card(due)} .due')[1].click()`);
+  await until(`document.querySelector('.dialog input[type=date]')`, 'échéance');
+  await audit('échéance');
+  await run(`[...document.querySelectorAll('.dialog .btn')].find((x) => /Retirer/.test(x.textContent)).click()`);
+  await sleep(900);
+  check('une échéance se retire', (await dues())[1] === '');
+  // Coup d'œil : une puce mène à sa carte, d'une autre page.
+  await run(`document.querySelector('.page-tab[data-page="${config.pages[0].id}"]').click()`);
+  await settled();
+  await until(`document.querySelector('[data-act=glance-task]')`, 'puce des échéances');
+  await run(`document.querySelector('[data-act=glance-task]').click()`);
+  await until(`document.querySelector('${card(due)}.just-added')`, 'carte désignée');
+  check('une puce du coup d’œil mène à sa carte, sur une autre page', true);
+  // Replier.
+  await run(`document.querySelector('${card(media)} [data-act=options]').click()`);
+  await until(`document.querySelector('.menu')`, 'menu de la carte');
+  await run(`[...document.querySelectorAll('.menu button')].find((x) => /^Replier/.test(x.textContent)).click()`);
+  await until(`document.querySelector('${card(media)}.folded')`, 'carte repliée');
+  await browser.open('/', 600);
+  await settled();
+  await toFresh();
+  check('une carte repliée le reste', await run(`return document.querySelector('${card(media)}.folded') !== null && !document.querySelector('${card(media)} .media')`));
+  await run(`document.querySelector('${card(media)} [data-act=unfold]').click()`);
+  await until(`document.querySelector('${card(media)} .media')`, 'carte dépliée');
+  // Le mois.
+  check('l’agenda au mois', (await run(`return document.querySelectorAll('${card(month)} .m-day').length`)) >= 28);
+  // Tout voir : les articles de la page, et ce qui y est lu. (Les titres d'essai se ressemblent : sans regroupement.)
+  const apart = await call('/api/config');
+  apart.general.groupTopics = false;
+  await call('/api/config', 'PUT', apart);
+  await browser.open('/', 600);
+  await settled();
+  await run(`document.querySelector('.page-tab[data-page="${config.pages[0].id}"]').click()`);
+  await settled();
+  await run(`document.activeElement.blur()`);
+  await press('t');
+  await until(`document.querySelector('.dialog.browse')`, 'tout voir');
+  await run(`[...document.querySelectorAll('.dialog.browse .seg button')].find((x) => /^Tous/.test(x.textContent)).click()`);
+  await until(`document.querySelectorAll('.dialog.browse .article-row').length > 10`, 'articles de la page');
+  await audit('tout voir');
+  await run(`document.querySelector('.dialog.browse input[type=search]').focus()`);
+  await type('numéro 7');
+  await until(`document.querySelectorAll('.dialog.browse .article-row').length < 6`, 'recherche dans la liste');
+  check('« Tout voir » montre tous les articles de la page, et on y cherche', await run(`return [...document.querySelectorAll('.dialog.browse .a-title')].every((x) => /numéro 7/.test(x.textContent))`));
+  await press('Escape');
+  await run(`document.querySelector('.dialog.browse') && [...document.querySelectorAll('.dialog.browse .btn, .dialog.browse .icon-btn')].find((x) => /Fermer/.test(x.textContent + x.getAttribute('aria-label')))?.click()`);
+  await until(`!document.querySelector('.dialog.browse')`, 'liste fermée');
+  // Garder une page d'ailleurs : collée dans la liste, puis envoyée par un raccourci.
+  await run(`document.activeElement.blur()`);
+  await press('l');
+  await until(`document.querySelector('.dialog input[inputmode=url]')`, 'à lire plus tard');
+  await run(`document.querySelector('.dialog input[inputmode=url]').focus()`);
+  await type(`${H}/page`);
+  await press('Enter');
+  await until(`/Gardé|réseau local|impossible/i.test(document.querySelector('.dialog [role=status]:not([hidden])')?.textContent ?? '')`, 'page gardée');
+  await audit('à lire plus tard');
+  await press('Escape');
+  const { made } = await call('/api/keep/key', 'POST', {}), outside = await (await fetch(`${base}/api/keep`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: made, url: 'https://exemple.test/une-recette-de-tourtiere', title: 'Une recette' }) })).json();
+  check('un raccourci garde une page, avec sa seule clé', outside.ok === true && (await call('/api/saved')).some((a) => a.link === 'https://exemple.test/une-recette-de-tourtiere'), outside);
+  check('une autre clé n’y peut rien', (await fetch(`${base}/api/keep`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: 'lookout_x', url: 'https://exemple.test/' }) })).status === 401);
+  // Journal des notifications : vide ici, aucun appareil n'est abonné.
+  await run(`document.activeElement.blur()`);
+  await press('n');
+  await until(`document.querySelector('.notices-dialog .hint')`, 'journal');
+  await audit('journal des notifications');
+  await press('Escape');
+  // La suite attend les mêmes pages qu'avant.
+  const eighth = await call('/api/config');
+  eighth.sections = eighth.sections.filter((x) => x.page !== fresh.id);
+  eighth.pages = eighth.pages.filter((x) => x.id !== fresh.id);
+  eighth.general.groupTopics = true;
+  await call('/api/config', 'PUT', eighth);
+  await run(`localStorage.setItem('lookout.page', '${config.pages[0].id}')`);
+
   step('Téléphone');
   await browser.viewport(390, 844, 2, true);
   await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true });
@@ -459,6 +584,10 @@ try {
     else if (x.kind === 'stocks') x.stocks.symbols = [stockSymbol('^GSPTSE', 'S&P/TSX')];
     else if (x.kind === 'links') x.links.items = [{ ...linkItem('Un service au nom plutôt long', 'https://service.maison.exemple.test:8443/page'), checkURL: 'tcp://nas.maison.exemple.test:22' }];
     else if (x.kind === 'image') x.image.items = [imageItem('Webcam', 'https://exemple.test/un/chemin/assez/long/webcam.jpg')];
+    else if (x.kind === 'weather') x.weather.places = [{ id: 'q', name: 'Une ville au nom plutôt long', latitude: 46.8, longitude: -71.2 }];
+    else if (x.kind === 'releases') x.releases.shows = [followedShow(1, 'Une série au titre plutôt long')];
+    else if (x.kind === 'media') x.media.services = ['sonarr', 'emby'].map((type) => ({ ...mediaService(type), url: 'https://service.maison.exemple.test:8443' }));
+    else if (x.kind === 'metrics') { x.metrics.sources = [{ ...metricSource('prometheus'), id: 'p', url: 'https://prometheus.maison.exemple.test:9090' }]; x.metrics.items = [metricItem('p', { name: 'Une mesure au nom plutôt long', query: '100 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100' })]; }
     else if (x.kind === 'mail') x.mail.accounts = [{ ...mailAccount(), name: 'Maison', host: 'imap.exemple.test', user: 'une.adresse.plutot.longue@exemple.test' }];
   }
   every.sections.push(...samples);

@@ -63,10 +63,13 @@ passe donné par un administrateur retire les clés d'accès du profil.
 ![Le tableau de bord](../images/fr/tableau-de-bord.jpg)
 
 - **En haut à gauche** : le logo, puis l'heure de la dernière mise à jour et celle de la prochaine.
-- **En haut à droite**, dans l'ordre : *À lire plus tard* (visible dès qu'un article est gardé), *Rechercher*,
-  *Actualiser*, *Organiser*, *Réglages*, et la pastille de votre compte. Sur un téléphone, la barre ne garde que
-  ✓, *Rechercher* et *Actualiser* : le reste se trouve dans le menu de la pastille.
-- **Message d'accueil** : la date, « Bonjour » avec votre prénom, et un *coup d'œil* (météo et premier trajet).
+- **En haut à droite**, dans l'ordre : *À lire plus tard* (visible dès qu'un article est gardé), *Tout marquer comme lu*, *Tout
+  voir*, *Rechercher*, *Actualiser*, *Organiser*, *Réglages*, et la pastille de votre compte. Sur un téléphone, la barre ne garde
+  que l'essentiel : le reste se trouve dans le menu de la pastille.
+- **Message d'accueil** : la date, « Bonjour » avec votre prénom, et un *coup d'œil*.
+- **Coup d'œil** : des puces qui disent ce qui compte en ce moment, tirées de toutes vos pages : la météo, le premier trajet de la page
+  affichée, le prochain rendez-vous (ou l'heure de partir), le match d'une équipe suivie, un événement de pointe, une panne de
+  courant, un service qui ne répond pas, les échéances du jour. Un clic mène à la carte. *Réglages → Général* choisit lesquelles.
 - **Onglets de pages**, s'il y a plus d'une page. Sur un téléphone, ils restent au bas de l'écran, sous le pouce, et un glissement
   de côté passe d'une page à l'autre (*Réglages → Apparence → Sur un téléphone* pour les remettre en haut ou arrêter le glissement).
 - **Les cartes** : une par section.
@@ -82,7 +85,9 @@ ouvre son menu :
 
 | Entrée du menu | Effet |
 |---|---|
+| Replier, Déplier | Ne garde que l'en-tête de la carte, sur cet appareil |
 | Mettre à jour maintenant | Redemande les données de la section (au plus une fois par minute) |
+| Tout voir | Pour les sections d'articles : tous leurs articles, dans une fenêtre |
 | Tout marquer comme lu | Pour les sections d'articles |
 | Largeur | 1, 2 ou 3 colonnes, ou pleine largeur |
 | Configurer… | Ouvre les réglages de cette section |
@@ -92,8 +97,8 @@ ouvre son menu :
 
 ![Le menu d'une carte](../images/fr/menu-carte.jpg)
 
-La pastille du compte donne accès à *Mon compte*, à l'*Historique*, au *Mode affichage*, aux *Profils* (administrateurs) et
-à la déconnexion.
+La pastille du compte donne accès aux *Notifications* (un point rouge en signale de nouvelles), à l'*Historique*, à *Mon compte*, au
+*Mode affichage*, aux *Profils* (administrateurs) et à la déconnexion.
 
 ## Organiser les cartes
 
@@ -122,7 +127,7 @@ passer par les réglages.
 
 - Les onglets des pages sont toujours visibles dans ce mode, même s'il n'y en a qu'une.
 - *+ Page* crée une page vide, que vous nommez aussitôt, ou une **page déjà garnie** : Matin, Actualités,
-  Sports, Cinéma et séries, Techno, Culture, Vidéos.
+  Sports, Maison, Serveur, Cinéma et séries, Techno, Culture, Vidéos.
 - **Double-cliquez** un onglet pour le renommer ; **glissez-le** pour changer l'ordre des pages.
 - Le bouton `⋯` à côté de l'onglet actif offre *Renommer*, *Déplacer à gauche ou à droite* et *Supprimer la
   page*. Les sections d'une page supprimée passent sur une autre page.
@@ -139,9 +144,22 @@ action s'annule depuis le bandeau du bas pendant quelques secondes.
 Le nombre de colonnes suit la largeur de l'écran, ou se fixe dans *Réglages → Apparence*. Sur un écran étroit,
 tout passe sur une colonne.
 
+### Des cartes au bon moment
+
+Chaque section a un réglage *Quand l'afficher* :
+
+- **Toujours** ;
+- **Quand elle a quelque chose à dire** : une alerte ou de la pluie qui approche (météo), un incident ou un retard (trajets), un match
+  de vos équipes aujourd'hui (pointages), un rendez-vous d'ici demain (agenda), une panne (Hydro-Québec, services), une fuite ou une
+  porte ouverte (Home Assistant), un message non lu, un élément à faire, une mesure qui passe un seuil… ;
+- **À certaines heures**, les jours choisis : les trajets le matin en semaine, par exemple.
+
+Une ligne au bas de la page (« 2 cartes en attente ») permet de les voir quand même. En mode *Organiser*, tout est affiché, avec la
+condition de chaque carte. Une carte dont vous vous servez ne disparaît pas sous vos doigts.
+
 ## Les types de section
 
-*Ajouter une section* propose quinze types, plus trois raccourcis : *YouTube*, *Suivre un site ou un sujet…* et *Fils par
+*Ajouter une section* propose vingt types, plus trois raccourcis : *YouTube*, *Suivre un site ou un sujet…* et *Fils par
 catégorie…*.
 
 Partout où l'on donne une adresse, `https://` peut être omis. Les recherches et les mots-clés ne tiennent compte ni des
@@ -154,8 +172,8 @@ Des articles tirés d'un ou plusieurs fils RSS, Atom ou JSON Feed.
 - **Sources** : collez l'adresse d'un site, Lookout trouve son fil ; ou choisissez dans *Suggestions* (24 catégories, plus de
   170 fils vérifiés). L'ordre des sources sert à alterner les articles.
 - **Présentation** : *Liste*, *À la une* (premier article en grand), *Vignettes* ou *Titres seulement*.
-- **Ordre** : les plus récents d'abord, ou en alternant entre les sources pour qu'un fil très actif ne prenne
-  pas toute la place.
+- **Ordre** : les plus récents d'abord ; en alternant entre les sources, pour qu'un fil très actif ne prenne pas toute la place ; ou
+  *les plus couvertes d'abord*, les nouvelles dont le plus de médias de la page parlent.
 - **Affichage** : images, résumé, nom de la source, heure de publication.
 - **Filtres** : âge maximal, mots obligatoires, mots exclus, mots mis en évidence. Les mots se séparent par des
   virgules et sont cherchés dans le titre et le résumé, sans tenir compte des accents. Un mot de trois lettres ou moins doit
@@ -169,6 +187,21 @@ Des articles tirés d'un ou plusieurs fils RSS, Atom ou JSON Feed.
 
 *Fils par catégorie…* crée d'un coup une section prête à l'emploi pour un sujet (Films, Séries et télé,
 Culture, Science, Jeux vidéo, etc.), avec trois sources dans la langue de l'interface.
+
+### L'essentiel
+
+Les nouvelles dont le plus de médias parlent, tirées de toutes vos sections de fils. Les titres sont regroupés par événement ; une
+nouvelle compte selon le nombre de médias qui la reprennent, et vieillit avec le temps. Tout se fait sur votre serveur, sans
+intelligence artificielle ni service.
+
+![La carte L'essentiel](../images/fr/l-essentiel.jpg)
+
+- Chaque nouvelle dit combien de médias en parlent, et en nomme quelques-uns : un clic sur un nom ouvre son article.
+- **Période** : de 6 à 48 heures. **Médias qu'il faut** : de deux à six. Deux fils d'un même média n'en font qu'un.
+- **Fils pris en compte** : tous, sauf ceux que vous décochez. Les filtres de chaque section comptent aussi ; les vidéos et les
+  balados n'en font pas partie.
+- **Notification**, au choix : quand trois médias ou plus parlent d'une même nouvelle.
+- Lire une nouvelle ici la marque comme lue dans tous les fils d'où elle vient.
 
 ### Suivre un site ou un sujet
 
@@ -184,6 +217,7 @@ Culture, Science, Jeux vidéo, etc.), avec trois sources dans la langue de l'int
 | Un dépôt GitHub | Ses versions |
 | Une chaîne, une vidéo ou une liste de lecture YouTube | Les vidéos de la chaîne ou de la liste |
 | Un balado (adresse de son site, de son fil ou d'Apple Podcasts) | Ses épisodes |
+| Le nom d'un balado (« Moteur de recherche », « balado science ») | Le balado, trouvé dans l'annuaire d'Apple |
 | Quelques mots (« Canadiens de Montréal ») | Les nouvelles de la semaine sur ce sujet, par Google Actualités et Bing Actualités |
 
 Le même champ sert à ajouter une source à une section de fils. Les fils de commentaires et les fils vides ne sont proposés que
@@ -200,7 +234,7 @@ peut, et *Lire ici* fonctionne alors comme ailleurs.
 Un épisode s'écoute dans Lookout : le bouton ▶ de l'article ouvre un lecteur au bas de la page, qui continue d'un onglet à
 l'autre. Il recule de 15 secondes, avance de 30, change de vitesse, et reprend où vous en étiez sur cet appareil. Le casque,
 l'écran verrouillé et les touches du clavier le commandent aussi. Un balado reste une source de fil comme une autre : la
-catégorie *Balados* en propose, et l'adresse de n'importe quel autre convient.
+catégorie *Balados* en propose, et le nom ou l'adresse de n'importe quel autre convient.
 
 ### YouTube
 
@@ -225,20 +259,27 @@ Les dernières vidéos de vos chaînes, en vignettes. Aucune clé n'est nécessa
 ![Une section météo](../images/fr/meteo.jpg)
 
 Conditions actuelles, prévisions horaires et quotidiennes pour un lieu, par Open-Meteo. S'il ne répond pas, celles de MET
-Norway prennent la relève ; la carte le dit.
+Norway prennent la relève ; la carte le dit. Au Canada, les températures prévues sont la moyenne de son modèle et du modèle canadien :
+elles se trompent moins à deux.
 
+- **Conditions mesurées** (au Canada) : la température est celle que mesure la station d'Environnement Canada la plus proche, avec
+  l'heure de la mesure et l'écart avec hier à la même heure. Sans mesure récente à moins de 45 km, c'est celle du modèle.
+- **Autres lieux** : jusqu'à six, en une ligne chacun dans la même carte. Un toucher montre leurs prévisions.
+- **Bulletin** (au Canada) : le texte des prévisions d'Environnement Canada, et les normales de saison.
 - **Lieu** : une ville, un village, un code postal ou des coordonnées (`46.81, -71.21`). « Ste-Adèle » et
   « Sainte-Adèle » trouvent la même ville.
 - **Alertes** : au Canada, celles d'Environnement Canada s'affichent en tête de carte, avec leur couleur (jaune, orange,
   rouge), leurs conséquences et la certitude de la prévision. Si leur service tarde ou ne répond pas, les prévisions ne
   l'attendent pas et les dernières alertes connues restent affichées jusqu'à leur fin.
 - **Détails** : ressenti, vent et rafales, humidité, soleil, indice UV, qualité de l'air.
-- **Quantités** : neige et pluie attendues, par jour et dans les 24 prochaines heures.
+- **Quantités** : neige et pluie attendues, par jour et dans les 24 prochaines heures ; les deux, une journée qui les mêle.
+- **Courbe** des températures, dans la bande des heures.
 - **Deux prochaines heures** : quand la pluie ou la neige tombe ou approche, un petit graphique dit quand et combien, par quart
   d'heure. *La pluie ou la neige approche* envoie aussi une notification, de dix à cinquante minutes d'avance.
 - **Radar** (au Canada) : les précipitations de la dernière heure autour du lieu, animées, sur une carte. Elles viennent
   d'Environnement Canada, la carte de Ressources naturelles Canada.
-- **Options** : alertes, détails, qualité de l'air, quantités, deux prochaines heures, radar, nombre d'heures et de jours.
+- **Options** : conditions mesurées, écart avec hier, alertes, détails, qualité de l'air, quantités, deux prochaines heures, radar,
+  bulletin, courbe, nombre d'heures et de jours ; notifier aussi les alertes des autres lieux.
 
 ### Trajets
 
@@ -250,10 +291,23 @@ Temps de parcours pour un ou plusieurs trajets (départ, destination, mode de d�
 | TomTom | Oui | Clé gratuite |
 | Home Assistant | Selon votre capteur (Waze, Google Maps) | Adresse et jeton de votre Home Assistant |
 
+**État des routes** (au Québec) : ce que Québec 511 signale sur le trajet — chaussée enneigée ou glacée, fermeture, entrave majeure d'un
+chantier. Ce qui croise le trajet sans en faire partie n'y est pas.
+
 **Alerte.** Avec TomTom ou Home Assistant, *Me prévenir d'un trajet anormalement long* surveille vos trajets les jours et aux
 heures choisis, et envoie une notification s'ils dépassent leur durée habituelle d'au moins 5 à 30 minutes ; au plus une par
 trajet et par jour. TomTom donne la durée habituelle de ce jour et de cette heure ; avec Home Assistant, Lookout l'apprend en
 quelques jours.
+
+### Essence
+
+Les prix à la pompe autour d'un lieu, tels que les stations du Québec les déclarent à la Régie de l'énergie. Aucune clé n'est
+nécessaire.
+
+- **Lieu** et **rayon** (de 2 à 50 km), **carburant** (ordinaire, super, diesel), **ordre** (le moins cher ou le plus proche d'abord).
+- La moyenne du rayon, et son écart avec la veille.
+- **Notification**, au choix : quand un prix passe sous le seuil que vous donnez.
+- La liste de toute la province est téléchargée, et le tri se fait sur votre serveur : la Régie ne reçoit pas votre adresse.
 
 ### Pointages sportifs
 
@@ -262,6 +316,10 @@ Résultats, matchs en cours et à venir, classement.
 - **Ligues** : ESPN (LNH, NFL, NBA, MLB, MLS, etc., ou toute autre ligue par son chemin), HockeyTech
   (LHJMQ, LPHF, OHL, WHL, LAH), cfl.ca (LCF), API-Sports (avec clé).
 - **Équipes** : pour chaque ligue, *Toutes les équipes* ou seulement celles que vous suivez.
+- **Chaîne de télé** : celle du Canada ou des États-Unis, sous chaque match. Celles de la LNH viennent de la ligue ; pour les autres,
+  ce sont celles que donne la source.
+- **Marqueurs** (LNH) : qui a compté, sous les matchs de vos équipes.
+- **Buts** : une notification à chaque but de vos équipes, ou de leurs matchs (*Réglages → Notifications*).
 - Les matchs en cours passent d'abord. Un match commencé la veille reste affiché jusqu'à sa fin, même après minuit, et les
   résultats de la soirée jusqu'à 6 h.
 - Pendant un match d'une équipe suivie, la section se met à jour chaque minute. Les résultats d'hier, les matchs de
@@ -285,7 +343,14 @@ Les prochains événements d'un ou plusieurs calendriers, regroupés par jour.
   d'application* ou un jeton (voir [Sources et clés](sources.md#calendriers-caldav)). Les calendriers restent privés, avec leur nom
   et leur couleur ; prenez-les tous ou choisissez-les. Le mot de passe reste sur le serveur et ne sert qu'à celui qui l'a accepté.
 - **Home Assistant** : ses calendriers, par la connexion d'une de vos sections Home Assistant.
-- Lookout lit les calendriers, sans jamais les modifier.
+- **Ajouter** un rendez-vous, par le bouton de la carte : avec un compte CalDAV (où vous avez le droit d'écrire) ou un calendrier local
+  de Home Assistant. Tapez « Dentiste mardi 14 h » : la date et l'heure sont reconnues. Un bandeau permet de l'enlever. Lookout ne
+  modifie jamais un calendrier autrement, et l'option se désactive.
+- **Mois** : la vue du mois, dans une fenêtre, ou dans la carte si vous le choisissez.
+- **Matchs de mes équipes** : ceux des équipes choisies dans vos sections *Pointages*, avec la chaîne de télé.
+- **Partez à** : donnez votre adresse de départ, et l'heure de partir s'affiche pour les rendez-vous qui ont un lieu, avec une
+  notification à cette heure-là. Ces adresses sont alors envoyées à OpenStreetMap et au service d'itinéraires (TomTom si vous en avez la
+  clé, sinon OSRM). Sans adresse de départ, rien n'est envoyé.
 - **Détails** : un clic sur un événement montre l'heure, le calendrier, le lieu (sur une carte), la description et ses liens.
 - **Rejoindre** : une réunion en ligne (Meet, Zoom, Teams, Webex, FaceTime, Jitsi…) se rejoint d'un bouton, de dix minutes avant le
   début jusqu'à la fin.
@@ -345,7 +410,7 @@ Le classement complet de vos ligues et leurs meneurs, dans une carte à onglets.
 
 ### Bourse et devises
 
-Le cours de titres, d'indices et de paires de devises, avec la variation du jour.
+Le cours de titres, d'indices et de paires de devises, avec la variation du jour et une courbe : celle de la séance, ou du dernier mois.
 
 - *Rechercher un titre…* trouve un symbole par le nom de l'entreprise ; *Suggestions* propose les grands
   indices et les devises courantes.
@@ -372,6 +437,48 @@ d'Hydro-Québec. Aucune clé n'est nécessaire.
 
 Les premières de saisons de séries (TVmaze, sans clé) et les films en salle ou à venir (TMDB, clé gratuite),
 pour un pays et une période.
+
+**Séries suivies.** Le bouton `+` d'une affiche, ou *Suivre une série…* dans les réglages, met ses prochains épisodes en tête de la carte :
+saison, épisode, titre, jour et chaîne. *M'annoncer leurs épisodes* envoie une notification le jour même.
+
+### Médias
+
+Ce qui arrive chez vous, par vos propres services :
+
+![Une page Serveur : les mesures et les médias](../images/fr/serveur.jpg)
+
+| Service | Ce qu'il donne |
+|---|---|
+| Sonarr, Radarr | Les épisodes et les films à venir, et s'ils sont déjà là |
+| Emby, Jellyfin | Les derniers ajouts |
+| Seerr (Overseerr, Jellyseerr) | Les demandes, celles à approuver d'abord |
+
+Pour chacun : son adresse, sa clé d'API et, si elle diffère, l'adresse à ouvrir d'un clic. Le serveur de Lookout les interroge, en
+lecture seule ; une adresse du réseau local convient. Les affiches passent par lui, et la clé ne sert qu'à l'adresse qui l'a acceptée.
+
+### Souvenirs
+
+Vos photos prises un jour comme aujourd'hui, les années passées, avec Immich. La photo change d'elle-même, ou à la main ; un clic la
+montre en grand. La clé d'API a besoin des droits `memory.read`, `asset.read` et `asset.view`. Les photos passent par le serveur de
+Lookout, ne sont gardées nulle part, et personne d'autre que vous ne les voit ici, pas même un administrateur.
+
+### Mesures
+
+Des chiffres, des jauges et des courbes :
+
+| Source | Mesures |
+|---|---|
+| Prometheus | N'importe quelle requête PromQL ; des modèles pour *node_exporter* et *cAdvisor* |
+| Pi-hole (5 ou 6) | Requêtes, part bloquée, appareils, domaines |
+| Portainer | Conteneurs en marche, arrêtés, en difficulté, ou l'état d'un conteneur précis |
+| API JSON | Une valeur, par son chemin (`data.temperature`) |
+
+- **Présentation** : un nombre, une jauge, ou une courbe des dernières 24 heures. Une requête qui donne plusieurs séries les montre
+  toutes, avec une barre chacune.
+- **Unité** : libre ; `octets`, `octets/s`, `bits/s` et `durée` sont mis à l'échelle (3,2 Go, 12 j 4 h).
+- **Seuils** : *à surveiller* et *alerte*, au-dessus ou en dessous. Une notification, au choix, à la deuxième lecture de suite, et une autre
+  au retour à la normale.
+- Le serveur de Lookout doit pouvoir joindre ces adresses. Un certificat fait maison s'accepte service par service.
 
 ### Liens et services
 
@@ -405,7 +512,8 @@ WebP) ; *Suggestions* en propose.
 Une note libre ou une liste à cocher (épicerie, choses à faire). Tout s'écrit dans la carte, s'enregistre seul et vous suit sur
 vos appareils, même [sans connexion](#sans-connexion). Le menu `⋯` d'un élément permet de le modifier, de le monter, de le descendre
 ou de le retirer ; il se glisse aussi par sa poignée (au clavier : `F2` pour modifier, `Alt` et les flèches pour déplacer). Une
-adresse web devient un lien. Les éléments cochés se retirent d'un coup. Passer d'une forme à l'autre garde le contenu des deux. Une liste compte cinq cents éléments au plus (les plus anciens éléments cochés cèdent alors la place),
+adresse web devient un lien. **Échéance** : le même menu donne à un élément une date, une heure, une répétition (chaque jour, semaine,
+mois…) et un rappel. Un élément qui se répète est reporté à la fois suivante quand on le coche. Les éléments cochés se retirent d'un coup. Passer d'une forme à l'autre garde le contenu des deux. Une liste compte cinq cents éléments au plus (les plus anciens éléments cochés cèdent alors la place),
 une note 20 000 caractères ; la carte le dit quand on y arrive.
 
 ### Courriels non lus
@@ -450,6 +558,8 @@ donnez.
   compris ceux qui ne tiennent pas dans la carte. Le même bouton dans la barre du
   haut (ou la touche `M`) le fait pour toute la page. Un bandeau permet d'annuler. Le bouton n'apparaît que
   s'il reste des articles non lus.
+- **Tout voir** : le lien au bas d'une carte, le bouton de la barre du haut ou la touche `T` ouvrent tous les articles de la section, ou
+  de la page, dans une fenêtre : non lus ou tous, par source, avec une recherche. *Marquer comme lu en défilant* le fait au passage.
 - **Doublons** : quand plusieurs sections d'une même page reçoivent la même nouvelle (à la une, international,
   politique…), seule la première dans l'ordre de la page l'affiche ; les autres montrent l'article suivant.
   Sous l'article, la mention *aussi dans…* nomme les sections qui l'ont reçu elles aussi. Se désactive dans
@@ -490,6 +600,17 @@ toujours visible au doigt, à côté de la source. La liste (mille articles au p
 vos appareils. Elle s'ouvre par le bouton à signet de la barre du haut. Quand elle est pleine, Lookout le dit au lieu de
 retirer le plus ancien. Le texte des articles gardés l'est aussi, quand leur site le permet : ils se lisent ensuite
 [sans connexion](#sans-connexion), même si le site les a retirés.
+
+**Étiquettes.** Le menu `⋯` d'un article gardé lui donne des étiquettes ; elles filtrent la liste.
+
+**Garder une page d'ailleurs.** Une page de n'importe quel site entre dans la liste, avec son texte quand le site le permet
+(*Réglages → Lecture et filtres → Garder une page d'ailleurs*) :
+
+- collez son adresse dans la liste ;
+- **ordinateur** : glissez le bouton *Garder dans Lookout* dans la barre de favoris, puis cliquez-le depuis n'importe quelle page ;
+- **iPhone et iPad** : la marche à suivre fait un raccourci, qu'on retrouve ensuite dans le menu *Partager*. Il utilise une *clé de
+  partage*, qui ne permet qu'une chose : ajouter une page à votre liste. Retirez-la si vous perdez l'appareil ;
+- **Android** : Lookout, installé sur l'écran d'accueil, figure parmi les apps de partage.
 
 ![La liste « À lire plus tard »](../images/fr/a-lire-plus-tard.jpg)
 
@@ -548,30 +669,41 @@ Une ancienne carte *Résumé du jour* est convertie d'elle-même en ces réglage
   dans les réglages du système.
 
 **Ce qui déclenche une notification**
-- une nouvelle **alerte météo** pour une de vos sections météo, ou une alerte qui s'aggrave (du jaune à l'orange, par exemple) ;
+- une nouvelle **alerte météo** pour une de vos sections météo (et ses autres lieux, si vous le voulez), ou une alerte qui s'aggrave (du
+  jaune à l'orange, par exemple) ;
 - un **trajet** anormalement long, dans une section de trajets où vous avez activé l'alerte ;
 - la **pluie ou la neige** qui approche, dans une section météo où vous l'avez activé ;
-- un **rendez-vous** qui commence bientôt, dans un agenda où vous avez choisi un rappel ;
+- un **rendez-vous** qui commence bientôt, dans un agenda où vous avez choisi un rappel ; l'**heure de partir**, si vous avez donné une
+  adresse de départ ;
+- le **rappel** d'un élément de liste, au moment choisi ;
 - une **panne de courant** près de chez vous, une interruption planifiée ou un événement de pointe, dans une section
   *Hydro-Québec* ;
 - un **service** qui ne répond plus, et son retour, dans une section *Liens et services* où vous avez activé *Notifier les
   pannes* ;
-- le **début d'un match** d'une équipe suivie, et son **résultat final** si vous l'activez ;
+- une **mesure** qui passe un seuil, et son retour à la normale, si vous l'avez demandé pour elle ;
+- le **début d'un match** d'une équipe suivie, son **résultat final** et ses **buts** (hockey, soccer) si vous les activez ;
+- une **grande nouvelle**, dans une section *L'essentiel* où vous avez choisi à partir de combien de médias ;
+- un **épisode** d'une série suivie ; un **prix de l'essence** sous votre seuil ;
 - un **nouvel article** dans une section où vous avez activé *Notifier les nouveaux articles*. Un toucher sur
   la notification ouvre l'article (dans Lookout, si c'est votre choix), le marque comme lu et l'ajoute à l'historique. Au-delà de
   trois nouveautés d'un coup, une seule notification les annonce ;
 - un article qui contient un de vos **mots-clés suivis**, dans n'importe lequel de vos fils (sauf YouTube).
 
 **Heures calmes.** Pendant la plage choisie (22 h à 7 h par défaut), rien n'est envoyé, et rien n'est rattrapé ensuite, sauf ce qui
-est encore vrai : une alerte météo, un service ou un certificat à surveiller, une panne de courant. Les rappels de rendez-vous et les
-alertes de trajet, que vous avez demandés à une heure précise, passent quand même ; les alertes météo aussi, si vous le permettez.
+est encore vrai : une alerte météo, un service ou un certificat à surveiller, une mesure, une panne de courant. Les rappels (rendez-vous,
+échéances) et les alertes de trajet, que vous avez demandés à une heure précise, passent quand même ; les alertes météo aussi, si vous le
+permettez. Ce qui est tu reste dans le journal.
 
-**Résumé du matin.** À l'heure choisie, une notification réunit la météo, vos rendez-vous et événements de pointe du jour, et les
-grands titres de vos premières sections.
+**Journal.** Les notifications des trente derniers jours, deux cents au plus : menu du compte, ou touche `N`. Un clic ouvre l'article ou la
+carte. Celles que les heures calmes ont tues y figurent aussi.
+
+**Résumé du matin.** À l'heure choisie, une notification réunit la météo, vos rendez-vous, vos échéances et événements de pointe du jour,
+et les grands titres de vos premières sections.
 
 Les heures calmes et le résumé du matin suivent l'heure du serveur.
 
-Chaque appareil s'abonne séparément. Le bouton *Envoyer une notification d'essai* vérifie le chemin complet
+Chaque appareil s'abonne séparément, et choisit ce qu'il reçoit : le téléphone peut tout annoncer, l'ordinateur seulement vos rendez-vous.
+Un toucher sur une notification mène à l'article ou à la carte. Le bouton *Envoyer une notification d'essai* vérifie le chemin complet
 pour cet appareil. Le délai d'une notification d'article dépend de l'intervalle de la section.
 
 **Nombre de nouveautés.** Le même endroit règle le nombre affiché dans le titre de l'onglet (les articles nouveaux) et sur l'icône de
@@ -607,10 +739,10 @@ répond pas, l'en-tête le signale et l'enregistrement est retenté.
 | Tableau de bord | Sections et pages | L'arborescence des pages et de leurs sections : ajouter, glisser d'une page à l'autre, renommer ou supprimer une page (menu `⋯`), configurer, dupliquer ou supprimer chaque section |
 | | Apparence | Thème, couleur d'accent, arrière-plan, densité, taille du texte, nombre de colonnes, onglets sur un téléphone |
 | | Mode affichage | Durée de chaque page ; lancer le mode |
-| Préférences | Général | Langue, unités, message d'accueil, copie hors connexion, raccourcis à une touche, intervalle de mise à jour par défaut |
-| | Lecture et filtres | Atténuer les articles lus ; doublons ; lecteur intégré ; historique ; mots masqués et mots-clés suivis dans tous les fils |
+| Préférences | Général | Langue, unités, message d'accueil et coup d'œil, copie hors connexion, raccourcis à une touche, intervalle de mise à jour par défaut |
+| | Lecture et filtres | Atténuer les articles lus ; doublons ; historique ; garder une page d'ailleurs ; lecteur intégré ; mots masqués et mots-clés suivis dans tous les fils |
 | | Résumé par courriel | Heure, jours, adresse, pages et sections couvertes, modèle, dépense du mois ; envoi immédiat |
-| | Notifications | Abonner cet appareil ; choisir ce qui déclenche une notification ; nombre de nouveautés ; heures calmes ; résumé du matin |
+| | Notifications | Abonner cet appareil et choisir ce qu'il reçoit ; journal ; choisir ce qui déclenche une notification ; nombre de nouveautés ; heures calmes ; résumé du matin |
 | Compte | Mon compte | Mot de passe, clés d'accès, déconnexion, appareils connectés |
 | | Mes données | Exporter, importer ou réinitialiser sa propre configuration ; revenir à une version précédente ; exporter ou importer ses fils (OPML) |
 | — | À propos | Version, emplacement des réglages, sources de données, liens |
@@ -627,8 +759,8 @@ enregistrés, ils restent sur le serveur et la page n'affiche plus qu'un masque.
 
 **Mise à jour des sources.** Chaque source est interrogée au plus une fois par intervalle, même si vous
 rechargez la page plus souvent : cela évite qu'un site vous bloque. L'intervalle par défaut est de 30 minutes ;
-les pointages, les trajets, Home Assistant, les courriels et les services ont 5 minutes, l'agenda, la Bourse et Hydro-Québec 15,
-YouTube et les classements une heure, les sorties 2 heures. Chaque section peut avoir le sien. Une source en panne est réessayée deux
+les pointages, les trajets, Home Assistant, les courriels, les services et les mesures ont 5 minutes, L'essentiel 10, l'agenda, la Bourse,
+l'essence, les médias et Hydro-Québec 15, YouTube, les classements et les souvenirs une heure, les sorties 2 heures. Chaque section peut avoir le sien. Une source en panne est réessayée deux
 fois à deux minutes d'intervalle, puis au rythme normal. Quand des données sont à renouveler, la carte affiche
 d'abord celles qu'elle a, puis se met à jour quelques secondes plus tard. Après un redémarrage du serveur, les dernières données
 reçues s'affichent aussitôt.
@@ -651,9 +783,11 @@ section par dossier ou en une seule.
 | `/` ou `Cmd`/`Ctrl`+`K` | Rechercher dans les articles et les agendas |
 | `R` | Actualiser toutes les sections |
 | `E` | Organiser le tableau de bord |
+| `T` | Tout voir sur la page |
 | `M` | Tout marquer comme lu sur la page |
 | `L` | Ouvrir *À lire plus tard* |
 | `H` | Ouvrir l'historique de lecture |
+| `N` | Ouvrir le journal des notifications |
 | `J` `K` | Article suivant ou précédent |
 | `O` `V` | Ouvrir l'article ; le lire ici |
 | `S` `U` | Garder l'article, ou le retirer ; le marquer lu ou non lu |
@@ -674,7 +808,7 @@ fermeture, il revient où il était. Il reste aussi en place quand une carte se 
 
 Quand le serveur ne répond pas (panne, avion, métro), Lookout s'ouvre quand même et montre les dernières données reçues sur cet
 appareil, avec leur heure ; il se remet à jour dès que le serveur répond. Il faut l'avoir ouvert une fois par une adresse en
-HTTPS. Les courriels, Home Assistant et les images prises par le serveur n'en font pas partie. Une source lente n'est pas une
+HTTPS. Les courriels, Home Assistant, les souvenirs et les images prises par le serveur n'en font pas partie. Une source lente n'est pas une
 panne : tant que le serveur est là, la page l'attend.
 
 Les articles de *À lire plus tard* se lisent aussi : leur texte est gardé sur l'appareil.
@@ -690,7 +824,7 @@ sur cet appareil seulement.
 ## Sur iPhone et iPad
 
 Dans Safari : *Partager → Sur l'écran d'accueil*. Lookout s'ouvre alors comme une app, en plein écran, et peut
-recevoir des notifications. Les cartes passent sur une colonne, les onglets des pages se placent au bas de l'écran, et les réglages
+recevoir des notifications. Tirez la page vers le bas pour l'actualiser. Les cartes passent sur une colonne, les onglets des pages se placent au bas de l'écran, et les réglages
 s'affichent une rubrique à la fois, avec un bouton *Retour*.
 
 <p><img src="../images/fr/telephone-tableau-de-bord.jpg" alt="Lookout sur téléphone" width="270"> <img src="../images/fr/telephone-reglages.jpg" alt="Lookout sur téléphone" width="270"> <img src="../images/fr/telephone-reglages-rubrique.jpg" alt="Lookout sur téléphone" width="270"></p>

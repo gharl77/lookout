@@ -117,7 +117,7 @@ export function refreshTimes() {
 // l'élément qui avait le focus est reconnu dans ce qui l'a remplacé.
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
 const focusables = (root) => [...root.querySelectorAll(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
-const REGIONS = '.card[data-id], .settings, #pages, #edit-banner, #empty';
+const REGIONS = '.card[data-id], .settings, #hero, #later, #pages, #edit-banner, #empty';
 /** Ce qui fait reconnaître une commande : son rôle (`data-act`), sa page, sinon son nom. */
 const focusKey = (el) => el.dataset.act ?? el.dataset.page ?? `${el.tagName}|${el.getAttribute('aria-label') ?? el.textContent.trim().slice(0, 60)}`;
 

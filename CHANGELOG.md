@@ -2,6 +2,87 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.3
+
+### Français
+
+**Nouveautés**
+
+- **L'essentiel** (nouvelle section) : les nouvelles dont le plus de médias parlent, tirées de vos fils, sans intelligence artificielle.
+  Une notification, au choix, quand plusieurs médias parlent de la même. Les sections de fils peuvent aussi montrer *les plus couvertes
+  d'abord*.
+- **Tout voir** : tous les articles d'une section ou de la page, dans une fenêtre (lien au bas des cartes, barre du haut, touche `T`) : non
+  lus ou tous, par source, avec une recherche et *Marquer comme lu en défilant*.
+- **À lire plus tard** : une page de n'importe quel site s'y garde (adresse collée, bouton de favoris, raccourci d'iPhone, partage
+  d'Android), et des étiquettes rangent la liste.
+- **Météo** : au Canada, conditions mesurées à la station la plus proche, écart avec hier, bulletin d'Environnement Canada, et prévisions
+  qui tiennent compte du modèle canadien ; plusieurs lieux dans une carte ; courbe des heures.
+- **Pointages** : chaîne de télé et marqueurs ; une notification à chaque but de vos équipes. Leurs matchs peuvent figurer dans l'agenda.
+- **Trajets** : état des routes, fermetures et chantiers de Québec 511 sur le parcours. **Essence** (nouvelle section) : les prix autour
+  d'un lieu, et une notification sous votre seuil.
+- **Agenda** : vue du mois, ajout d'un rendez-vous (« Dentiste mardi 14 h »), heure de partir.
+- **Listes** : échéances, répétitions et rappels.
+- **Cartes** : elles se replient, et peuvent n'apparaître que si elles ont quelque chose à dire, ou à certaines heures. Le coup d'œil prend
+  ce qui compte dans toutes les pages, et ses puces mènent aux cartes.
+- **Notifications** : un journal de ce qui a été annoncé ou tu ; chaque appareil choisit ce qu'il reçoit ; un toucher mène à la carte.
+- **Médias** (Sonarr, Radarr, Emby, Jellyfin, Seerr), **Souvenirs** (Immich) et **Mesures** (Prometheus, Pi-hole, Portainer, API JSON, avec
+  jauges, courbes et seuils) : trois nouvelles sections.
+- **Aussi** : tirer la page pour l'actualiser (iPhone), courbes de la Bourse, balados trouvés par leur nom, séries suivies.
+
+**Corrections**
+
+- **Météo** : une journée de pluie et de neige montre les deux ; trois gouttes n'en font plus une journée de pluie.
+- **Agenda** : le soir, une journée entière du lendemain ne passe plus devant les rendez-vous de ce soir.
+- **Sujets regroupés** : deux morceaux d'un même événement n'en font plus deux sujets.
+- **Clavier** : la lettre d'un raccourci ne s'écrit plus dans le champ de la fenêtre qu'il ouvre.
+
+**Sécurité**
+
+- Le serveur ne s'adresse jamais au service de métadonnées d'un nuage (AWS, Google, Azure…), ni directement, ni après une
+  redirection, ni par un nom qui y mène : une section *API JSON* ne peut pas y lire les clés de la machine.
+- La clé d'un service de la maison ne suit pas une redirection vers un autre port de la même machine, ni en clair après HTTPS.
+- Un lien venu d'une ligue ou d'un annuaire (ESPN, TVmaze) n'est gardé que s'il est une adresse web.
+- Le texte d'un rendez-vous ajouté ne peut pas ajouter de ligne au calendrier ; une image de la maison garde son type exact.
+
+### English
+
+**New**
+
+- **Biggest stories** (new section): the stories the most outlets are covering, drawn from your feeds, with no artificial intelligence. A
+  notification, if you like, when several outlets cover the same one. Feed sections can also show *most covered first*.
+- **See all**: every article of a section or of the page, in a window (link at the bottom of cards, top bar, `T` key): unread or all, by
+  source, with a search and *Mark as read while scrolling*.
+- **Read later**: a page from any site can be saved to it (pasted address, bookmarks button, iPhone shortcut, Android share), and labels
+  sort the list.
+- **Weather**: in Canada, conditions measured at the closest station, the difference from yesterday, Environment Canada's written forecast,
+  and forecasts that take the Canadian model into account; several places in one card; an hourly curve.
+- **Scores**: TV channel and scorers; a notification for each goal by your teams. Their games can appear in the calendar.
+- **Commute**: road conditions, closures and works from Québec 511 along the route. **Gas prices** (new section): prices around a place,
+  and a notification under your threshold.
+- **Calendar**: month view, adding an event (“Dentist Tuesday 2 pm”), when to leave.
+- **Lists**: due dates, repeats and reminders.
+- **Cards**: they can be collapsed, and can appear only when they have something to say, or at certain hours. The glance takes what matters
+  from every page, and its chips lead to the cards.
+- **Notifications**: a log of what was announced or held back; each device chooses what it receives; a tap leads to the card.
+- **Media** (Sonarr, Radarr, Emby, Jellyfin, Seerr), **Memories** (Immich) and **Metrics** (Prometheus, Pi-hole, Portainer, JSON API, with
+  gauges, curves and thresholds): three new sections.
+- **Also**: pull the page to refresh it (iPhone), stock curves, podcasts found by name, followed series.
+
+**Fixes**
+
+- **Weather**: a day of rain and snow shows both; a few drops no longer make it a rainy day.
+- **Calendar**: in the evening, an all-day event of the next day no longer comes before tonight's events.
+- **Grouped topics**: two pieces of the same event no longer make two topics.
+- **Keyboard**: a shortcut's letter is no longer typed into the field of the window it opens.
+
+**Security**
+
+- The server never contacts a cloud metadata service (AWS, Google, Azure…), directly, after a redirect, or through a name that leads
+  there: a *JSON API* section cannot read the machine's keys from it.
+- A home service's key does not follow a redirect to another port of the same machine, nor in clear text after HTTPS.
+- A link from a league or a directory (ESPN, TVmaze) is kept only if it is a web address.
+- The text of an added event cannot add a line to the calendar; a home image keeps its exact type.
+
 ## 2026.12.2
 
 ### Français

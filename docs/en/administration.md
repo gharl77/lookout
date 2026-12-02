@@ -235,14 +235,14 @@ something.
 | Image tag | Content |
 |---|---|
 | `latest` | Latest official release |
-| `2026.12.2` | A specific release |
+| `2026.12.3` | A specific release |
 | `test` | Development branch, to try things before a release |
 
 ## What the data folder holds
 
 | File or folder | Content |
 |---|---|
-| `users.json` | Accounts: name, role, password hash (scrypt), passkeys (public half) |
+| `users.json` | Accounts: name, role, password hash (scrypt), passkeys (public half), hash of the share key |
 | `sessions.json` | Open sessions (only the token's hash is written) |
 | `shared-keys.json` | Shared keys and the access rules for the Anthropic key |
 | `server.json` | Server settings (address, names at sign-in, new version notice) |
@@ -251,6 +251,7 @@ something.
 | `health.json` | Source status |
 | `push-keys.json` | The server's keys for notifications |
 | `geocode.json` | Cache of route addresses |
+| `gas.json` | Average gas price over the last two weeks, without addresses |
 | `usual.json` | Durations of monitored routes, without addresses, to know their usual time |
 | `profiles/<id>/config.json` | The profile's settings, keys included |
 | `seen.json` | When each article was received (*New* label) |
@@ -260,7 +261,8 @@ something.
 | `profiles/<id>/saved.json`, `texts/` | Articles saved for later, and their text |
 | `profiles/<id>/versions/` | The profile's previous settings, keys included (forty at most; sixty days, except the last ten) |
 | `profiles/<id>/history.json` | Opened articles (a thousand at most, four months) |
-| `profiles/<id>/push.json` | Devices subscribed to notifications |
+| `profiles/<id>/push.json` | Devices subscribed to notifications, and what each one turns down |
+| `profiles/<id>/notices.json` | Notification log (two hundred at most, thirty days) |
 | `profiles/<id>/google.json` | Token of the linked Google account |
 | `avant-les-comptes/` | Settings from before the multi-user version |
 | `avant-restauration-<date>/` | Data in place before a restore |
@@ -288,11 +290,15 @@ The last three are never cleaned up automatically: delete them when you no longe
 - **Requests from another site**: any request that changes something must carry a header only Lookout adds.
 - **Keys and tokens**: write-only. The server never sends them back to the browser; they are absent from
   profile exports. They are hidden while being typed, and the page keeps nothing of them once saved. They are stored in
-  clear text on disk: protect `/data`. A token (Home Assistant, a JSON API header, a mailbox, a CalDAV account)
+  clear text on disk: protect `/data`. A token (Home Assistant, a JSON API header, a mailbox, a CalDAV account, a home service)
   is only ever sent to the server that already accepted it; for another address, it must be entered again. A password inside the
   address of a feed or an API (`https://name:password@…`) is masked too.
+- **Share key**: that of a shortcut that saves pages. It allows only one thing, adding a page to its profile's list; the server only keeps
+  its hash, it follows the same attempt limits as a sign-in, and it ends when an administrator gives a new password.
+- **Unrecognized certificate**: accepted service by service (media, memories, metrics), only if the person ticks it. The key never follows
+  a redirect to another machine, and these services' images are designated by a number, never by a path.
 - **What the server visits**: the addresses each profile puts in its sections, including on your local network (monitored services,
-  cameras, Home Assistant, calendars, APIs). Only create profiles for people you would trust on that network.
+  cameras, Home Assistant, calendars, media, metrics, APIs). Only create profiles for people you would trust on that network.
 - **Article reader**: it never opens an address on the local network, even when reached through a redirect.
 - **Notifications**: delivery addresses are limited to the services of Apple, Google, Mozilla and Microsoft.
   A subscription is tied to the device's session and disappears with it.
@@ -311,6 +317,8 @@ Do not publish Lookout directly on the Internet without HTTPS.
 | “Copying the backups to the second folder failed” | Folder missing, full or not writable | Check the mount and `sudo chown 1000:1000 /path/to/folder` |
 | “The server address has changed: enter the token again” | Address changed in a Home Assistant or JSON API section, a mailbox or a CalDAV account | Enter the token or password again, or put the previous address back |
 | “This site limits requests: next try in …” | The site (often Reddit or Google News) only accepts a few at a time | Wait: Lookout resumes by itself, and keeps the last articles |
+| “Unrecognized certificate” in *Media*, *Memories* or *Metrics* | Self-signed certificate (Portainer, for instance) | Tick *Accept an unrecognized certificate* for that service |
+| No *Add* button in the calendar | Calendar followed by its address, or a read-only account | Use a CalDAV account where you may write, or a local Home Assistant calendar |
 | No *Add a passkey* button | Address without HTTPS, or a numeric address | Open Lookout through a name, over HTTPS |
 | A passkey is not offered | Created at another address | Sign in with the password, then add one at this address |
 | “Sign-in refused: check the user and the app password” | The account's main password, refused by Gmail and iCloud | Create an app password; Outlook.com accepts none |

@@ -5,8 +5,8 @@ import { merge } from './merge.js';
 const PREFIX = 'lookout.attente.';
 
 /** Où sont les clés et les jetons d'une section : [groupe, champ], puis les listes dont chaque élément porte le sien. */
-export const SECRETS = [['sports', 'apiSportsKey'], ['commute', 'tomtomKey'], ['commute', 'hassToken'], ['releases', 'tmdbKey'], ['hass', 'token'], ['api', 'headers']];
-export const SECRET_LISTS = [[(s) => s?.calendar?.calendars, 'url', (item) => item.type !== 'caldav' && item.type !== 'hass'], [(s) => s?.calendar?.calendars, 'password', () => true], [(s) => s?.mail?.accounts, 'password', () => true], [(s) => s?.image?.items, 'url', (item) => item.proxy]];
+export const SECRETS = [['sports', 'apiSportsKey'], ['commute', 'tomtomKey'], ['commute', 'hassToken'], ['releases', 'tmdbKey'], ['hass', 'token'], ['photos', 'key'], ['api', 'headers']];
+export const SECRET_LISTS = [[(s) => s?.calendar?.calendars, 'url', (item) => item.type !== 'caldav' && item.type !== 'hass'], [(s) => s?.calendar?.calendars, 'password', () => true], [(s) => s?.mail?.accounts, 'password', () => true], [(s) => s?.media?.services, 'key', () => true], [(s) => s?.metrics?.sources, 'key', () => true], [(s) => s?.image?.items, 'url', (item) => item.proxy]];
 
 /** Adresses qui peuvent porter un mot de passe (« https://nom:secret@serveur/… ») : fils, API JSON. */
 export const ADDRESSED = [(s) => s?.feed?.sources, (s) => (s?.api ? [s.api] : [])];

@@ -13,12 +13,14 @@ Where each section's data comes from, what needs a key, and how to get it.
 | YouTube | Each channel's public feed | None | Free |
 | YouTube, sync | YouTube API (Google) | Google client ID (administrator) | Free |
 | Weather, air quality | Open-Meteo; MET Norway as a stand-in | None | Free |
-| Alerts and radar | Environment Canada; map from Natural Resources Canada | None | Free |
+| Measured conditions, forecast text, alerts and radar | Environment Canada; map from Natural Resources Canada | None | Free |
 | Place search | Open-Meteo (GeoNames), Zippopotam (postal codes), OpenStreetMap | None | Free |
 | Commute | OSRM | None | Free |
 | Commute | TomTom | Key | Free tier |
 | Commute | Home Assistant | Address and token | Yours |
-| Scores | ESPN, HockeyTech, cfl.ca (CFL) | None | Free |
+| Commute, road conditions | Québec 511 (Ministère des Transports) | None | Free |
+| Gas prices | Régie de l'énergie du Québec | None | Free |
+| Scores | ESPN, HockeyTech, cfl.ca (CFL); the NHL's public API for channels and scorers | None | Free |
 | Scores | API-Sports | Key | Free tier: 100 requests per day and per sport |
 | Standings and statistics | ESPN, HockeyTech, cfl.ca | None | Free |
 | Calendar | Each calendar's iCal address | None | Free |
@@ -27,8 +29,13 @@ Where each section's data comes from, what needs a key, and how to get it.
 | Home Assistant | Your own Home Assistant | Address and long-lived access token | Yours |
 | Stocks and currencies | Yahoo Finance (no guarantee of service) | None | Free |
 | Hydro-Québec | Hydro-Québec open data | None | Free |
-| Releases, series | TVmaze | None | Free |
+| Releases, series and followed series | TVmaze | None | Free |
 | Releases, movies | TMDB | Key | Free |
+| Podcasts, search by name | Apple's directory (iTunes) | None | Free |
+| Media | Your own Sonarr, Radarr, Emby, Jellyfin, Seerr | Each one's API key | Yours |
+| Memories | Your own Immich | API key | Yours |
+| Metrics | Your own Prometheus, Pi-hole, Portainer, or a JSON API | Depends on the source | Yours |
+| Calendar, *Leave at* | OpenStreetMap, then OSRM or TomTom | None, or TomTom's | Free |
 | Links and services | The addresses you give | None | Free |
 | Images and cameras | The addresses you give | None | Free |
 | Unread mail | Your mail server (IMAP or JMAP) | App password or token | Yours |
@@ -116,6 +123,23 @@ else.
 Outlook.com and Microsoft 365 no longer accept a password over IMAP: they cannot be read this way. Leave *User* empty for a JMAP
 token.
 
+### Media, memories and metrics
+
+| Service | Usual address | Where to find the key |
+|---|---|---|
+| Sonarr, Radarr | `http://nas:8989`, `http://nas:7878` | Settings → General → API Key |
+| Emby | `http://nas:8096` | Settings → API Keys |
+| Jellyfin | `http://nas:8096` | Dashboard → API Keys |
+| Seerr (Overseerr, Jellyseerr) | `http://nas:5055` | Settings → General |
+| Immich | `http://nas:2283` | Account Settings → API Keys; permissions `memory.read`, `asset.read`, `asset.view` |
+| Prometheus | `http://nas:9090` | Usually none; otherwise a token, or `name:password` |
+| Pi-hole | `http://nas` | The web interface password or, better, an *app password* (Settings → Web interface / API) |
+| Portainer | `https://nas:9443` | My account → Access tokens. Its certificate is usually self-signed: tick *Accept an unrecognized certificate* |
+
+Lookout only reads. A key is only ever sent to the address that accepted it; if you change the address, enter it again. In a container,
+the address is the one Lookout's server can reach (`http://sonarr:8989` on the same Docker network); the address to open on click is the
+one for your browser.
+
 ### Google (YouTube subscriptions)
 
 The administrator creates the client ID: see the
@@ -177,7 +201,10 @@ Lookout goes easy on sources.
 - *Live* Home Assistant is requested every 30 seconds, and only while a page shows it. An image is requested at the chosen pace,
   under the same conditions.
 - The status of monitored services is checked at their section's interval.
-- A refused mail or calendar password, or Home Assistant token, is not presented again for an hour, so as not to get your server banned; *Update
+- The glance requests, at their interval, the calendar, your teams' scores, Hydro-Québec and the services of the other pages. A card set to
+  show *at certain hours* is not requested the rest of the time.
+- The Régie de l'énergie's list is downloaded at most once every ten minutes, for all profiles; Québec 511's roadworks, every thirty.
+- A refused mail or calendar password, Home Assistant token, or key of a home service, is not presented again for an hour, so as not to get your server banned; *Update
   now* tries it right away. A passing failure of the mail server is not a refusal.
 - A mailbox that never finishes answering is given up after 45 seconds, until the next time.
 - At most eight outbound requests at a time; the home (Home Assistant, cameras) has its own queue, and does not wait behind your feeds.
@@ -191,8 +218,8 @@ Lookout goes easy on sources.
 
 ## Disclaimer
 
-ESPN, HockeyTech, cfl.ca and the public feeds of YouTube, Google News and Bing News are undocumented interfaces that can change
-without notice; those of Bing are offered for personal use. Open-Meteo and MET Norway data is licensed under CC BY 4.0, OpenStreetMap
+ESPN, HockeyTech, cfl.ca, the NHL's API, Apple's directory and the public feeds of YouTube, Google News and Bing News are undocumented interfaces that can change
+without notice; those of Bing are offered for personal use. Open-Meteo, MET Norway and Québec 511 data is licensed under CC BY 4.0, OpenStreetMap
 data under the ODbL, TVmaze data under CC BY-SA. Hydro-Québec's data is given for information only; peak demand events are licensed
 under CC BY-NC 4.0 (non-commercial use).
 Respect the terms of use of every service you connect.

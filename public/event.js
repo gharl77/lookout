@@ -5,7 +5,7 @@ const JOIN_EARLY = 10 * 60e3;
 /** Peut-on rejoindre la réunion maintenant ? De dix minutes avant le début jusqu'à la fin. */
 export const joinable = (e, now = Date.now()) => Boolean(e.join) && !e.allDay && now >= e.start - JOIN_EARLY && now < Math.max(e.end, e.start + 30 * 60e3);
 /** Moments où la carte change d'allure : le début, la fin, et dix minutes avant une réunion en ligne. */
-export const moments = (e) => (e.allDay ? [] : [e.start, e.end, ...(e.join ? [e.start - JOIN_EARLY, e.start + 30 * 60e3] : [])]);
+export const moments = (e) => (e.allDay ? [] : [e.start, e.end, ...(e.leave ? [e.leave.at] : []), ...(e.join ? [e.start - JOIN_EARLY, e.start + 30 * 60e3] : [])]);
 export const joinLink = (e, cls = 'btn small') => h('a', { class: `${cls} join`, href: e.join, target: '_blank', rel: 'noopener noreferrer', 'aria-label': t('Rejoindre : {0}', e.title || t('(sans titre)')) }, icon('video'), h('span', {}, 'Rejoindre'));
 /** Le lieu tient-il dans une adresse web ? On n'en montre que le site. */
 export const placeName = (location) => { if (!/^https?:\/\/\S+$/i.test(location ?? '')) return location ?? ''; try { return new URL(location).host.replace(/^www\./, ''); } catch { return location; } };
@@ -30,10 +30,12 @@ export function openEvent(e) {
     h('h3', {}, e.title ? raw(e.title) : '(sans titre)'),
     h('div', { class: 'event-info' },
       row('clock', raw(whenOf(e))),
+      e.leave && row('car', raw(t('Partir à {0} ({1} de route)', fmt.time(e.leave.at), fmt.duration(e.leave.duration)))),
       e.calendar && row('calendar', raw(e.calendar)),
+      e.tv?.length > 0 && row('tv', raw(e.tv.join(', '))),
       place && row('pin', h('a', { href: place, target: '_blank', rel: 'noopener noreferrer' }, raw(placeName(e.location)))),
       e.join && row('video', h('a', { href: e.join, target: '_blank', rel: 'noopener noreferrer' }, raw(placeName(e.join))))),
-    e.description && h('div', { class: 'event-text' }, withLinks(e.description)),
+    e.description && !e.game && h('div', { class: 'event-text' }, withLinks(e.description)),
     h('div', { class: 'actions' }, e.link && h('a', { class: 'btn', href: e.link, target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir'),
       h('button', { class: `btn${e.join ? '' : ' primary'}`, onClick: close }, 'Fermer'), e.join && joinLink(e, 'btn primary')),
   ], { cls: 'dialog event' });
