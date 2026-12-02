@@ -398,8 +398,11 @@ try {
   const older = await call('/api/config');
   check('on revient aux réglages d’avant', !older.sections.some((x) => x.id === agenda.id) && older.general.muteKeywords !== 'tempête', older.sections.map((x) => x.title));
   await run(`[...document.querySelectorAll('.toast button')].find((x) => x.textContent === 'Annuler').click()`);
-  for (let i = 0; i < 20 && !(await call('/api/config')).sections.some((x) => x.id === agenda.id); i++) await sleep(150);
-  check('et l’on peut annuler', (await call('/api/config')).sections.find((x) => x.id === agenda.id)?.calendar.calendars.length === 1 && (await call('/api/section/' + agenda.id)).events.length === 2, (await call('/api/section/' + agenda.id)).error);
+  // Une machine lente peut prendre quelques secondes ; sans retour, on dit ce que la page montre.
+  let back = null;
+  for (let i = 0; i < 80 && !back; i++) { back = (await call('/api/config')).sections.find((x) => x.id === agenda.id) ?? null; if (!back) await sleep(150); }
+  const backEvents = back ? await call('/api/section/' + agenda.id) : null;
+  check('et l’on peut annuler', back?.calendar.calendars.length === 1 && backEvents?.events.length === 2, back ? backEvents?.error : await run(`return [...document.querySelectorAll('.toast, .notice')].map((x) => x.textContent).join(' | ') || 'rien à l’écran'`));
   await press('Escape');
 
   // La liste et les mots masqués reprennent ce que la suite attend.
