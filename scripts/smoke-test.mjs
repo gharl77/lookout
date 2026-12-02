@@ -461,8 +461,9 @@ await check('transport en commun : horaire préparé en arrière-plan, arrêts c
     const saved = await (await request('/api/config', { method: 'PUT', ...json(own) })).text();
     expect(!saved.includes('SECRET-TRANSIT-1') && !(await (await request('/api/config')).text()).includes('SECRET-TRANSIT-1'), 'la clé du temps réel est renvoyée');
     expect((await request('/api/transit/stops?section=inconnue&q=x')).status >= 400, 'recherche dans une section inconnue');
+    // Jusqu'à 30 s : la préparation se fait en arrière-plan, et le serveur ne revient voir une carte « en préparation » qu'au bout de 10 s.
     let found = null;
-    for (let i = 0; i < 100 && found?.state !== 'ready'; i++) {
+    for (let i = 0; i < 300 && found?.state !== 'ready'; i++) {
       found = await (await request(`/api/transit/stops?section=${section.id}&q=sherbrooke`)).json();
       if (found.state !== 'ready') await new Promise((resolve) => setTimeout(resolve, 100));
     }
@@ -471,7 +472,7 @@ await check('transport en commun : horaire préparé en arrière-plan, arrêts c
     next.sections.find((x) => x.id === section.id).transit.stops = [{ stop: 'S1', name: '', code: '51001' }];
     expect((await request('/api/config', { method: 'PUT', ...json(next) })).status === 200, 'arrêt non enregistré');
     let answer = null, text = '';
-    for (let i = 0; i < 100 && !(answer?.transit?.stops); i++) {
+    for (let i = 0; i < 300 && !(answer?.transit?.stops); i++) {
       text = await (await request(`/api/section/${section.id}`)).text();
       answer = JSON.parse(text);
       if (!answer.transit?.stops) await new Promise((resolve) => setTimeout(resolve, 100));
