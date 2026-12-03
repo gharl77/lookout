@@ -1849,12 +1849,15 @@ function clearBadge() {
 clearBadge();
 document.addEventListener('visibilitychange', clearBadge);
 function paintCounts() {
-  const nav = $('pages'), shown = () => { const tab = nav.querySelector('[aria-current]')?.getBoundingClientRect(), r = nav.getBoundingClientRect(); return !tab || (tab.left >= r.left - 1 && tab.right <= r.right + 1); }, before = shown();
+  const nav = $('pages'), changes = [];
   for (const tab of nav.querySelectorAll('.page-tab[data-page]')) {
-    const pill = !state.editing && countPill(pageCounts.get(tab.dataset.page));
-    const old = tab.querySelector('.new-count');
-    if (old && pill) old.replaceWith(pill); else if (old) old.remove(); else if (pill) tab.append(pill);
+    const pill = !state.editing && countPill(pageCounts.get(tab.dataset.page)), old = tab.querySelector('.new-count');
+    if (old && pill ? !old.isEqualNode(pill) : old || pill) changes.push([tab, old, pill]);
   }
+  // Les mêmes chiffres : rien à toucher, et rien à mesurer (chaque mesure oblige le navigateur à refaire la mise en page).
+  if (!changes.length) return;
+  const shown = () => { const tab = nav.querySelector('[aria-current]')?.getBoundingClientRect(), r = nav.getBoundingClientRect(); return !tab || (tab.left >= r.left - 1 && tab.right <= r.right + 1); }, before = shown();
+  for (const [tab, old, pill] of changes) { if (old && pill) old.replaceWith(pill); else if (old) old.remove(); else tab.append(pill); }
   if (before && !shown()) placeTabs(true);   // les chiffres élargissent les onglets : celui de la page reste en vue
 }
 
@@ -1926,7 +1929,8 @@ function freshCard(s, old) {
   const open = [...old.querySelectorAll('details')], now = card.querySelectorAll('details');
   open.forEach((x, i) => { if (x.open && now[i]) now[i].open = true; });
   const [section, payload] = madeFrom.get(old) ?? [];
-  return section === s && payload === state.data.get(s.id) && old.outerHTML === card.outerHTML ? old : card;
+  // Comparées nœud à nœud par le navigateur : bien plus rapide que d'écrire les deux cartes en HTML pour comparer les textes.
+  return section === s && payload === state.data.get(s.id) && old.isEqualNode(card) ? old : card;
 }
 
 const heldTimers = new Map();
@@ -2224,7 +2228,9 @@ function layout() {
   frames.clear();
   const items = visible().filter((s) => cards.has(s.id)).map((s) => ({ s, card: cards.get(s.id), span: Math.min(Math.max(1, s.span), columns) })).filter((x) => x.card);
   for (const item of items) item.card.style.width = `${columnWidth * item.span + gap * (item.span - 1)}px`;
-  for (const { s, card, span } of items) {
+  // Toutes les mesures d'abord, puis toutes les positions : une seule mise en page, au lieu d'une par carte.
+  for (const item of items) Object.assign(item, { height: item.card.offsetHeight, width: item.card.offsetWidth });
+  for (const { s, card, span, height, width } of items) {
     let col, y;
     if (s.column >= 0) {
       // Colonne choisie par l'utilisateur (ramenée dans la grille si l'écran a moins de colonnes).
@@ -2239,8 +2245,8 @@ function layout() {
         if (top < y - 0.5) { y = top; col = start; }
       }
     }
-    const x = col * (columnWidth + gap), height = card.offsetHeight;
-    frames.set(s.id, { x, y, w: card.offsetWidth, h: height, col, span });
+    const x = col * (columnWidth + gap);
+    frames.set(s.id, { x, y, w: width, h: height, col, span });
     if (drag?.active && drag.id === s.id) card.style.transform = dragTransform();   // elle suit le pointeur
     else card.style.transform = `translate(${x}px, ${y}px)`;
     for (let i = col; i < col + span; i++) heights[i] = y + height + gap;
@@ -2420,11 +2426,12 @@ function takeSection(id, payload) {
 }
 /**
  * La page telle qu'elle était la dernière fois sur cet appareil, montrée tout de suite : le serveur confirmera ou corrigera. Rien de
- * plus n'est fait avant sa réponse.
+ * plus n'est fait avant sa réponse. `answered()` : la réponse est-elle déjà là ? Sur le réseau de la maison, elle arrive souvent avant
+ * que la copie soit lue : la page n'est alors dessinée qu'une fois, avec les données du serveur.
  */
-async function showKept() {
+async function showKept(answered = () => false) {
   const kept = await fromCopy(['/api/auth/state', '/api/config', '/api/about', '/api/shared-keys']);
-  if (!kept || app.user) return false;
+  if (!kept || app.user || answered()) return false;
   const [auth, config, about, keys] = kept;
   if (!auth.user || auth.user.mustChangePassword || auth.user.id !== remembered('lookout.copieDe') || !Array.isArray(config.sections) || config.general?.onboarded === false) return false;
   if ((/\/v\/([0-9a-f]{12})\//.exec(import.meta.url)?.[1] ?? about.build) !== about.build) return false;   // gardé par une autre version
@@ -2451,8 +2458,9 @@ async function showKept() {
     const viewed = new URLSearchParams(location.search).has('voir'), left = viewed ? [] : waiting(localStore()), tickets = left.map((x) => x.ticket).filter(Boolean);
     const early = globalThis.lookoutStart?.lang === language && !left.length ? globalThis.lookoutStart.answer : null;
     const asked = api(`/api/start?${new URLSearchParams({ page: state.page ?? '', ...(tickets.length ? { tickets: tickets.join(',') } : {}) })}`, { early });
-    asked.catch(() => {});
-    if (!viewed && !left.length) shown = showKept().catch(() => false);
+    let answered = false;
+    asked.then(() => { answered = true; }, () => {});
+    if (!viewed && !left.length) shown = showKept(() => answered).catch(() => false);
     let start;
     try { start = await asked; } catch (error) {
       if (!error.offline || !await shown) throw error;

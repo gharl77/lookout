@@ -134,6 +134,24 @@ test('page suivie : la première lecture retient, les suivantes notent ce qui a 
   await assert.rejects(fetchWatch({ pages: [] }), /Ajoutez une page/);
 });
 
+test('page suivie : un paragraphe de plus de 300 caractères ne passe pas pour changé à chaque lecture', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lookout-pages-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  initPages(dir);
+  const long = `Le règlement municipal sur le stationnement de nuit ${'s’applique du 15 novembre au 1er avril, de minuit à 7 h, dans toutes les rues du quartier. '.repeat(6)}`;
+  let notice = 'Aucun avis en cours.';
+  const base = await serve(t, { '/avis': html(() => `<main><p>${long}</p><p>${notice}</p></main>`) });
+  const options = { pages: [{ ...watchedPage('Avis', `${base}/avis`), id: 'w1' }] };
+  assert.ok(long.length > 500);
+  await fetchWatch(options);
+  const again = await fetchWatch(options);
+  assert.equal(again.pages[0].changedAt, null, 'rien n’a changé');
+  notice = 'Opération de déneigement cette nuit : stationnement interdit dans la rue Principale.';
+  const changed = await fetchWatch(options);
+  assert.ok(changed.pages[0].changedAt > 0);
+  assert.deepEqual([changed.pages[0].added, changed.pages[0].removed], [[notice], ['Aucun avis en cours.']], 'seule la ligne changée compte');
+});
+
 test('page suivie : section, carte utile et notification du changement', () => {
   const s = template('watch');
   assert.equal(s.watch.pages.length, 1);

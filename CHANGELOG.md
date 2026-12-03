@@ -2,6 +2,57 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.5
+
+### Français
+
+**Plus rapide**
+
+- À l'ouverture, la page affiche son contenu à jour environ deux fois plus vite : quand le serveur répond avant que la copie gardée sur
+  l'appareil soit lue, la page n'est dessinée qu'une fois ; les cartes sont mesurées toutes ensemble plutôt qu'une à une ; une carte qui
+  n'a pas changé n'est pas redessinée.
+- *Actualiser toutes les sections* prend environ 40 % moins de temps : les formats de dates et de nombres, et les icônes, sont préparés
+  une fois puis réutilisés.
+- Les agendas se calculent environ sept fois plus vite sur le serveur (5 000 rendez-vous : 50 ms au lieu de 350).
+
+**Corrections**
+
+- **Pages suivies** : un paragraphe de plus de 300 caractères faisait croire à un changement à chaque vérification.
+- **Infolettres** : une photo dont la bordure était de 0 px était retirée comme un pixel espion. Dans une infolettre en texte brut, un
+  lien entre chevrons (« <https://…> ») ou suivi d'un point gardait ce caractère dans son adresse.
+- **Assistant (MCP)** : un rendez-vous d'une journée entière qui finissait la veille de son début était accepté.
+
+**Sécurité**
+
+- **Assistant (MCP)** : la lecture d'une section *Images et caméras* donnait à l'assistant l'adresse d'une caméra que le serveur va
+  chercher lui-même, avec le jeton qu'elle porte souvent. Elle est maintenant masquée, comme pour la page.
+- **Infolettres** : la copie d'une section envoyée à un autre profil, sans le mot de passe de la boîte, pouvait relire pendant 30 minutes
+  les messages déjà ouverts par le profil d'origine.
+
+### English
+
+**Faster**
+
+- On opening, the page shows its up-to-date content about twice as fast: when the server answers before the copy kept on the device is
+  read, the page is drawn only once; cards are measured all together rather than one by one; a card that has not changed is not
+  redrawn.
+- *Refresh all sections* takes about 40% less time: date and number formats, and icons, are prepared once and then reused.
+- Calendars are worked out about seven times faster on the server (5,000 events: 50 ms instead of 350).
+
+**Fixes**
+
+- **Watched pages**: a paragraph over 300 characters looked changed at every check.
+- **Newsletters**: a picture with a 0 px border was removed as a tracking pixel. In a plain-text newsletter, a link between angle
+  brackets (“<https://…>”) or followed by a period kept that character in its address.
+- **Assistant (MCP)**: an all-day event ending the day before it starts was accepted.
+
+**Security**
+
+- **Assistant (MCP)**: reading an *Images and cameras* section gave the assistant the address of a camera the server fetches itself,
+  with the token it often carries. It is now masked, as it is for the page.
+- **Newsletters**: the copy of a section sent to another profile, without the mailbox password, could re-read for 30 minutes the
+  messages already opened by the original profile.
+
 ## 2026.12.4
 
 ### Français

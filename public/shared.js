@@ -353,7 +353,16 @@ const TRACKING = /^(utm_\w+|at_(medium|campaign|custom\d?|link_\w+|format|ptr_\w
  * Adresse d'un article sous une forme qui permet de le reconnaître d'un fil à l'autre : sans « www », sans paramètres de
  * suivi, sans ancre. Les autres paramètres comptent (« article.php?id=12 »). Null si l'adresse est invalide.
  */
+const addresses = new Map();   // adresse -> sa forme simple : les mêmes reviennent à chaque dessin des cartes (tri des doublons)
 export function articleAddress(link) {
+  const known = addresses.get(link);
+  if (known !== undefined) return known;
+  const address = simpleAddress(link);
+  if (addresses.size >= 5000) addresses.clear();
+  addresses.set(link, address);
+  return address;
+}
+function simpleAddress(link) {
   const video = youtubeVideoID(link);
   if (video) return `youtube:${video}`;
   let u;
@@ -932,7 +941,21 @@ export function opensHere(article, section, general) {
 export const isTopicFeed = (url) => /^https:\/\/news\.google\.com\/rss\/search\?/.test(String(url));
 /** « 1 décembre » -> « 1er décembre » : le seul jour qui ne se dit pas comme un nombre, en français. */
 export const firstOfMonth = (text) => text.replace(/(^|[^\d])1 (?=(janv|févr|mars|avr|mai|juin|juil|août|sept|oct|nov|déc))/i, '$11er ');
-export const dayIn = (ms, timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms);
+// Formateurs Intl gardés : en créer un coûte bien plus cher que s'en servir, et une page affiche des centaines de dates et d'heures.
+const formatters = new Map();
+export function formatter(Kind, locale, options = {}) {
+  const key = `${Kind.name}|${locale}|${JSON.stringify(options)}`;
+  let f = formatters.get(key);
+  if (!f) {
+    f = new Kind(locale, options);
+    if (formatters.size >= 300) formatters.clear();
+    formatters.set(key, f);
+  }
+  return f;
+}
+const DAY_PARTS = { year: 'numeric', month: '2-digit', day: '2-digit' };
+// Sans fuseau donné, celui de la machine, lu à la création : ce formateur-là n'est pas gardé (un essai peut changer TZ en cours de route).
+export const dayIn = (ms, timeZone) => (timeZone === undefined ? new Intl.DateTimeFormat('en-CA', DAY_PARTS) : formatter(Intl.DateTimeFormat, 'en-CA', { timeZone, ...DAY_PARTS })).format(ms);
 /** Prévisions du jour même et des suivants : celles d'hier, quand le service ne répond plus depuis la veille, ne passent pas pour celles d'aujourd'hui. */
 export function daysAhead(weather, now = Date.now()) {
   const today = dayIn(now, weather?.timeZone);

@@ -1,7 +1,7 @@
 // Petites briques d'interface : éléments DOM, icônes, formats, menus et dialogues.
 import { ICONS } from './icons.js';
 import { t, tn, tr, getLang } from './i18n.js';
-import { firstOfMonth } from './shared.js';
+import { firstOfMonth, formatter } from './shared.js';
 export { t, tn };
 
 const TRANSLATED_ATTRIBUTES = new Set(['title', 'aria-label', 'placeholder', 'alt']);
@@ -24,14 +24,22 @@ export function h(tag, props = {}, ...children) {
   return el;
 }
 
-function svg(inner, cls = '') {
-  const t = document.createElement('template');
-  t.innerHTML = `<svg class="icon ${cls}" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">${inner}</svg>`;
-  return t.content.firstChild;
+// Chaque icône n'est lue qu'une fois : les suivantes sont des copies du modèle, bien moins chères qu'une nouvelle lecture du SVG
+// (une page en montre des centaines, trois par article).
+const models = new Map();   // « ui|nom|classe » ou « sf|nom » -> élément modèle
+function svg(key, inner, cls = '') {
+  let model = models.get(key);
+  if (!model) {
+    const t = document.createElement('template');
+    t.innerHTML = `<svg class="icon ${cls}" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">${inner}</svg>`;
+    model = document.importNode(t.content.firstChild, true);
+    models.set(key, model);
+  }
+  return model.cloneNode(true);
 }
-export const icon = (name, cls) => svg(ICONS.ui[name] ?? '', cls);
+export const icon = (name, cls = '') => svg(`ui|${name}|${cls}`, ICONS.ui[name] ?? '', cls);
 /** Icône de section. Les noms enregistrés dans la configuration sont des noms de symboles SF (voir scripts/build-icons.py). */
-export const sfIcon = (name) => svg(ICONS.sf[name] ?? ICONS.sf['newspaper.fill']);
+export const sfIcon = (name) => { const known = ICONS.sf[name] ? name : 'newspaper.fill'; return svg(`sf|${known}`, ICONS.sf[known]); };
 export const SF_NAMES = Object.keys(ICONS.sf);
 export const badge = (section, small) => h('span', { class: `badge${small ? ' small' : ''}`, style: { '--c': section.colorHex } }, sfIcon(section.icon));
 
@@ -41,7 +49,7 @@ export const fmt = {
   ago(ms, now = Date.now()) {
     const s = Math.round((now - ms) / 1000);
     if (Math.abs(s) < 60) return t("à l'instant");
-    const rtf = new Intl.RelativeTimeFormat(locale(), { style: 'short', numeric: 'always' });
+    const rtf = formatter(Intl.RelativeTimeFormat, locale(), { style: 'short', numeric: 'always' });
     const m = Math.round(s / 60);
     if (Math.abs(m) < 60) return rtf.format(-m, 'minute');
     const hr = Math.round(m / 60);
@@ -49,9 +57,9 @@ export const fmt = {
     return rtf.format(-Math.round(hr / 24), 'day');
   },
   /** Nombre dans la langue de l'interface, avec au plus `digits` décimales. */
-  number(value, digits = 1) { return new Intl.NumberFormat(locale(), { maximumFractionDigits: digits }).format(value); },
+  number(value, digits = 1) { return formatter(Intl.NumberFormat, locale(), { maximumFractionDigits: digits }).format(value); },
   /** Nombre abrégé : « 2,1 M », « 64 k ». */
-  compact(value) { return new Intl.NumberFormat(locale(), { notation: 'compact', maximumFractionDigits: 1 }).format(value); },
+  compact(value) { return formatter(Intl.NumberFormat, locale(), { notation: 'compact', maximumFractionDigits: 1 }).format(value); },
   /** « 42 % » en français (espace insécable), « 42% » en anglais. */
   percent(value) { return getLang() === 'en' ? `${value}%` : `${value}\u00a0%`; },
   duration(seconds) {
@@ -64,25 +72,25 @@ export const fmt = {
     return value < 10 ? `${getLang() === 'en' ? short : short.replace('.', ',')} ${unit}` : `${Math.round(value)} ${unit}`;
   },
   time(ms, timeZone) {
-    if (getLang() === 'en') return new Intl.DateTimeFormat('en-CA', { hour: 'numeric', minute: '2-digit', timeZone }).format(ms);
+    if (getLang() === 'en') return formatter(Intl.DateTimeFormat, 'en-CA', { hour: 'numeric', minute: '2-digit', timeZone }).format(ms);
     // « 19 h 26 » partout : pour la même langue, Safari écrit « 19:26 ».
-    const parts = new Intl.DateTimeFormat('en-GB', { hour: 'numeric', minute: '2-digit', hourCycle: 'h23', timeZone }).formatToParts(ms), part = (type) => parts.find((p) => p.type === type).value;
+    const parts = formatter(Intl.DateTimeFormat, 'en-GB', { hour: 'numeric', minute: '2-digit', hourCycle: 'h23', timeZone }).formatToParts(ms), part = (type) => parts.find((p) => p.type === type).value;
     return `${Number(part('hour'))} h ${part('minute')}`;
   },
   hour(ms, timeZone) {
-    if (getLang() === 'en') return new Intl.DateTimeFormat('en-CA', { hour: 'numeric', timeZone }).format(ms);
-    return `${new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone }).format(ms).replace(/^0/, '')} h`;
+    if (getLang() === 'en') return formatter(Intl.DateTimeFormat, 'en-CA', { hour: 'numeric', timeZone }).format(ms);
+    return `${formatter(Intl.DateTimeFormat, 'en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone }).format(ms).replace(/^0/, '')} h`;
   },
   weekday(ms, timeZone, style = 'short') {
-    const s = new Intl.DateTimeFormat(locale(), { weekday: style, timeZone }).format(ms);
+    const s = formatter(Intl.DateTimeFormat, locale(), { weekday: style, timeZone }).format(ms);
     return s.charAt(0).toUpperCase() + s.slice(1);
   },
   /** « dim. 17 h 00 » : jour et heure, pour la fin d'une alerte. */
   dayTime(ms, timeZone) {
-    return `${new Intl.DateTimeFormat(locale(), { weekday: 'short', timeZone }).format(ms)} ${fmt.time(ms, timeZone)}`;
+    return `${formatter(Intl.DateTimeFormat, locale(), { weekday: 'short', timeZone }).format(ms)} ${fmt.time(ms, timeZone)}`;
   },
   /** Date dans la langue de l'interface ; en français, le premier du mois est « 1er ». */
-  date(ms, options) { return firstOfMonth(new Intl.DateTimeFormat(locale(), options).format(ms)); },
+  date(ms, options) { return firstOfMonth(formatter(Intl.DateTimeFormat, locale(), options).format(ms)); },
   longDate(ms) {
     const s = fmt.date(ms, { weekday: 'long', day: 'numeric', month: 'long' });
     return s.charAt(0).toUpperCase() + s.slice(1);

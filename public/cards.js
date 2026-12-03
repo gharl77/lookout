@@ -8,7 +8,7 @@ import { nextDue, dueState } from './due.js';
 import { dueText } from './useful.js';
 import { clock, progressOf, isPlaying } from './player.js';
 import { caretAfter } from './merge.js';
-import { keywordFinder, youtubeVideoID, WMO_LABELS, present, articleFilter, alertColor, daysAhead, todayOf, completeURL, noteItem, followedShow, trimNotes, LIMITS, HYDRO_OFFERS, GAS_TYPES } from './shared.js';
+import { keywordFinder, youtubeVideoID, WMO_LABELS, present, articleFilter, alertColor, daysAhead, todayOf, completeURL, noteItem, followedShow, trimNotes, LIMITS, HYDRO_OFFERS, GAS_TYPES, formatter } from './shared.js';
 
 /** Mention de la source des données, au bas de la carte : la licence de plusieurs services la demande là où on les montre. */
 const credit = (...links) => h('p', { class: 'credit' }, links.filter(Boolean).flatMap(([label, href], i) => [i > 0 && ' · ', h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, raw(t(label)))]));
@@ -628,10 +628,10 @@ function refreshCameras() {
 // --- Bourse et devises ---
 function stocksView(section, payload) {
   const lang = document.documentElement.lang, curves = Boolean(section.stocks.curve);
-  const price = (q) => new Intl.NumberFormat(lang, { minimumFractionDigits: 2, maximumFractionDigits: q.price < 10 ? 4 : 2 }).format(q.price);
+  const price = (q) => formatter(Intl.NumberFormat, lang, { minimumFractionDigits: 2, maximumFractionDigits: q.price < 10 ? 4 : 2 }).format(q.price);
   return h('div', { class: 'rows' }, payload.quotes.slice(0, Math.max(1, section.maxItems)).map((q) => {
     const up = q.change > 0, flat = !q.change;
-    const pct = q.changePct == null ? '' : `${up ? '+' : flat ? '' : '−'}${fmt.percent(new Intl.NumberFormat(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(q.changePct)))}`;
+    const pct = q.changePct == null ? '' : `${up ? '+' : flat ? '' : '−'}${fmt.percent(formatter(Intl.NumberFormat, lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(q.changePct)))}`;
     return h('a', { class: 'row', href: `https://finance.yahoo.com/quote/${encodeURIComponent(q.symbol)}`, target: '_blank', rel: 'noopener noreferrer',
       title: q.time ? t('Cours de {0}', fmt.ago(q.time)) : null },
     h('div', { class: `quote${curves ? ' drawn' : ''}` }, h('div', { class: 'text' }, h('span', { class: 'name' }, raw(q.name)), h('small', {}, raw([q.symbol, q.currency].filter(Boolean).join(' · ')))),

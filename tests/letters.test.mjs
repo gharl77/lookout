@@ -42,6 +42,9 @@ test('infolettre : parties MIME décodées, pièces jointes laissées de côté,
   assert.deepEqual(mimeParts(attached).map((p) => p.text.trim()), ['Bonjour', '<p>Dedans</p>']);
   assert.equal(readableHTML('Content-Type: image/png\r\n\r\nxxx'), null, 'rien à lire');
   assert.equal(textToHTML('Un <b>\n\nhttps://exemple.com/a?b=1'), '<p>Un &lt;b&gt;</p>\n<p><a href="https://exemple.com/a?b=1">https://exemple.com/a?b=1</a></p>');
+  // Une adresse entre chevrons, ou suivie d'un point : ni le « > » ni la ponctuation ne font partie du lien ; une parenthèse de l'adresse, si.
+  assert.equal(textToHTML('Lire : <https://exemple.com/a?b=1&c=2>. Ou https://exemple.com/b. (Voir https://fr.wikipedia.org/wiki/Pont_(homonymie))'),
+    '<p>Lire : &lt;<a href="https://exemple.com/a?b=1&amp;c=2">https://exemple.com/a?b=1&amp;c=2</a>&gt;. Ou <a href="https://exemple.com/b">https://exemple.com/b</a>. (Voir <a href="https://fr.wikipedia.org/wiki/Pont_(homonymie)">https://fr.wikipedia.org/wiki/Pont_(homonymie)</a>)</p>');
   assert.equal(mimeParts('Content-Type: text/plain; charset=inconnu\r\n\r\nété').at(0).text.length > 0, true, 'un jeu de caractères inconnu ne fait pas tomber la lecture');
 });
 
@@ -50,6 +53,8 @@ test('infolettre : sans pixel espion, la version en ligne mise à part, des para
   assert.equal(online, 'https://envoi.exemple.com/web?id=42&u=7');
   assert.doesNotMatch(html, /Voir dans le navigateur|abc\.gif/);
   assert.match(html, /pont\.jpg/, 'une vraie image reste');
+  assert.match(letterHTML('<img src="https://x.test/photo.jpg" style="border-width:0px;width:600px" data-width="1" alt="Photo">').html, /photo\.jpg/, 'une bordure de 0 px n’en fait pas un pixel espion');
+  assert.equal(letterHTML('<img src="https://x.test/p.gif" style="display:block; width:1px; height:1px">').html, '', 'un pixel de 1 × 1 px, si');
   assert.match(html, /<p>Le conseil municipal/);
   assert.equal(letterHTML('<p>Rien à voir</p>').online, null);
   assert.equal(letterHTML('<a href="javascript:x">View in browser</a>').online, null, 'seulement une adresse web');
@@ -113,6 +118,8 @@ test('infolettres par IMAP : les derniers messages du dossier, lus ou non, devie
   const asked = heard.filter((x) => /^UID FETCH 12 /.test(x)).length;
   assert.equal(await readLetter({ accounts: [account] }, 'm|12'), page, 'relu sans rouvrir la boîte');
   assert.equal(heard.filter((x) => /^UID FETCH 12 /.test(x)).length, asked);
+  // La copie de la section envoyée à un autre profil : mêmes boîtes, sans mot de passe. Rien ne se relit sans lui.
+  await assert.rejects(readLetter({ accounts: [{ ...account, password: '' }] }, 'm|12'), /Mot de passe manquant/);
   await assert.rejects(readLetter({ accounts: [account] }, 'm|99'), /pas de texte à lire/);
   await assert.rejects(readLetter({ accounts: [account] }, 'm|1 (BODY[])'), /Message introuvable/);
   await assert.rejects(readLetter({ accounts: [account] }, 'autre|12'), /Message introuvable/);

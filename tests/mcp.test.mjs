@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { answerMCP, runTool, pickSection, compact, readMoment, clockIn, TOOLS, MCP_VERSIONS, parseFailure } from '../lib/mcp.js';
-import { normalize, newSection, noteItem } from '../public/shared.js';
+import { normalize, newSection, noteItem, imageItem } from '../public/shared.js';
 import { UserError } from '../lib/util.js';
 
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone, local = clockIn(ZONE);
@@ -188,6 +188,7 @@ test('l’agenda : les jours qui viennent ; un rendez-vous ajouté au bon calend
   assert.equal(meeting.calendar, 'Perso');
 
   await assert.rejects(runTool(host, 'add_event', { title: 'x', start: '2026-12-24T18:30', end: '2026-12-24T17:00' }, NOW), /La fin est avant le début/);
+  await assert.rejects(runTool(host, 'add_event', { title: 'x', start: '2026-12-26', end: '2026-12-25' }, NOW), /La fin est avant le début/, 'une journée entière qui finit la veille');
   await assert.rejects(runTool(host, 'add_event', { title: 'x', start: '2026-12-24', end: '2026-12-24T17:00' }, NOW), /Dates invalides/, 'début et fin de la même forme');
   await assert.rejects(runTool(host, 'add_event', { title: 'x', start: '2026-13-01' }, NOW), /Dates invalides/);
   await assert.rejects(runTool(host, 'add_event', { title: ' ', start: '2026-12-24' }, NOW), /Donnez un titre/);
@@ -229,6 +230,8 @@ test('les sections : pages, cartes lues comme la page les montre, rien d’aller
     [stocks.id]: { quotes: [{ id: 'q', symbol: 'AAPL', name: 'Apple', price: 201.5, change: -1.2, spark: [1, 2, 3], color: '#fff', changedAt: NOW - 3600e3 }], updatedAt: NOW, sourceErrors: {} },
     [broken.id]: { kind: 'feed', error: 'Le site ne répond pas', articles: [], updatedAt: null },
   };
+  // Une caméra que le serveur va chercher lui-même : son adresse porte souvent un jeton, qui ne sort pas plus vers l'assistant que vers la page.
+  image.image.items = [{ ...imageItem('Entrée', 'http://camera.local/snapshot?token=jeton-secret'), proxy: true }, imageItem('Webcam', 'https://exemple.com/webcam.jpg')];
   const { host, asked } = setup({ sections: [notes, image, sports, hidden, stocks, broken], payloads });
 
   const { pages } = await runTool(host, 'list_sections', {}, NOW);
@@ -238,6 +241,8 @@ test('les sections : pages, cartes lues comme la page les montre, rien d’aller
   assert.deepEqual([groceries.kind, groceries.format, groceries.items.map((x) => x.text)], ['notes', 'checklist', ['Lait']]);
   const camera = await runTool(host, 'read_section', { section: image.id }, NOW);
   assert.deepEqual([camera.title, camera.kind], ['Caméra', 'image']);
+  assert.ok(!JSON.stringify(camera).includes('jeton-secret'), 'l’adresse d’une image prise par le serveur reste secrète');
+  assert.deepEqual(sent(camera.items).map((x) => [x.name, x.url]), [['Entrée', '••••••••'], ['Webcam', 'https://exemple.com/webcam.jpg']]);
   assert.deepEqual(asked, [], 'une carte locale n’est pas demandée au serveur');
 
   const games = await runTool(host, 'read_section', { section: 'sports', limit: 5 }, NOW);
