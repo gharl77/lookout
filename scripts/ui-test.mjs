@@ -425,7 +425,8 @@ try {
   await run(`[...document.querySelectorAll('.settings .btn')].filter((x) => x.textContent === 'Revenir…').at(-1).click()`);
   await until(`document.querySelector('.dialog .btn.danger, .dialog .btn.primary')`, 'confirmation');
   await run(`[...document.querySelectorAll('.dialog .btn')].find((x) => x.textContent === 'Revenir').click()`);
-  await until(`[...document.querySelectorAll('.toast button')].some((x) => x.textContent === 'Annuler')`, 'réglages remis');
+  // Le message du mot masqué, avec son propre « Annuler », peut être encore là : on attend celui du retour en arrière.
+  await until(`!document.querySelector('.toast').hidden && document.querySelector('.toast').textContent.includes('Réglages remis comme ils étaient')`, 'réglages remis');
   const older = await call('/api/config');
   check('on revient aux réglages d’avant', !older.sections.some((x) => x.id === agenda.id) && older.general.muteKeywords !== 'tempête', older.sections.map((x) => x.title));
   await run(`[...document.querySelectorAll('.toast button')].find((x) => x.textContent === 'Annuler').click()`);
