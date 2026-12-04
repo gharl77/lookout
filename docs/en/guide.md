@@ -620,14 +620,16 @@ the mailbox: a message read here is read only in Lookout. Images come from the s
   including those where Lookout is already open. An article received by two sections, on the same page or not, is
   read everywhere at once. It stays read for as long as it appears in a feed.
 - **New article counter**: a numbered badge, on each page tab and next to the title of each article section,
-  gives the number of **New** articles ("99+" beyond 99): those received since your previous visit and not
-  read yet. A section's number is the number of *New* labels in its card; a tab's number is the total for its
-  page, displayed or not. The badge disappears at zero. Pages that are not
+  gives the number of **New** articles ("99+" beyond 99): those received since your previous visit to the page
+  and not read yet. A section's number is the number of *New* labels in its card; a tab's number is the total for
+  its page, displayed or not: what you will see when you open it. The badge disappears at zero. Pages that are not
   displayed are counted in the background, a moment after opening.
-- The **New** badge marks articles received since your previous visit on this device. What counts is when Lookout
-  received them, not their publication date: an article published just before you left but received afterwards is
-  new to you. The marker only moves forward if you were away for at least ten minutes.
-- **New and unread first**: each card first shows the articles received since your last visit, then the
+- The **New** badge marks articles received since your previous visit to the page, on this device. What counts is
+  when Lookout received them, not their publication date: an article published just before you left but received
+  afterwards is new to you. Each page has its own marker, which only moves forward if you left the page (for another
+  page, another app, or by closing Lookout) for at least ten minutes. A page you have not opened therefore keeps its
+  new articles, even if you came back to Lookout in the meantime.
+- **New and unread first**: each card first shows the articles received since your last visit to the page, then the
   other unread ones; an article already read only comes back if there is room left. An article you just
   opened keeps its place until the next update. Turn it off under *Settings → Reading and filters*.
 - **Mark all as read**: the ✓ button in a card's header marks all its unread articles, including

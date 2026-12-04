@@ -23,6 +23,7 @@ import { playAudio } from './player.js';
 import { accentColors } from './colors.js';
 import { merge, adopt } from './merge.js';
 import { SECRETS, SECRET_LISTS, ADDRESSED, waiting, hold, release, resume, slotOf } from './pending.js';
+import { AWAY, readMarks, sinceFor, arrive, leave, prune } from './visits.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -410,8 +411,23 @@ async function loadQuietly(s) {
     state.data.set(s.id, payload);
     dataChanged();
     if (payload.articles && !readAtLoad.has(s.id)) readAtLoad.set(s.id, new Set(state.readIDs));
+    if (cards.has(s.id)) renderCard(s.id);   // sa page s'est affichée pendant la demande
     updatePageCounts();
     if (inGlance(s)) renderHero();
+    // Copie servie pendant que le serveur interroge les sources (au retour d'une absence, souvent) : on revient chercher
+    // ce qui est arrivé dès qu'il l'annonce, au lieu d'attendre la vérification suivante, trente secondes plus tard.
+    if (payload.refreshing) {
+      const tries = (refreshTries.get(s.id) ?? 0) + 1;
+      refreshTries.set(s.id, tries);
+      if (tries <= 15) {
+        setTimeout(() => {
+          const current = section(s.id);
+          if (!current?.enabled || state.data.get(s.id) !== payload) return;   // retirée, ou une autre demande a pris le relais
+          if (!visible().some((x) => x.id === s.id)) loadQuietly(current);
+          else if (!isLoading(s.id) && !asleep(current)) loadSection(s.id);   // sa page est maintenant affichée
+        }, Math.max(1500, (payload.nextUpdateAt ?? 0) - Date.now()));
+      }
+    } else refreshTries.delete(s.id);
   } catch { /* le compteur attendra la prochaine vérification */ } finally { quiet.delete(s.id); }
 }
 const GLANCED = { weather: ['weather'], calendar: ['event'], sports: ['game'], hydro: ['peak', 'outage'], links: ['service'] };
@@ -1043,25 +1059,47 @@ function setRead(ids, read, advance = false) {
   updatePageCounts();
 }
 // --- Nouveautés depuis la dernière visite ---
-// Un article est « nouveau » si Lookout l'a reçu après votre départ précédent de cette page, sur cet appareil. C'est le
-// moment où il est arrivé qui compte (`seen`), pas sa date de publication : un article paru juste avant votre départ mais
-// arrivé après n'a pas pu être vu. Le repère n'avance que si vous êtes parti au moins 10 minutes.
-let newSince = Number(remembered('lookout.newSince')) || 0;
-const arrivedSince = (article) => Boolean(newSince) && (article.seen ?? article.date ?? 0) > newSince;
-function noteDeparture() { remember('lookout.leftAt', Date.now()); }
-/** Au retour (ouverture de la page ou onglet réaffiché) : avance le repère si l'absence a duré. */
-function noteReturn() {
-  const leftAt = Number(remembered('lookout.leftAt')) || 0;
-  if (!leftAt || Date.now() - leftAt < 10 * 60e3 || leftAt <= newSince) return false;
-  newSince = leftAt;
-  remember('lookout.newSince', newSince);
-  return true;
+// Un article est « nouveau » si Lookout l'a reçu après votre départ précédent de sa page, sur cet appareil : chaque page a
+// son repère (public/visits.js). C'est le moment où l'article est arrivé qui compte (`seen`), pas sa date de publication :
+// un article paru juste avant votre départ mais arrivé après n'a pas pu être vu.
+const MARKS = 'lookout.reperes';
+// Une version précédente gardait un seul repère pour tout l'appareil : il sert de point de départ à chaque page.
+let marks = readMarks(remembered(MARKS), { newSince: remembered('lookout.newSince'), leftAt: remembered('lookout.leftAt'), page: state.page });
+let shownPage = null;   // la page dont la visite est en cours sur cet appareil
+/** Arrivé depuis le départ précédent de la page de sa section (la page affichée, à défaut). */
+function arrivedSince(article, s) {
+  const page = s?.page ?? shownPage, since = page ? sinceFor(marks, page, Date.now(), page === shownPage && !document.hidden) : marks.base;
+  return (article.seen ?? article.date ?? 0) > since;
 }
-noteReturn();
-window.addEventListener('pagehide', noteDeparture);
+/** Relit les repères avant d'écrire : un autre onglet ouvert sur Lookout a pu noter ses propres pages. */
+function saveMarks(change) {
+  const stored = remembered(MARKS);
+  if (stored) marks = readMarks(stored, {}, Date.now());
+  const result = change(marks);
+  if (state.config && !app.viewing) prune(marks, pages().map((p) => p.id));   // les pages d'un autre profil ne sont pas les vôtres
+  remember(MARKS, JSON.stringify(marks));
+  return result;
+}
+/**
+ * Suit la page affichée, juste avant de la dessiner : celle qu'on quitte garde l'heure du départ, celle où l'on arrive avance
+ * son repère si on l'avait quittée depuis dix minutes. Le tableau de quelqu'un d'autre ne touche pas à vos repères.
+ */
+function followPage() {
+  if (!state.config) return;
+  const page = app.viewing ? null : currentPage(), before = shownPage;
+  if (page === before) return;
+  shownPage = page;
+  const now = Date.now();
+  saveMarks((m) => { if (before) leave(m, before, now); if (page) arrive(m, page, now); });
+  // L'onglet de la page quittée suit son repère dix minutes plus tard.
+  if (before) setTimeout(updatePageCounts, AWAY + 1000);
+}
+window.addEventListener('pagehide', () => { if (shownPage) saveMarks((m) => leave(m, shownPage, Date.now())); });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) noteDeparture();
-  else if (noteReturn() && state.config) { rerank(); renderAll(); }
+  if (!shownPage) return;
+  if (document.hidden) saveMarks((m) => leave(m, shownPage, Date.now()));
+  else if (saveMarks((m) => arrive(m, shownPage, Date.now())) && state.config) { rerank(); renderAll(); }
+  else updatePageCounts();   // les autres pages ont pu passer leurs dix minutes pendant l'absence
 });
 
 // --- Une même nouvelle n'apparaît qu'une fois par page ---
@@ -1182,7 +1220,7 @@ async function callEntity(s, entity, command = null, value = null) {
 setRankProvider((s) => {
   if (!general().unreadFirst) return null;
   const read = readAtLoad.get(s.id) ?? state.readIDs;
-  return (a) => (isReadIn(read, a) ? 2 : arrivedSince(a) ? 0 : 1);
+  return (a) => (isReadIn(read, a) ? 2 : arrivedSince(a, s) ? 0 : 1);
 });
 
 const ctx = { get general() { return general(); }, get browse() { return app.display ? null : (s) => browse(t(s.title), [s]); }, skipFor, alsoIn, related, get viewing() { return Boolean(app.viewing); }, get openRadar() { return app.display ? null : openRadar; }, get openBulletin() { return app.display ? null : openBulletin; }, get redraw() { return app.display ? null : renderCard; }, get openPicture() { return app.display ? null : openPicture; }, get openEvent() { return app.display ? null : openEvent; }, get openMonth() { return app.display ? null : openMonth; }, get addEvent() { return app.display || app.viewing ? null : addEvent; },
@@ -1190,7 +1228,7 @@ const ctx = { get general() { return general(); }, get browse() { return app.dis
   cameraURL: (s, entity, at) => (app.viewing ? null : `/api/hass/camera?${new URLSearchParams({ section: s.id, entity, at: String(at ?? 0) })}`), get configure() { return app.viewing || app.display ? null : (s) => openSettings(app, { sectionID: s.id }); }, get callEntity() { return app.viewing ? null : callEntity; }, isRead: (article) => isReadIn(state.readIDs, article), setRead,
   get canSave() { return !app.viewing && !app.display; }, get playVideo() { return app.display ? null : playVideo; }, get readArticle() { return app.display ? null : readArticle; }, get openStory() { return app.display ? null : storyDialog; },
   opened, openRelated: (other, article, event) => { follow(event, other, other.section); setRead([article.id], true); }, get playEpisode() { return app.display ? null : playEpisode; }, get muteSource() { return app.viewing || app.display ? null : muteSource; }, muteWord, isSaved: (article) => Boolean(savedAs(article)), toggleSaved,
-  isNew: (article) => arrivedSince(article) && !isReadIn(state.readIDs, article) };
+  isNew: (article, s) => arrivedSince(article, s) && !isReadIn(state.readIDs, article) };
 
 // --- Barre supérieure et en-tête ---
 /** « Mis à jour à 14 h 05 · prochaine à 14 h 35 » : l'heure réelle des données, pas celle du dernier clic. */
@@ -1736,7 +1774,7 @@ function unreadIDs(s, skip = skipFor(s)) {
 /** Articles « Nouveau » d'une section : parus depuis la dernière visite et pas encore lus (les mêmes que l'étiquette). */
 function newIDs(s) {
   const articles = state.data.get(s.id)?.articles;
-  return articles ? shownArticles(s, articles, general(), skipFor(s)).filter(ctx.isNew).map((a) => a.id) : [];
+  return articles ? shownArticles(s, articles, general(), skipFor(s)).filter((a) => ctx.isNew(a, s)).map((a) => a.id) : [];
 }
 /** Marque comme lus tous les articles non lus de la section, affichés ou en réserve ; un bandeau permet de revenir en arrière. */
 function markAllRead(s) {
@@ -1959,6 +1997,7 @@ function renderAll() {
 }
 /** Dessine toute la page : accueil, onglets, palette et cartes. */
 function drawPage() {
+  followPage();
   renderHero();
   renderPages();
   renderBanner();

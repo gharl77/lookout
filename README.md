@@ -1,7 +1,7 @@
 # Lookout
 
 [![Docker image](https://github.com/gharl77/lookout/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/lookout/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.12.5-blue)
+![Version](https://img.shields.io/badge/version-2026.12.6-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platforms](https://img.shields.io/badge/platforms-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
@@ -20,7 +20,7 @@ without editing a single file.
 - Multi-user: each person has a profile with their own sections, sources and preferences
 - Works in any browser; on iPhone it can be added to the Home Screen like an app, with tabs under your thumb and a swipe from one page to the next
 - Light and dark themes, accent colour, adjustable density and column count
-- Several pages (tabs), drag-and-drop layout with undo, and a badge on articles published since your last visit
+- Several pages (tabs), drag-and-drop layout with undo, and a badge on articles received since your last visit to each page
 - Follow a site or a topic by pasting its address or a few words; import and export your feeds (OPML); listen to your podcasts
 - Biggest stories: the ones the most outlets are covering, drawn from your own feeds, with no artificial intelligence; the full coverage of each, outlet by outlet (and, with an Anthropic key, what each one adds); to listen to one after another, in the device's voice
 - Newsletters read as articles, without tracking pixels; watched pages, to be told when a price or availability changes; pages without a feed followed through their links; automatic rules that keep, mark as read or announce the articles containing your words
@@ -172,7 +172,7 @@ The container runs as UID/GID `1000:1000` and must be able to write to `/data`.
 | Tag | Description |
 |---|---|
 | `latest` | Latest build of the `main` branch |
-| `2026.12.5` | A specific release |
+| `2026.12.6` | A specific release |
 | `test` | Development branch, to try things before a release |
 
 Images are built for `linux/amd64` and `linux/arm64`.

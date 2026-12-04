@@ -648,13 +648,17 @@ demander. Une infolettre n'a pas d'autre adresse que le lecteur : *À lire plus 
   même page ou non, est lu partout à la fois. Il reste lu tant qu'il figure dans un fil.
 - **Compteur de nouveaux articles** : une pastille chiffrée, sur chaque onglet de page et à côté du titre de
   chaque section d'articles, donne le nombre d'articles **Nouveau** (« 99+ » au-delà de 99) : ceux arrivés depuis
-  votre visite précédente et pas encore lus. Le chiffre d'une section est celui des étiquettes *Nouveau* de sa
-  carte ; celui d'un onglet, le total de sa page, qu'elle soit affichée ou non. La pastille disparaît à zéro. Les pages non affichées sont comptées en arrière-plan, un instant après l'ouverture.
-- La pastille **Nouveau** signale les articles arrivés depuis votre visite précédente sur cet appareil. C'est le
-  moment où Lookout les a reçus qui compte, pas leur date de publication : un article paru juste avant votre
-  départ mais arrivé après est nouveau pour vous. Le repère n'avance que si vous êtes parti au moins dix minutes.
+  votre visite précédente de la page et pas encore lus. Le chiffre d'une section est celui des étiquettes *Nouveau*
+  de sa carte ; celui d'un onglet, le total de sa page, qu'elle soit affichée ou non : ce que vous y verrez en
+  l'ouvrant. La pastille disparaît à zéro. Les pages non affichées sont comptées en arrière-plan, un instant après
+  l'ouverture.
+- La pastille **Nouveau** signale les articles arrivés depuis votre visite précédente de la page, sur cet appareil.
+  C'est le moment où Lookout les a reçus qui compte, pas leur date de publication : un article paru juste avant
+  votre départ mais arrivé après est nouveau pour vous. Chaque page a son repère, qui n'avance que si vous avez
+  quitté la page (pour une autre page, une autre application, ou en fermant Lookout) au moins dix minutes. Une page
+  que vous n'avez pas ouverte garde donc ses nouveaux articles, même si vous êtes revenu dans Lookout entre-temps.
 - **Nouveaux et non lus d'abord** : chaque carte montre d'abord les articles arrivés depuis votre dernière
-  visite, puis les autres non lus ; un article déjà lu ne revient que s'il reste de la place. Un article que
+  visite de la page, puis les autres non lus ; un article déjà lu ne revient que s'il reste de la place. Un article que
   vous venez d'ouvrir garde sa place jusqu'à la prochaine mise à jour. Se désactive dans
   *Réglages → Lecture et filtres*.
 - **Tout marquer comme lu** : le bouton ✓ dans l'en-tête d'une carte marque tous ses articles non lus, y

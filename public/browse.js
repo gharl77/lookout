@@ -48,7 +48,7 @@ export function openBrowse({ title, sections, general, ctx, load, known, read })
   const view = { ...choices(), source: '', query: '' }, rows = new Map();   // id d'article -> { entry, row, stamp }
   let entries = [], list = [], drawn = 0, day = null, flushTimer = null, loading = true, closed = false, cleanup = () => {};
   const passed = new Set();   // ce qui a défilé, à marquer comme lu
-  const isRead = (e) => ctx.isRead(e.article), stampOf = (e) => `${isRead(e)}|${ctx.isNew(e.article)}|${ctx.isSaved(e.article)}`;
+  const isRead = (e) => ctx.isRead(e.article), stampOf = (e) => `${isRead(e)}|${ctx.isNew(e.article, e.section)}|${ctx.isSaved(e.article)}`;
   const ranked = sections.length === 1 && sections[0].kind === 'top';
 
   openDialog((close) => {

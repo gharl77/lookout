@@ -165,6 +165,53 @@ try {
   check('le tableau de bord s’affiche', (await run(`return document.querySelectorAll('.card').length`)) === 2);
   await audit('tableau de bord');
 
+  step('Compteurs des pages');
+  // Chaque page a son repère « depuis votre dernière visite » sur l'appareil. Ici, Accueil vient d'être vue, et Techno ne
+  // l'a pas été depuis longtemps : tous ses articles non lus sont nouveaux.
+  const homePage = config.pages[0].id, technoPage = config.pages[1].id, farSection = config.sections[2];
+  const tabCount = (page) => `document.querySelector('.page-tab[data-page="${page}"] .new-count')`;
+  const markTechno = (leftAgo) => run(`localStorage.setItem('lookout.reperes', JSON.stringify({ base: Date.now(), pages: { '${technoPage}': { since: 1, left: ${leftAgo ? `Date.now() - ${leftAgo}` : 0} } } }))`);
+  // Au retour d'une absence, le serveur sert sa copie pendant qu'il interroge les sources (« refreshing ») : l'onglet d'une
+  // autre page compte ce qui est arrivé dès que la mise à jour est finie, et non à la vérification suivante, 30 s plus tard.
+  const { identifier: copyFirst } = await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: `{ const real = window.fetch; window.farAsks = [];
+    window.fetch = async (u, o) => {
+      if (!String(u).startsWith('/api/section/${farSection.id}')) return real(u, o);
+      window.farAsks.push(Date.now());
+      const answer = await real(u, o);
+      if (window.farAsks.length > 1) return answer;
+      const payload = await answer.json();
+      return new Response(JSON.stringify({ ...payload, articles: [], refreshing: true, nextUpdateAt: Date.now() + 1000 }), { headers: { 'Content-Type': 'application/json' } });
+    }; }` });
+  await markTechno(0);
+  await browser.open('/', 600);
+  await settled();
+  await until(`${tabCount(technoPage)} && window.farAsks.length >= 2`, 'compteur de la page Techno', 12000);
+  const [farAsks, farShown] = await run(`return [window.farAsks, ${tabCount(technoPage)}.firstChild.textContent]`);
+  check('l’onglet d’une autre page compte ses nouveaux articles dès la fin de la mise à jour du serveur', farAsks[1] - farAsks[0] < 6000 && Number(farShown) > 0, { farAsks, farShown });
+  check('chaque page a son repère : Accueil, qu’on vient de voir, n’annonce rien', !(await run(`return Boolean(${tabCount(homePage)})`)));
+  await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: copyFirst });
+  // Quittée il y a une minute : le chiffre de l'onglet est le nombre de « Nouveau » qu'on voit en ouvrant la page.
+  await markTechno(60e3);
+  await browser.open('/', 600);
+  await settled();
+  await until(tabCount(technoPage), 'compteur de Techno, quittée il y a une minute');
+  const technoNew = Number(await run(`return ${tabCount(technoPage)}.firstChild.textContent`));
+  await run(`document.querySelector('.page-tab[data-page="${technoPage}"]').click()`);
+  await until(`document.querySelector('.card[data-id="${farSection.id}"] .article-row')`, 'page Techno');
+  check('le chiffre d’un onglet est le nombre de « Nouveau » de sa page', technoNew > 0 && (await run(`return document.querySelectorAll('.card[data-id="${farSection.id}"] .new-pill').length`)) === technoNew, technoNew);
+  await run(`document.querySelector('.page-tab[data-page="${homePage}"]').click()`);
+  await until(`document.querySelector('.page-tab[aria-current]').dataset.page === '${homePage}'`, 'retour à l’accueil');
+  // Quittée depuis plus de dix minutes : seul ce qui est arrivé depuis compte (ici, rien).
+  await markTechno(601e3);
+  await browser.open('/', 600);
+  await settled();
+  await until(`performance.getEntriesByType('resource').some((x) => x.name.includes('/api/section/${farSection.id}'))`, 'articles de Techno');
+  await sleep(800);
+  check('une page quittée depuis dix minutes ne compte plus ce qu’on y avait vu', !(await run(`return Boolean(${tabCount(technoPage)})`)));
+  await run(`localStorage.removeItem('lookout.reperes')`);
+  await browser.open('/', 600);
+  await settled();
+
   step('Articles');
   check('une même nouvelle n’est montrée qu’une fois, et nomme l’autre source', await run(`return document.body.innerText.split('Une tempête de neige').length === 2 && !!document.querySelector('.a-related, .a-also')`));
   check('le lien d’un article couvre toute sa rangée', await run(`const row = document.querySelector('.article-row'), r = row.getBoundingClientRect(); return [[4, 4], [r.width - 4, r.height - 4], [r.width / 2, r.height - 3]].every(([x, y]) => document.elementFromPoint(r.left + x, r.top + y)?.closest('.row-link')?.closest('.article-row') === row)`));

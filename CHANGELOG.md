@@ -2,6 +2,37 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.6
+
+### Français
+
+**Nouveaux articles**
+
+- Chaque page a maintenant son propre repère « depuis votre dernière visite ». Une page que vous n'avez pas ouverte garde ses
+  nouveaux articles, même si vous êtes revenu dans Lookout entre-temps : auparavant, une absence de dix minutes remettait à zéro les
+  chiffres de toutes les pages. Le repère d'une page avance quand vous l'avez quittée au moins dix minutes, et le chiffre d'un onglet
+  est toujours le nombre d'étiquettes *Nouveau* que vous verrez en ouvrant la page. À la mise à jour, le repère actuel de l'appareil
+  sert de point de départ à chaque page.
+
+**Corrections**
+
+- Au retour dans Lookout, le chiffre des onglets des autres pages pouvait attendre jusqu'à 30 secondes avant d'apparaître, le temps
+  que le serveur finisse d'aller chercher les nouveautés. Il arrive maintenant dès qu'elles sont là.
+
+### English
+
+**New articles**
+
+- Each page now has its own "since your last visit" marker. A page you have not opened keeps its new articles, even if you came back
+  to Lookout in the meantime: before, an absence of ten minutes reset the numbers of every page. A page's marker moves forward once
+  you have left it for at least ten minutes, and a tab's number is always the number of *New* labels you will see when you open the
+  page. On updating, the device's current marker becomes each page's starting point.
+
+**Fixes**
+
+- Back in Lookout, the number on other pages' tabs could take up to 30 seconds to show up, while the server finished fetching what
+  was new. It now arrives as soon as the new articles are in.
+
 ## 2026.12.5
 
 ### Français

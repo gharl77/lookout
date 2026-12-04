@@ -41,7 +41,7 @@ export function articleRow(article, style, section, ctx) {
   const canPlay = article.audio && ctx.playEpisode, playHere = () => ctx.playEpisode(article, section);
   const listen = canPlay && h('button', { class: 'row-save row-play', type: 'button', 'data-act': 'play', title: 'Écouter ici', 'aria-label': named('Écouter ici'), onClick: playHere }, icon(isPlaying(article) ? 'pause' : 'play'));
   const reader = canRead && h('button', { class: 'row-save row-read', type: 'button', 'data-act': 'read', title: 'Lire ici', 'aria-label': named('Lire ici'), onClick: readHere }, icon('reader'));
-  const read = ctx.isRead(article), fresh = ctx.isNew(article);
+  const read = ctx.isRead(article), fresh = ctx.isNew(article, section);
   const pill = fresh && h('span', { class: 'new-pill' }, 'Nouveau');
   // Le nom de la source, s'il y en a plusieurs (ou si le fil en réunit lui-même plusieurs, comme Google Actualités).
   // Infolettres : la source est l'expéditeur.

@@ -1,7 +1,7 @@
 # Lookout
 
 [![Image Docker](https://github.com/gharl77/lookout/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/lookout/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.12.5-blue)
+![Version](https://img.shields.io/badge/version-2026.12.6-blue)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 ![Plateformes](https://img.shields.io/badge/plateformes-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
@@ -20,7 +20,7 @@ ordre, leur taille, leurs sources — sans rien écrire dans un fichier.
 - Multiutilisateur : chaque personne a un profil avec ses propres sections, sources et préférences
 - Fonctionne dans n'importe quel navigateur ; sur iPhone, s'ajoute à l'écran d'accueil comme une app, avec les onglets sous le pouce et le glissement d'une page à l'autre
 - Thèmes clair et sombre, couleur d'accent, densité et nombre de colonnes réglables
-- Plusieurs pages (onglets), disposition par glisser-déposer avec annulation, et pastille sur les articles parus depuis votre dernière visite
+- Plusieurs pages (onglets), disposition par glisser-déposer avec annulation, et pastille sur les articles arrivés depuis votre dernière visite de chaque page
 - Suivre un site ou un sujet en collant son adresse ou quelques mots ; importer et exporter ses fils (OPML) ; écouter ses balados
 - L'essentiel : les nouvelles dont le plus de médias parlent, tirées de vos propres fils, sans intelligence artificielle ; la couverture complète de chacune, média par média (et, avec une clé Anthropic, ce que chacun ajoute) ; à écouter l'une après l'autre, par la voix de l'appareil
 - Infolettres lues comme des articles, sans pixels espions ; pages suivies, pour être prévenu quand un prix ou une disponibilité change ; pages sans fil suivies par leurs liens ; règles automatiques qui gardent, marquent comme lu ou annoncent les articles qui contiennent vos mots
@@ -175,7 +175,7 @@ Le conteneur tourne avec l'UID/GID `1000:1000` et doit pouvoir écrire dans `/da
 | Étiquette | Description |
 |---|---|
 | `latest` | Dernière construction de la branche `main` |
-| `2026.12.5` | Une version précise |
+| `2026.12.6` | Une version précise |
 | `test` | Branche de développement, pour essayer avant une version |
 
 Les images sont construites pour `linux/amd64` et `linux/arm64`.
