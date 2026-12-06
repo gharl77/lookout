@@ -362,11 +362,14 @@ export function registerWorker() {
 /** La personne veut-elle une copie hors connexion sur cet appareil ? Sinon, celle qui existe est effacée. */
 export async function keepCopy(wanted) {
   copyWanted = wanted;
-  if (!copyOffered()) return;
+  // Copie interdite par le serveur (mot de passe général) : celle qu'un appareil avait déjà est effacée, et le service
+  // de la page est réinscrit sans elle.
+  const forbidden = !copyOffered();
+  if (forbidden && !(window.isSecureContext && 'serviceWorker' in navigator && window.caches)) return;
   try {
     const registration = await navigator.serviceWorker.getRegistration();
     if (wanted || registration) await registerWorker();
-    if (!wanted) for (const name of ['lookout-donnees', 'lookout-interface']) await window.caches.delete(name);
+    if (!wanted || forbidden) for (const name of ['lookout-donnees', 'lookout-interface']) await window.caches.delete(name);
   } catch { /* refusé par le navigateur : on s'en passe */ }
 }
 /** Ce qui suit un changement reçu par le serveur : la copie hors connexion de `path` devient `data`, sans être redemandée. */

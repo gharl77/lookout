@@ -63,3 +63,9 @@ test('deux titres différents sur le même match se rejoignent par leurs résum�
   const topics = topicClusters(list);
   assert.equal(topics.get('a'), topics.get('b'));
 });
+
+test('le lexique bilingue ne traduit que ses mots : « plan » n’est pas « avion », « fires » est bien « fire »', () => {
+  assert.ok(!topicWords('Un nouveau plan pour Montréal').has('plane'));
+  assert.ok(topicWords('Les avions cloués au sol').has('plane'));
+  assert.deepEqual([...topicWords('Fires rage in Quebec')].includes('fire'), [...topicWords('Un incendie ravage le Québec')].includes('fire'));
+});

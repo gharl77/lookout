@@ -57,3 +57,10 @@ test('ce qui attend sur l’appareil ne contient aucun mot de passe tapé', () =
   const kept = JSON.stringify(withoutTyped(mine, base));
   assert.ok(!/secret|mdp-tape/.test(kept), kept.slice(0, 200));
 });
+
+test('un mot de passe qui contient « @ » est masqué en entier', () => {
+  const page = redact(config([feeds('https://alex:pa@ss@prive.test/fil.xml')]));
+  const url = page.sections[0].feed.sources[0].url;
+  assert.equal(new URL(url).host, 'prive.test');
+  assert.ok(!url.includes('ss@prive'), url);
+});

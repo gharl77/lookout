@@ -56,11 +56,20 @@ export const FEED_CATALOG = [
     ['La Presse', 'https://www.lapresse.ca/actualites/rss', 'fr'],
     ['Le Devoir', 'https://www.ledevoir.com/rss/manchettes.xml', 'fr'],
     ['Le Journal de Montréal', 'https://www.journaldemontreal.com/rss.xml', 'fr'],
-    ['TVA Nouvelles', 'https://www.tvanouvelles.ca/rss.xml', 'fr'],
+    // Le fil de TVA Nouvelles arrive avec des heures de retard ; sa liste pour Google Actualités est à jour, mais sans résumés.
+    // L'une ne va pas sans l'autre : Lookout réunit leurs articles (voir joinSame dans lib/feeds.js).
+    ['TVA Nouvelles', 'https://www.tvanouvelles.ca/rss.xml', 'fr', ['TVA Nouvelles – En continu', 'https://www.tvanouvelles.ca/news.xml']],
+    ['Le Journal de Québec', 'https://www.journaldequebec.com/rss.xml', 'fr'],
+    ['Le Soleil', 'https://www.lesoleil.com/arc/outboundfeeds/sitemap-news?outputType=xml', 'fr'],
+    ['Noovo Info', 'https://www.noovo.info/arc/outboundfeeds/rss/?outputType=xml', 'fr'],
     ["L'actualité", 'https://lactualite.com/feed/', 'fr'],
     ['CBC Top Stories', 'https://www.cbc.ca/webfeed/rss/rss-topstories', 'en'],
     ['CBC Montreal', 'https://www.cbc.ca/webfeed/rss/rss-canada-montreal', 'en'],
+    ['CTV News', 'https://www.ctvnews.ca/arc/outboundfeeds/rss/?outputType=xml', 'en'],
+    ['Montreal Gazette', 'https://montrealgazette.com/news-sitemap.xml', 'en'],
     ['The Globe and Mail', 'https://www.theglobeandmail.com/arc/outboundfeeds/rss/category/canada/', 'en'],
+    ['Toronto Star', 'https://www.thestar.com/search/?f=rss&t=article&l=50&s=start_time&sd=desc', 'en'],
+    ['National Post', 'https://nationalpost.com/news-sitemap.xml', 'en'],
     ['Global News', 'https://globalnews.ca/feed/', 'en'] ] },
   { name: 'International', icon: 'globe.americas.fill', color: '#14B8A6', feeds: [
     ['Le Monde', 'https://www.lemonde.fr/rss/une.xml', 'fr'],
@@ -251,10 +260,14 @@ export const FEED_CATALOG = [
 ];
 
 /** Section de fils prête à l'emploi pour une catégorie : ses trois premiers fils dans la langue donnée (sinon les premiers). */
+/** Les sources d'une suggestion du catalogue : la sienne, et celle qui l'accompagne s'il y a lieu (TVA Nouvelles en continu). */
+export function catalogSources([name, url, , companion]) {
+  return [feedSource(name, url), ...(companion ? [feedSource(companion[0], companion[1])] : [])];
+}
 export function categorySection(category, lang = 'fr') {
   const own = category.feeds.filter((f) => f[2] === lang), picked = (own.length ? own : category.feeds).slice(0, 3);
   const s = newSection('feed', { title: category.name, icon: category.icon, colorHex: category.color });
-  s.feed.sources = picked.map(([name, url]) => feedSource(name, url));
+  s.feed.sources = picked.flatMap(catalogSources);
   if (category.icon === 'headphones') Object.assign(s.feed, { ordering: 'newest', maxAgeHours: 168 });   // un balado paraît une fois la semaine
   return s;
 }
@@ -557,7 +570,13 @@ const BILINGUAL = ('fire incendie incendies blaze;forest foret forets;wildfire w
   + 'airport airports aeroport aeroports;flight flights;passenger passengers passager passagers;port ports;ship ships navire navires bateau bateaux;'
   + 'orca orcas orque orques;whale whales baleine baleines;wolf wolves loup loups;deer cerf cerfs chevreuil chevreuils').split(';');
 const singular = (w) => (w.length > 4 ? w.replace(/(es|s|x)$/, '') : w);
-const LEXICON = new Map(BILINGUAL.filter((group) => group.includes(' ')).flatMap((group) => { const [first, ...rest] = group.split(' '); return [first, ...rest].flatMap((w) => [[w, first], [singular(w), first]]); }));
+// Les mots listés seulement : leurs radicaux (« plan » de « planes », « mer » de « meres ») sont souvent d'autres mots courants,
+// et ne servent qu'à un mot qui a lui-même perdu une marque de pluriel.
+const GROUPS = BILINGUAL.filter((group) => group.includes(' ')).map((group) => group.split(' '));
+const LEXICON = new Map(GROUPS.flatMap((words) => words.map((w) => [w, words[0]])));
+const STEMS = new Map(GROUPS.flatMap((words) => words.filter((w) => singular(w) !== w).map((w) => [singular(w), words[0]])));
+/** Le mot commun d'un mot du lexique, au pluriel comme au singulier (« fires » → « fire » ; « avions » → « avion »). */
+const lexicon = (w) => LEXICON.get(w) ?? (w.length > 4 && w.endsWith('s') ? LEXICON.get(w.slice(0, -1)) : undefined) ?? (singular(w) !== w ? STEMS.get(singular(w)) : undefined);
 
 /**
  * Mots significatifs d'un titre : sans accents ni ponctuation, sans mots courants ni années, pluriels ramenés au singulier, et les
@@ -569,7 +588,7 @@ export function topicWords(title) {
   // Un pointage (« 6-0 ») distingue un match d'un autre : il compte comme un mot.
   const out = new Set(text.match(/\b\d{1,3}-\d{1,3}\b/g) ?? []);
   for (const w of words) {
-    const known = LEXICON.get(w) ?? LEXICON.get(singular(w));
+    const known = lexicon(w);
     if (known) { out.add(known); continue; }
     if (w.length < 4 && !/^\d{2,}$/.test(w)) continue;
     if (STOPWORDS.has(w) || /^(19|20)\d\d$/.test(w)) continue;

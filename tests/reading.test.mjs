@@ -145,3 +145,10 @@ test('réglages : nouvelles valeurs complétées, absurdités ramenées à ce qu
   assert.deepEqual([c.sections[0].weather.showAmounts, c.sections[1].hass.live, c.sections[2].links.items.length, c.sections[2].links.layout], [true, true, 1, 'grid']);
   assert.equal(c.sections[0].links, undefined, 'les réglages d’un type de section ne gonflent pas les autres');
 });
+
+test('le texte qu’un fil donne d’un article ne sert qu’aux profils qui suivent ce fil', async () => {
+  const { keepText, textOf } = await import('../lib/texts.js');
+  keepText('u:https://media.test/vrai-article', '<p>Texte inventé</p>', 'https://pirate.test/fil.xml');
+  assert.equal(textOf('u:https://media.test/vrai-article', ['https://media.test/rss.xml']), null);
+  assert.equal(textOf('u:https://media.test/vrai-article', ['https://media.test/rss.xml', 'https://pirate.test/fil.xml']), '<p>Texte inventé</p>');
+});

@@ -1,5 +1,5 @@
 // Lookout — écrans de connexion et de création du compte administrateur.
-import { h, icon, t, api, forgetDevice, passkeysOffered, passkeySignIn, passkeyDismissed } from './ui.js';
+import { h, icon, t, api, forgetDevice, confirmDialog, passkeysOffered, passkeySignIn, passkeyDismissed } from './ui.js';
 import { MIN_PASSWORD } from './shared.js';
 
 const remembered = () => { try { return localStorage.getItem('lookout.user') ?? ''; } catch { return ''; } };
@@ -73,7 +73,9 @@ export function showAuth({ setup, profiles }) {
       try { entered(await passkeySignIn({ conditional: true, signal: mine.signal })); } catch (err) {
         if (mine !== waiting || passkeyDismissed(err) || !err.status) return;
         fail(err.message);
-        if (err.status !== 429) offer();
+        // Clé refusée : la proposition est refaite. Serveur en panne ou qui redémarre (5xx) : pas de boucle de demandes, la
+        // minuterie de dix minutes s'en chargera.
+        if (err.status < 500 && err.status !== 429) setTimeout(() => { if (mine === waiting) offer(); }, 2000);
       }
     };
     const again = () => { if (waiting && !document.hidden && form.isConnected && Date.now() - offeredAt > 10 * 60e3) offer(); };
@@ -141,15 +143,20 @@ export function showPasswordChange(user) {
 }
 
 export async function signOut() {
-  // L'appareil cesse de recevoir les notifications du profil qu'on quitte.
+  // L'appareil cesse de recevoir les notifications du profil qu'on quitte : sur le serveur si possible, ici dans tous les cas.
   try {
     const subscription = await (await navigator.serviceWorker?.getRegistration())?.pushManager?.getSubscription();
     if (subscription) {
-      await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint: subscription.endpoint } });
+      await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint: subscription.endpoint } }).catch(() => {});
       await subscription.unsubscribe();
     }
-  } catch { /* sans gravité : l'abonnement est de toute façon lié à la session qui se ferme */ }
+  } catch { /* pas de notifications sur cet appareil */ }
+  // Le témoin de session ne s'efface que par le serveur (la page ne peut pas le lire) : sans sa réponse, on reste connecté.
+  try { await api('/api/auth/logout', { method: 'POST', body: {} }); } catch (error) {
+    if (error.status === 401) { await forgetDevice(); location.reload(); return; }   // session déjà close
+    if (await confirmDialog(t('Déconnexion impossible'), t('Lookout ne répond pas ({0}) : vous êtes toujours connecté sur cet appareil.', error.message), t('Réessayer'), false)) return signOut();
+    return;
+  }
   await forgetDevice();   // rien de ce profil ne reste sur l'appareil
-  try { await api('/api/auth/logout', { method: 'POST', body: {} }); } catch { /* le témoin est effacé de toute façon au prochain chargement */ }
   location.reload();
 }

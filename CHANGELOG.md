@@ -2,6 +2,70 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.10
+
+### Français
+
+**Sources**
+
+- Nouvelles suggestions dans *Actualités* : Noovo Info, Le Journal de Québec, Le Soleil, CTV News, Montreal Gazette, Toronto Star
+  et National Post.
+- Choisir TVA Nouvelles dans les suggestions ajoute aussi sa liste en continu : les articles paraissent à temps, avec leur résumé.
+- Un fil qui donne ses heures dans le mauvais fuseau (Noovo, CTV : quelques heures d'avance) est remis à l'heure ; un article daté
+  de plus de deux jours plus tard perd sa date au lieu de passer devant les autres.
+
+**Sécurité**
+
+- Restaurer une version des réglages, copier un profil ou envoyer une section ne permet plus d'envoyer un jeton déjà utilisé vers
+  une nouvelle adresse ; seul le jeton ressaisi le peut.
+- Le texte qu'un fil donne d'un article ne sert qu'aux profils qui suivent ce fil, et un résumé ou une traduction par Claude n'est
+  réutilisé que pour le même texte.
+- Une page, un courriel, un calendrier, un horaire GTFS ou un `robots.txt` piégé ne peut plus bloquer le serveur.
+- À l'installation, une demande commencée avant la création de l'administrateur ne peut plus restaurer une sauvegarde ensuite.
+- Vérifications de liens, Home Assistant et JMAP : jamais d'adresse de métadonnées infonuagique, même après une redirection.
+- Les demandes de connexion par clé d'accès sont limitées par adresse ; un mot de passe contenant « @ » est masqué en entier ;
+  une clé « __proto__ » dans des réglages importés est ignorée.
+
+**Corrections**
+
+- Se déconnecter quand le serveur ne répond pas le dit, au lieu de laisser la session ouverte en silence.
+- Les gestes faits hors connexion ne se perdent plus au démarrage, ni d'un onglet à l'autre.
+- La copie hors connexion est effacée quand le mot de passe général l'interdit.
+- Dans le lecteur, les flèches d'une vidéo la font avancer au lieu de changer d'article.
+- La connexion par clé d'accès ne relance plus ses demandes en boucle quand le serveur redémarre.
+- Regroupement des sujets plus juste (« plan » n'est plus pris pour « avion »).
+
+### English
+
+**Sources**
+
+- New suggestions under *Actualités*: Noovo Info, Le Journal de Québec, Le Soleil, CTV News, Montreal Gazette, Toronto Star and
+  National Post.
+- Picking TVA Nouvelles in suggestions also adds its live list: articles show on time, with their summary.
+- A feed that gives its times in the wrong time zone (Noovo, CTV: a few hours ahead) is put right; an article dated more than two
+  days ahead loses its date instead of jumping ahead of the others.
+
+**Security**
+
+- Restoring a settings version, copying a profile or sending a section can no longer send an already-used token to a new
+  address; only re-typing the token can.
+- The text a feed gives for an article only serves profiles that follow that feed, and a Claude summary or translation is only
+  reused for the same text.
+- A booby-trapped page, email, calendar, GTFS schedule or `robots.txt` can no longer block the server.
+- On a fresh install, a request started before the administrator was created can no longer restore a backup afterwards.
+- Link checks, Home Assistant and JMAP never reach a cloud metadata address, even after a redirect.
+- Passkey sign-in requests are limited per address; a password containing "@" is fully masked; a "__proto__" key in imported
+  settings is ignored.
+
+**Fixes**
+
+- Signing out while the server isn't answering now says so, instead of silently leaving the session open.
+- Actions taken offline are no longer lost at startup, or between tabs.
+- The offline copy is deleted when the global password forbids it.
+- In the reader, arrow keys on a video seek instead of changing article.
+- Passkey sign-in no longer loops on requests while the server restarts.
+- More accurate topic grouping ("plan" is no longer taken for "plane").
+
 ## 2026.12.9
 
 ### Français

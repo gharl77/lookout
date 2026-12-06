@@ -167,7 +167,9 @@ apostrophes: “quebec” finds “Québec”.
 Articles from one or more RSS, Atom or JSON Feed feeds.
 
 - **Sources**: paste a site address, Lookout finds its feed; or pick from *Suggestions* (24 categories, over 170 verified
-  feeds). The order of sources is used to alternate articles.
+  feeds, including Noovo Info, Le Soleil, Le Journal de Québec, CTV News, the Gazette, the Toronto Star and the National Post
+  under *Actualités*). The order of sources is used to alternate articles. A feed that gives its times in the wrong time zone
+  (a few hours ahead) is put right, and an article dated more than two days ahead loses its date.
 - **Layout**: *List*, *Top stories* (first article large), *Thumbnails* or *Headlines only*.
 - **Order**: newest first; alternating between sources, so a very active feed does not take over; or *most covered first*, the stories
   the most outlets on the page are covering.
@@ -233,7 +235,8 @@ articles at a time, and they show on the next read.
 
 Some sites serve their feed hours late (TVA Nouvelles): when their Google News list has clearly newer articles, Lookout offers it
 too, named “(live)”. Tick both: the same article given by two sources of a section becomes one, which shows on time thanks to the
-list and gets its summary from the feed. The same field adds a source to a feed section. Comment feeds and empty feeds are only offered for want of anything better, and a
+list and gets its summary from the feed. In *Suggestions*, TVA Nouvelles brings its live list
+along by itself. The same field adds a source to a feed section. Comment feeds and empty feeds are only offered for want of anything better, and a
 name that looks like an address (“Node.js”) gives the news on that topic. Some sites have no feed, or refuse to be read by a
 server; Reddit often limits requests. Lookout says so, and the feed can be added anyway: it will be read as soon as the site
 allows it. A site that stops answering keeps its last articles in the card for a day.

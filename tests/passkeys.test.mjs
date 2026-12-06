@@ -41,6 +41,14 @@ test('une clé créée sert à se connecter (P-256, Ed25519, RSA)', () => {
   }
 });
 
+test('une avalanche de défis anonymes venue d’une adresse ne chasse ni ceux des autres ni ceux d’inscription', () => {
+  const d = device(), known = verifyRegistration(d.register('u1'), 'u1', 'lookout.test');
+  const mine = challenge('get', null, Date.now(), '192.0.2.1'), creating = challenge('create', 'u1');
+  for (let i = 0; i < 3000; i++) challenge('get', null, Date.now(), '203.0.113.9');
+  assert.equal(verifyAssertion(d.sign(mine), known), 0);
+  assert.ok(verifyRegistration({ ...device().register('u1'), clientDataJSON: clientData('webauthn.create', creating, 'https://lookout.test') }, 'u1', 'lookout.test'));
+});
+
 test('une création douteuse est refusée : autre adresse, autre profil, personne non vérifiée, défi réutilisé', () => {
   const d = device(), no = /n’a pas été acceptée|a expiré/;
   assert.throws(() => verifyRegistration(d.register('u1'), 'u2', 'lookout.test'), no);

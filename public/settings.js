@@ -1,7 +1,7 @@
 // Lookout — réglages : sections (liste + éditeur), général, données.
 import { h, raw, icon, sfIcon, badge, fmt, SF_NAMES, t, tn, api, passkeysOffered, createPasskey, passkeyDismissed, registerWorker, keepCopy, copyHere, copyOffered, openMenu, openPopover, openDialog, confirmDialog, keepFocus, refill } from './ui.js';
 import { signOut } from './auth.js';
-import { KINDS, SWATCHES, FEED_CATALOG, LEAGUES, PROVIDER_LABELS, REFRESH_CHOICES, template, feedSource, league as newLeague, commuteRoute, calendarSource, REMIND_CHOICES, HYDRO_OFFERS, HYDRO_RADIUS, seedSection, hassEntity, stockSymbol, YOUTUBE_REFRESH, newPage, uuid, SECRET_MASK, MIN_PASSWORD, digestRole,
+import { KINDS, SWATCHES, FEED_CATALOG, catalogSources, LEAGUES, PROVIDER_LABELS, REFRESH_CHOICES, template, feedSource, league as newLeague, commuteRoute, calendarSource, REMIND_CHOICES, HYDRO_OFFERS, HYDRO_RADIUS, seedSection, hassEntity, stockSymbol, YOUTUBE_REFRESH, newPage, uuid, SECRET_MASK, MIN_PASSWORD, digestRole,
   categorySection, youtubeSection, youtubeFeedURL, youtubeChannelID, parseSubscriptions, SUMMARY_MODELS, searcher, completeURL, parseOPML, buildOPML, sectionFromFeeds, movePageIn, removePageFrom, LIMITS, linkItem, imageItem, mailAccount, LOCAL_KINDS, GLANCE_ITEMS, NOTICE_KINDS } from './shared.js';
 import { searchFeeds, followDialog } from './finder.js';
 import { moreEditors } from './settings-more.js';
@@ -355,8 +355,11 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
           const anchor = e.currentTarget, lang = document.documentElement.lang;
           openMenu(anchor, [{ heading: 'Catégories' }, ...FEED_CATALOG.map((c) => ({ label: c.name, icon: sfIcon(c.icon), action: () => openMenu(anchor, [
             { heading: c.name },
-            ...[...c.feeds].sort((x, y) => (y[2] === lang) - (x[2] === lang)).map(([name, url]) => ({ label: name, disabled: list.some((x) => x.url === url),
-              action: () => { list.push(feedSource(name, url)); commit(); render(); } }))]) }))]);
+            // Une suggestion qui en amène une autre (TVA Nouvelles et sa liste en continu) reste offerte tant qu'il en manque une.
+            ...[...c.feeds].sort((x, y) => (y[2] === lang) - (x[2] === lang)).map((feed) => {
+              const missing = catalogSources(feed).filter((source) => !list.some((x) => x.url === source.url));
+              return { label: feed[0], disabled: !missing.length, action: () => { list.push(...missing); commit(); render(); } };
+            })]) }))]);
         } }, 'Suggestions', icon('down')),
         h('button', { class: 'btn', onClick: () => opml.click() }, icon('upload'), 'Importer un OPML…'), opml),
     ], "Collez l'adresse d'un site : Lookout trouve son fil. Celle d'un fil RSS, Atom ou JSON, d'un compte Mastodon ou Bluesky, d'un dépôt GitHub ou d'un balado convient aussi. Quelques mots (« Canadiens de Montréal ») donnent un fil d'actualité sur ce sujet. L'ordre des sources sert à alterner les articles.");

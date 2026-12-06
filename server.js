@@ -740,9 +740,10 @@ async function loadSection(section, config, force = false, stale = false) {
 }
 
 // --- Lecteur ---
-/** Texte que le fil donnait lui-même d'un article, s'il est dans une section de ce profil. */
+/** Texte que le fil donnait lui-même d'un article, s'il est dans une section de ce profil et vient d'un de ses fils. */
 function textFromFeed(profile, id) {
-  const text = typeof id === 'string' && id ? textOf(id) : null;
+  const sources = profile.config.sections.flatMap((s) => s.feed?.sources ?? []).map((x) => x.url);
+  const text = typeof id === 'string' && id ? textOf(id, sources) : null;
   if (!text) return null;
   const mine = profile.config.sections.map((s) => `${s.id}|`);
   for (const [key, entry] of cache) if (mine.some((start) => key.startsWith(start)) && entry.payload.articles?.some((a) => a.id === id)) return text;
@@ -1013,8 +1014,10 @@ async function api(req, res, url) {
     return send(res, 200, { auth: who(), config: ownConfig(), about: about(), sharedKeys: sharedKeys(), sections: await atHand(accounts.profile(user.id), user.id, q.get('page')) });
   }
   if (route === 'POST /api/auth/setup') {
-    if (accounts.hasUsers) throw Object.assign(new UserError('Un administrateur existe déjà'), { status: 403 });
+    const exists = () => { if (accounts.hasUsers) throw Object.assign(new UserError('Un administrateur existe déjà'), { status: 403 }); };
+    exists();
     const body = await readBody(req);
+    exists();   // une demande commencée avant la création de l'administrateur ne passe plus une fois lue
     const admin = accounts.create({ name: body?.name, password: body?.password });
     console.log(`Compte administrateur « ${admin.name} » créé.`);
     return send(res, 200, { user: accounts.describe(admin) }, { 'Set-Cookie': sessionCookie(req, accounts.startSession(admin, req.headers['user-agent'], clientAddress(req))) });
@@ -1025,7 +1028,7 @@ async function api(req, res, url) {
     return send(res, 200, { user: accounts.describe(found) }, { 'Set-Cookie': sessionCookie(req, accounts.startSession(found, req.headers['user-agent'], clientAddress(req))) });
   }
   // Connexion par clé d'accès : un défi, puis la réponse signée par l'appareil.
-  if (route === 'POST /api/auth/passkey/challenge') return send(res, 200, { challenge: challenge('get') });
+  if (route === 'POST /api/auth/passkey/challenge') return send(res, 200, { challenge: challenge('get', null, Date.now(), clientAddress(req)) });
   if (route === 'POST /api/auth/passkey/login') {
     const body = await readBody(req, 1e5), source = clientAddress(req);
     let found;
@@ -1044,6 +1047,8 @@ async function api(req, res, url) {
   // création de l'administrateur. (Sur une installation en service, voir plus bas : réservé à un administrateur.)
   if (route === 'POST /api/restore' && !accounts.hasUsers) {
     const body = await readBody(req, 30e6);
+    // Lire 30 Mo prend du temps : si l'administrateur a été créé entre-temps, cette restauration sans connexion n'a plus lieu.
+    if (accounts.hasUsers) throw Object.assign(new UserError('Un administrateur existe déjà'), { status: 403 });
     const done = accounts.restoreAll(body?.backup);
     holdDigests();
     trustAll();
@@ -1279,7 +1284,7 @@ async function api(req, res, url) {
     if (!version) throw Object.assign(new UserError('Version introuvable'), { status: 404 });
     const current = profile.config, next = normalize(version.config), before = accounts.keepVersion(user.id, 'retour');
     holdDigest(user.id, current.digest, next.digest);
-    bindings.trust(addressed(next.sections));   // ses jetons retrouvent l'adresse qu'ils avaient
+    bindings.trust(addressed(next.sections));   // un jeton encore inconnu est inscrit à son adresse (voir lib/bindings.js)
     return send(res, 200, { ...publicConfig(accounts.saveConfig(user.id, next)), ...(before ? { before } : {}) });
   }
   // Ce qui a changé sur un autre appareil depuis la dernière fois : réglages, articles lus, liste « à lire plus tard ».

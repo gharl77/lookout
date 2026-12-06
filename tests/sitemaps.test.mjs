@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { parseFeed, expandSitemaps, fetchFeeds, withDetails, joinSame } from '../lib/feeds.js';
+import { parseFeed, expandSitemaps, fetchFeeds, withDetails, joinSame, fixFuture, futureShift } from '../lib/feeds.js';
+import { FEED_CATALOG, catalogSources, categorySection } from '../public/shared.js';
 import { extract } from '../lib/reader.js';
 import { fetchPublic } from '../lib/public-fetch.js';
 import { cookieJar, fetchText } from '../lib/util.js';
@@ -178,4 +179,29 @@ test('un site qui refuse sa page d’accueil se trouve encore par son fil à l�
   const base = `http://127.0.0.1:${server.address().port}`;
   const found = await discover(`${base}/`);
   assert.deepEqual(found.feeds.map((f) => [f.url, f.count]), [[`${base}/rss.xml`, 1]]);
+});
+
+test('un fil qui donne l’heure UTC avec le décalage de Montréal est remis à l’heure ; une date lointaine est oubliée', () => {
+  const now = Date.parse('2026-12-06T18:40:00Z'), at = (iso) => ({ title: iso, date: Date.parse(iso) });
+  // Noovo : « 18:24:04 -0400 » pour un article paru à 13 h 24 à Montréal.
+  const noovo = fixFuture([at('2026-12-06T18:24:04-04:00'), at('2026-12-06T18:15:12-04:00'), at('2026-12-06T18:02:35-04:00'), at('2026-12-06T12:00:00-04:00')], now);
+  assert.deepEqual(noovo.map((a) => new Date(a.date).toISOString()), ['2026-12-06T18:24:04.000Z', '2026-12-06T18:15:12.000Z', '2026-12-06T18:02:35.000Z', '2026-12-06T12:00:00.000Z']);
+  // Le Journal de Québec : un spectacle annoncé pour 2027 n'a plus de date ; les autres ne bougent pas.
+  const jdq = fixFuture([at('2026-12-06T05:00:00Z'), at('2027-10-29T14:00:00Z')], now);
+  assert.deepEqual(jdq.map((a) => a.date), [Date.parse('2026-12-06T05:00:00Z'), null]);
+  // Plus tard, l'article le plus récent a vieilli : son avance paraît moindre (2 h 24), mais le décalage gardé (4 h) s'applique.
+  const later = Date.parse('2026-12-06T20:00:00Z'), feed = [at('2026-12-06T18:24:04-04:00'), at('2026-12-06T18:15:12-04:00'), at('2026-12-06T18:02:35-04:00')];
+  assert.equal(futureShift(feed, later), 3 * 3600e3);
+  assert.equal(new Date(fixFuture(feed, later, 4 * 3600e3)[0].date).toISOString(), '2026-12-06T18:24:04.000Z');
+  // Une seule première YouTube annoncée : rien ne bouge.
+  const one = [at('2026-12-06T21:00:00Z'), at('2026-12-06T10:00:00Z')];
+  assert.equal(fixFuture(one, now), one);
+});
+
+test('les suggestions : TVA Nouvelles amène sa liste en continu, et les nouveaux médias d’ici sont offerts', () => {
+  const news = FEED_CATALOG.find((c) => c.name === 'Actualités').feeds, tva = news.find((f) => f[0] === 'TVA Nouvelles');
+  assert.deepEqual(catalogSources(tva).map((x) => x.url), ['https://www.tvanouvelles.ca/rss.xml', 'https://www.tvanouvelles.ca/news.xml']);
+  for (const name of ['Le Journal de Québec', 'Le Soleil', 'Noovo Info', 'CTV News', 'Montreal Gazette', 'Toronto Star', 'National Post']) assert.ok(news.some((f) => f[0] === name), name);
+  assert.equal(new Set(FEED_CATALOG.flatMap((c) => c.feeds.map((f) => f[1]))).size, FEED_CATALOG.flatMap((c) => c.feeds).length, 'aucune adresse en double');
+  assert.equal(categorySection(FEED_CATALOG[0], 'fr').feed.sources.length, 3);
 });

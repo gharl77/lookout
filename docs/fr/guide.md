@@ -172,7 +172,9 @@ accents, ni de la forme des apostrophes : « quebec » trouve « Québec ».
 Des articles tirés d'un ou plusieurs fils RSS, Atom ou JSON Feed.
 
 - **Sources** : collez l'adresse d'un site, Lookout trouve son fil ; ou choisissez dans *Suggestions* (24 catégories, plus de
-  170 fils vérifiés). L'ordre des sources sert à alterner les articles.
+  170 fils vérifiés, dont Noovo Info, Le Soleil, Le Journal de Québec, CTV News, la Gazette, le Toronto Star et le National
+  Post dans *Actualités*). L'ordre des sources sert à alterner les articles. Un fil qui donne ses heures avec le mauvais
+  fuseau (quelques heures d'avance) est remis à l'heure, et un article daté de plus de deux jours plus tard perd sa date.
 - **Présentation** : *Liste*, *À la une* (premier article en grand), *Vignettes* ou *Titres seulement*.
 - **Ordre** : les plus récents d'abord ; en alternant entre les sources, pour qu'un fil très actif ne prenne pas toute la place ; ou
   *les plus couvertes d'abord*, les nouvelles dont le plus de médias de la page parlent.
@@ -241,7 +243,8 @@ ceux de la page de l'article, quelques articles à la fois, et ils paraissent à
 
 Le fil de certains sites est servi avec des heures de retard (TVA Nouvelles) : quand leur liste pour Google Actualités a des articles
 nettement plus récents, Lookout la propose aussi, sous le nom « (en continu) ». Cochez les deux : un même article donné par deux
-sources d'une section n'en fait qu'un, qui paraît à temps grâce à la liste et reçoit son résumé du fil. Le même champ sert à ajouter une source à une section de fils. Les fils de commentaires et les fils vides ne sont proposés que
+sources d'une section n'en fait qu'un, qui paraît à temps grâce à la liste et reçoit son résumé du fil. Dans *Suggestions*, TVA Nouvelles
+amène sa liste en continu d'elle-même. Le même champ sert à ajouter une source à une section de fils. Les fils de commentaires et les fils vides ne sont proposés que
 faute de mieux, et un nom qui ressemble à une adresse (« Node.js ») donne les nouvelles sur ce sujet. Certains sites n'ont pas
 de fil, ou refusent d'être lus par un serveur ; Reddit limite souvent les demandes. Lookout le dit, et le fil peut être ajouté
 quand même : il sera lu dès que le site l'acceptera. Un site qui ne répond plus garde ses derniers articles dans la carte pendant

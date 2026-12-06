@@ -236,7 +236,8 @@ export function openReader(first, { list = [first], images = true, singleKeys = 
   }, { cls: 'dialog reader', label: first.title, onClose: () => { closed = true; hush(); } });
   // D'un article à l'autre : les flèches, ou J et K. S garde l'article.
   scroll.closest('.dialog').addEventListener('keydown', (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    // Les flèches d'un lecteur vidéo ou audio (avancer, reculer) et d'un champ restent à eux.
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('video, audio, input, textarea, select, [contenteditable]')) return;
     const delta = { ArrowRight: 1, ArrowLeft: -1, ...(singleKeys ? { j: 1, k: -1 } : {}) }[e.key];
     if (delta && list[at + delta]) { e.preventDefault(); show(at + delta); scroll.focus({ preventScroll: true }); } else if (e.key === 's' && singleKeys) actions.querySelector('[data-act=keep]')?.click();
   });

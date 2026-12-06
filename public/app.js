@@ -502,7 +502,16 @@ const savedAs = (article) => state.saved.find((a) => a.id === article.id || (art
 // et repart à son retour.
 const GESTES = 'lookout.gestes', GESTES_MAX = 400;
 let waitingGestes = [], gestesBusy = false, gestesTaken = false;   // { add }, { remove } ou { label } (à lire plus tard), { opened, at } (historique)
-function storeGestes() { try { if (waitingGestes.length) localStorage.setItem(GESTES, JSON.stringify({ user: app.user.id, list: waitingGestes.slice(-GESTES_MAX) })); else localStorage.removeItem(GESTES); } catch { /* stockage indisponible */ } }
+// Un autre onglet peut avoir ses propres gestes en attente : ceux qu'on trouve gardés sont conservés en écrivant, sauf ceux
+// que cet onglet a déjà envoyés (chaque geste a sa clé).
+const gestesSent = new Set(), gesteKey = (g) => g.key ?? JSON.stringify(g);
+function storedOf(key, field) { try { const kept = JSON.parse(remembered(key)); return kept?.user === app.user.id && Array.isArray(kept[field]) ? kept[field] : []; } catch { return []; } }
+function storeGestes() {
+  const mine = new Set(waitingGestes.map(gesteKey));
+  const list = [...storedOf(GESTES, 'list').filter((g) => !mine.has(gesteKey(g)) && !gestesSent.has(gesteKey(g))), ...waitingGestes].sort((a, b) => (a.at ?? 0) - (b.at ?? 0)).slice(-GESTES_MAX);
+  try { if (list.length) localStorage.setItem(GESTES, JSON.stringify({ user: app.user.id, list })); else localStorage.removeItem(GESTES); } catch { /* stockage indisponible */ }
+}
+const sentGestes = (gestes) => { for (const g of gestes) gestesSent.add(gesteKey(g)); waitingGestes = waitingGestes.filter((g) => !gestes.includes(g)); };
 function takeGestes() {
   if (gestesTaken) return;
   gestesTaken = true;
@@ -519,20 +528,21 @@ async function sendGestes() {
     while (waitingGestes.length) {
       const [first] = waitingGestes, batch = first.opened ? [first] : waitingGestes.slice(0, waitingGestes.findIndex((g) => g.opened) >>> 0);
       const list = first.opened ? await api('/api/history', { method: 'POST', body: { add: first.opened, at: first.at } }) : await api('/api/saved', { method: 'POST', body: { changes: batch.map(({ add, remove, label }) => (add ? { add } : label ? { label } : { remove })) } });
-      waitingGestes.splice(0, batch.length);
+      sentGestes(batch);   // ceux-là seulement : d'autres ont pu s'ajouter (ou être repris de l'appareil) pendant l'envoi
       storeGestes();
       if (!first.opened) applySaved(withGestes(list));
     }
   } catch (error) {
     if (!error.offline && error.status < 500) {   // refusé (liste pleine) : le répéter ne servirait à rien
-      const refused = waitingGestes.shift();
+      const [refused] = waitingGestes;
+      sentGestes([refused]);
       storeGestes();
       if (!refused.opened) { showNotice(error.message); api('/api/saved').then((list) => applySaved(withGestes(list))).catch(() => {}); }
     }
   } finally { gestesBusy = false; }
 }
 function noteGeste(geste) {
-  waitingGestes.push({ ...geste, at: Date.now() });
+  waitingGestes.push({ ...geste, at: Date.now(), key: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}` });
   storeGestes();
   if (!geste.opened) applySaved(withGestes(state.saved));
   return sendGestes();
@@ -994,7 +1004,10 @@ let readBusy = false, readRetry = null;
 const READS = 'lookout.lus', READS_MAX = 2000, READS_MS = 3 * 24 * 3600e3;
 const readLog = new Map();      // id -> [lu, moment, reçu par le serveur]
 function storeReads() {
-  const kept = [...readLog].filter(([, [, at, received]]) => !received || (Date.now() - at < READS_MS && copyHere(general()))).slice(-READS_MAX);
+  // Ceux d'un autre onglet, gardés sur l'appareil, ne sont pas effacés : pour un même article, le geste le plus récent reste.
+  const all = new Map(storedOf(READS, 'log').filter(([id, entry]) => Array.isArray(entry) && (!readLog.has(id) || readLog.get(id)[1] < entry[1])));
+  for (const [id, entry] of readLog) if (!all.has(id)) all.set(id, entry);
+  const kept = [...all].filter(([, [, at, received]]) => !received || (Date.now() - at < READS_MS && copyHere(general()))).sort(([, a], [, b]) => a[1] - b[1]).slice(-READS_MAX);
   try { if (kept.length) localStorage.setItem(READS, JSON.stringify({ user: app.user.id, log: kept })); else localStorage.removeItem(READS); } catch { /* stockage indisponible */ }
 }
 let readsTaken = false, fromDevice = false;   // `fromDevice` : les articles montrés viennent d'une copie, plus ancienne que ce qu'on a fait ici
@@ -2503,6 +2516,7 @@ async function showKept(answered = () => false) {
   takeConfig(config);
   fromDevice = true;
   takeReads(true);
+  takeGestes();   // avant qu'un geste fait ici n'écrive la liste : ceux d'avant repartiront avec lui
   const list = visible().filter((s) => !LOCAL_KINDS.has(s.kind) && s.kind !== 'hass' && s.kind !== 'mail');
   await Promise.all(list.map(async (s) => { const [payload] = await fromCopy([`/api/section/${encodeURIComponent(s.id)}`]) ?? []; if (payload && !state.data.has(s.id)) takeSection(s.id, { ...payload, refreshing: false, nextUpdateAt: 0 }); }));
   state.loading.add('ouverture');   // « Actualisation… », en attendant la réponse

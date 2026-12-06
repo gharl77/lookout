@@ -104,3 +104,10 @@ test('le curseur suit sa ligne quand la note change ailleurs', () => {
   assert.equal(at('a\nb\nc', 'a\nbb\nc', 'b'), 'a\nb|b\nc');
   assert.equal(at('a', '', 'a'), '|');
 });
+
+test('une clé « __proto__ » venue d’un réglage lu ne touche pas les autres objets', () => {
+  const evil = JSON.parse('{"general":{"__proto__":{"pollue":1}},"__proto__":{"pollue":2}}');
+  adopt({ general: { density: 'compact' } }, evil);
+  merge({ general: {} }, { general: { density: 'compact' } }, evil);
+  assert.equal(({}).pollue, undefined);
+});

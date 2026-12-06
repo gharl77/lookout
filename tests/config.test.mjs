@@ -149,6 +149,20 @@ test('mise à jour : les jetons déjà en place restent valables à toutes leurs
   assert.throws(() => bindings.check('jeton', 'http://pirate.test'), /ressaisissez/);
 });
 
+test('restaurer une version ou envoyer une section n’ouvre pas un jeton connu à une nouvelle adresse', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lookout-jetons-')), file = path.join(dir, 'bindings.json');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const bindings = new Bindings(file);
+  bindings.trust([['jeton', 'http://ha.local:8123']]);
+  // Adresse changée à côté du jeton masqué, version enregistrée puis restaurée : le jeton ne part pas chez le pirate.
+  bindings.trust([['jeton', 'https://pirate.test']]);
+  assert.throws(() => bindings.check('jeton', 'https://pirate.test'), /ressaisissez/);
+  bindings.check('jeton', 'http://ha.local:8123');
+  // Ressaisi en toutes lettres, il peut servir ailleurs.
+  bindings.typed('jeton');
+  bindings.check('jeton', 'https://ailleurs.test');
+});
+
 test('pages : déplacées ou retirées par leur identifiant ; une page déjà partie n’en emporte pas une autre', () => {
   const pages = ['Un', 'Deux', 'Trois'].map(newPage), names = (list) => list.map((p) => p.name).join();
   movePageIn(pages, pages[0].id, 1);

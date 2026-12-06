@@ -1820,6 +1820,8 @@ export const EN = {
   'Il faut au moins deux médias pour comparer': 'At least two outlets are needed to compare',
   'Cette nouvelle n’est plus dans L’essentiel': 'This story is no longer in Biggest stories',
   'Ce sujet n’est plus dans vos fils': 'This topic is no longer in your feeds',
+  'Déconnexion impossible': 'Could not sign out',
+  'Lookout ne répond pas ({0}) : vous êtes toujours connecté sur cet appareil.': 'Lookout is not answering ({0}): you are still signed in on this device.',
   // Écouter les nouvelles
   'Écouter les nouvelles': 'Listen to the stories',
   'Écoute des nouvelles': 'Listening to the stories',

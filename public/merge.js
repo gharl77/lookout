@@ -86,6 +86,8 @@ export function caretAfter(before, after, at) {
 const isNotes = (x) => isObject(x) && typeof x.text === 'string' && typeof x.mode === 'string' && Array.isArray(x.items);
 
 /** Réunit deux versions. Quand les deux ont changé la même valeur, le geste fait ici l'emporte. */
+// Une clé « __proto__ » venue d'un JSON lu (JSON.parse en fait une clé ordinaire) mènerait au prototype de tous les objets.
+const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
 export function merge(base, mine, theirs) {
   if (same(mine, theirs) || same(theirs, base)) return mine;
   if (same(mine, base)) return theirs;
@@ -96,6 +98,7 @@ export function merge(base, mine, theirs) {
   if (isObject(mine) && isObject(theirs)) {
     const b = isObject(base) ? base : {}, out = {};
     for (const key of new Set([...Object.keys(theirs), ...Object.keys(mine)])) {
+      if (UNSAFE.has(key)) continue;
       if (!(key in mine)) { if (!(key in b) || !same(theirs[key], b[key])) out[key] = theirs[key]; }
       else if (!(key in theirs)) { if (!(key in b) || !same(mine[key], b[key])) out[key] = mine[key]; }
       else out[key] = merge(b[key], mine[key], theirs[key]);
@@ -120,9 +123,10 @@ export function adopt(target, source) {
     target.splice(0, target.length, ...next);
     return target;
   }
-  for (const key of Object.keys(target)) if (!(key in source)) delete target[key];
+  for (const key of Object.keys(target)) if (!Object.hasOwn(source, key)) delete target[key];
   for (const [key, value] of Object.entries(source)) {
-    const old = target[key];
+    if (UNSAFE.has(key)) continue;
+    const old = Object.hasOwn(target, key) ? target[key] : undefined;
     if ((Array.isArray(value) && Array.isArray(old)) || (isObject(value) && isObject(old))) adopt(old, value); else target[key] = value;
   }
   return target;
