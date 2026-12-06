@@ -7,6 +7,7 @@ import { parseFeed, expandSitemaps, fetchFeeds, withDetails, joinSame } from '..
 import { extract } from '../lib/reader.js';
 import { fetchPublic } from '../lib/public-fetch.js';
 import { cookieJar, fetchText } from '../lib/util.js';
+import { discover } from '../lib/discover.js';
 
 const source = { id: 's', name: 'Sports', url: 'https://sports.example/news.xml' };
 const entry = (n, { date = `2026-12-06T1${n}:00:00Z`, video = '', image = '' } = {}) => `<url><loc>https://sports.example/article/${n}</loc>
@@ -164,4 +165,17 @@ test('le chapeau d’un article : ses données structurées, sinon une descripti
   assert.equal(sameAsTitle.lede, 'Même privée de son meneur en attaque, l’équipe tourne à plein régime depuis deux semaines.');
   const described = extract(page(body).replace('Une exposition à Nicolet.', 'Une exposition de crèches en papier, à Nicolet, jusqu’en mars.'), 'https://sports.example/c');
   assert.equal(described.lede, 'Une exposition de crèches en papier, à Nicolet, jusqu’en mars.');
+});
+
+test('un site qui refuse sa page d’accueil se trouve encore par son fil à l’adresse habituelle (Le Journal de Québec)', async (t) => {
+  const rss = `<?xml version="1.0"?><rss version="2.0"><channel><title>Le Journal</title><item><title>Une nouvelle</title><link>https://journal.example/a</link><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`;
+  const server = http.createServer((q, r) => {
+    if (q.url === '/rss.xml') { r.writeHead(200, { 'Content-Type': 'application/rss+xml' }); return r.end(rss); }
+    r.writeHead(q.url === '/' ? 403 : 404); r.end();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const found = await discover(`${base}/`);
+  assert.deepEqual(found.feeds.map((f) => [f.url, f.count]), [[`${base}/rss.xml`, 1]]);
 });

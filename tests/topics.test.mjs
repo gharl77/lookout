@@ -18,14 +18,14 @@ test('deux sources sur le même événement forment un sujet ; les autres nouvel
     article('c', 'Le Canadien s’incline 6-0 face à l’Avalanche', 'RDS'),
     article('d', 'L’Avalanche écrase le Canadien 6-0 au Colorado', 'La Presse', 1),
     article('e', 'Budget du Québec : hausse des taxes sur le tabac', 'Le Devoir'),
-    article('f', 'Pentagon criticizes Canada defence spending', 'CBC'),
+    article('f', 'Toronto council approves new transit budget', 'CBC'),
   ];
   const topics = topicClusters(list);
   assert.equal(topics.get('a'), topics.get('b'));
   assert.equal(topics.get('c'), topics.get('d'));
   assert.notEqual(topics.get('a'), topics.get('c'));
   assert.equal(topics.has('e'), false);
-  assert.equal(topics.has('f'), false);   // autre langue : pas de rapprochement
+  assert.equal(topics.has('f'), false);
 });
 
 test('un même titre à plus de deux jours d’écart n’est pas le même événement', () => {
@@ -36,4 +36,30 @@ test('un même titre à plus de deux jours d’écart n’est pas le même évé
 test('le même article repris deux fois par une source ne fait pas un sujet', () => {
   const twice = { ...article('a', 'Le Pentagone critique les dépenses de défense du Canada', 'A'), id: 'a2' };
   assert.equal(topicClusters([article('a', 'Le Pentagone critique les dépenses de défense du Canada', 'A'), { ...twice, link: 'https://exemple.test/a' }]).size, 0);
+});
+
+test('le même événement en français et en anglais forme un sujet (TVA Nouvelles, Noovo, CBC, CTV)', () => {
+  const topics = topicClusters([
+    article('a', 'Le chef des démocrates au Sénat, Chuck Schumer, prendra sa retraite en 2028', 'TVA Nouvelles'),
+    article('b', 'Senate Democratic leader Chuck Schumer won’t run in 2028, ending a career that’s shaped his party', 'CBC', 1),
+    article('c', 'U.S. Senate Democratic leader Chuck Schumer won’t run in 2028', 'CTV', 2),
+    article('d', 'Un incendie dans un tunnel fait 26 morts en Chine', 'Noovo'),
+    article('e', 'Fire breaks out in Chinese traffic tunnel, killing 26', 'CTV', 1),
+    article('f', 'Les Alouettes embauchent un nouvel entraîneur', 'TVA Sports'),
+  ]);
+  assert.equal(topics.get('a'), topics.get('b'));
+  assert.equal(topics.get('a'), topics.get('c'));
+  assert.equal(topics.get('d'), topics.get('e'));
+  assert.notEqual(topics.get('a'), topics.get('d'));
+  assert.equal(topics.has('f'), false);
+});
+
+test('deux titres différents sur le même match se rejoignent par leurs résumés', () => {
+  const list = [
+    { ...article('a', 'Les Capitals signent une victoire écrasante face aux Flames', 'Radio-Canada'), summary: 'Les Capitals de Washington ont pulvérisé les Flames 10-3, samedi, à Calgary.' },
+    { ...article('b', 'Samedi dans la LNH | Les Capitals éteignent les Flames 10-3', 'La Presse', 1), summary: 'Boone Jenner et Dylan Strome ont signé des doublés, Cole Hutson a obtenu quatre passes et les Capitals de Washington ont pulvérisé les Flames de Calgary 10-3, samedi.' },
+  ];
+  assert.equal(topicClusters(list.map((a) => ({ ...a, summary: '' }))).size, 0, 'les titres seuls ne suffisent pas');
+  const topics = topicClusters(list);
+  assert.equal(topics.get('a'), topics.get('b'));
 });

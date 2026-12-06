@@ -1,4 +1,4 @@
-// Couverture complète d'une nouvelle de « L'essentiel » : tous les articles qui en parlent, rangés par média, et, sur
+// Couverture complète d'une nouvelle de « L'essentiel », ou d'un sujet que plusieurs médias des fils couvrent : tous les articles qui en parlent, rangés par média, et, sur
 // demande, ce que Claude retient de leur comparaison (ce que tous rapportent, ce que chacun ajoute, où ils divergent).
 import { h, raw, icon, sfIcon, fmt, t, tn, openDialog } from './ui.js';
 import { coverageGroups, modelName } from './shared.js';

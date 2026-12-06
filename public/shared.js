@@ -510,20 +510,76 @@ const STOPWORDS = new Set(('avec pour dans plus sans sous vers chez entre apres 
   + 'tour tours tournee announce announces announced launch launches reveals revealed trailer teaser season seasons saison saisons episode episodes review reviews critique best '
   + 'deal deals sale sales promo code codes coupon coupons north american americain americaine americains '
   + 'janvier fevrier mars avril juin juillet aout septembre octobre novembre decembre january february march april june july august september october november december').split(' '));
-/** Mots significatifs d'un titre : sans accents ni ponctuation, sans mots courants ni années, pluriels ramenés au singulier. */
+// Mots de l'actualité qui se disent autrement en français et en anglais : chaque groupe devient un seul mot (le premier), pour qu'un
+// même événement rapporté dans les deux langues forme un seul sujet. Les noms propres (Carney, Montréal, Gaza) s'écrivent déjà pareil.
+// Un mot ambigu (« but », « feu vert », « peine ») n'y figure pas.
+const BILINGUAL = ('fire incendie incendies blaze;forest foret forets;wildfire wildfires;shooting shootings fusillade fusillades;murder murders meurtre meurtres homicide homicides;'
+  + 'death deaths dead died dies mort morte morts mortes deces decede decedee meurt;killed kill killing kills tue tuee tues tuees;injured injuries wounded blesse blessee blesses blessees blessure blessures;'
+  + 'stab stabbed stabbing poignarde poignardee poignardes;arrest arrested arrests arrestation arrestations arrete arretee arretes;charged accuse accusee accuses accusees;trial trials proces;'
+  + 'judge judges juge juges;court courts tribunal tribunaux cour;guilty coupable coupables;sentenced condamne condamnee condamnes;police policier policiers policiere policieres;'
+  + 'investigation investigations inquiry probe enquete enquetes;victim victims victime victimes;missing disparu disparue disparus disparues disparition;'
+  + 'accident accidents collision collisions crash crashes;plane planes aircraft airplane avion avions;storm storms snowstorm tempete tempetes;snow snowfall neige;rain rainfall pluie pluies;'
+  + 'flood floods flooding inondation inondations;weather meteo;cold froid;heat heatwave chaleur canicule;outage outages panne pannes;electricity electricite;'
+  + 'government governments gouvernement gouvernements;minister ministers ministre ministres;party parti partis;tax taxes taxe impot impots;tariff tariffs tarif tarifs;'
+  + 'trade commerce commercial commerciale commerciaux echange echanges traded;agreement agreements accord accords entente ententes;strike strikes striking greve greves;union unions syndicat syndicats;'
+  + 'workers worker employees travailleur travailleurs travailleuse travailleuses employe employes;jobs job emploi emplois;layoffs layoff licenciement licenciements;'
+  + 'company companies entreprise entreprises compagnie compagnies;price prices prix;housing logement logements;rent rents loyer loyers;school schools ecole ecoles;'
+  + 'teacher teachers enseignant enseignants enseignante enseignantes professeur professeurs;student students etudiant etudiants etudiante etudiantes eleve eleves;university universities universite universites;'
+  + 'hospital hospitals hopital hopitaux;health sante;doctor doctors medecin medecins;nurse nurses infirmiere infirmieres infirmier infirmiers;emergency emergencies urgence urgences;'
+  + 'child children kids enfant enfants;woman women femme femmes;man men homme hommes;girl girls fille filles;boy boys garcon garcons;family families famille familles;'
+  + 'mother mothers mere meres;father fathers pere peres;dog dogs chien chiens;bridge bridges pont ponts;road roads highway highways route routes autoroute autoroutes;city cities ville villes;'
+  + 'mayor mayors maire mairesse;council conseil;war wars guerre guerres;peace paix;attack attacks attaque attaques attentat attentats;army military armee militaire militaires;'
+  + 'soldier soldiers soldat soldats;border borders frontiere frontieres;refugee refugees refugie refugies;asylum asile;leader leaders chef chefs;'
+  + 'resign resigns resigned resignation demission demissionne demissionnaire;retire retires retirement retraite;win wins won victory victoire victoires gagne remporte;'
+  + 'loss loses lost defeat defaite defaites perd;game games match matchs;goals buts;team teams equipe equipes;coach coaches entraineur entraineurs;player players joueur joueurs;'
+  + 'playoff playoffs eliminatoire eliminatoires;championship championnat championnats;cup cups coupe coupes;final finals finale finales;olympic olympics olympique olympiques;'
+  + 'world monde mondial mondiale mondiaux;film films movie movies;show shows spectacle spectacles;fraud fraude fraudes;drug drugs drogue drogues;law laws loi lois;rights right droit droits;'
+  + 'climate climat;energy energie;oil petrole;gas gaz;bank banks banque banques;rate rates taux;interest interet interets;economy economie;market markets marche marches;'
+  + 'car cars vehicle vehicles voiture voitures vehicule vehicules;bus buses autobus;subway metro;truck trucks camion camions;store stores magasin magasins;christmas noel;'
+  + 'church churches eglise eglises;pope pape;king roi;queen reine;anniversary anniversaire commemoration;tragedy tragedie tragedies;tribute tributes hommage hommages;'
+  + 'earthquake seisme seismes;evacuate evacuated evacuation evacuations evacues;closure closed closes fermeture ferme fermee;report reports rapport rapports;study studies etude etudes;'
+  + 'poll polls sondage sondages;alert alerts warning warnings alerte alertes avertissement;cuts compression compressions;billion billions milliard milliards;week weeks semaine semaines;'
+  + 'month months mois;night nights nuit nuits;water eau eaux;building buildings immeuble immeubles batiment batiments edifice;apartment apartments appartement appartements;'
+  + 'homeless homelessness itinerant itinerants itinerance;food nourriture alimentaire aliment aliments;farmer farmers agriculteur agriculteurs;daycare garderie garderies;seniors aines;'
+  + 'language languages langue langues;french francais francaise;english anglais anglaise;quebec quebecois quebecoise quebecer quebecers;montreal montrealais montrealaise montrealer montrealers;'
+  + 'russia russie russe russes russian russians;ukraine ukrainien ukrainienne ukrainiens ukrainian ukrainians;israel israelien israelienne israeliens israeli israelis;'
+  + 'palestinian palestinians palestinien palestinienne palestiniens;china chine chinois chinoise chinese;mexico mexique mexicain mexicaine mexican;europe europeen europeenne european;'
+  + 'britain british britannique;germany allemagne allemand allemande german;japan japon japonais japonaise japanese;syria syrie syrien syrienne syrian;iran iranien iranienne iranian;'
+  + 'india inde indian;indigenous autochtone autochtones;haiti haitien haitienne haitian;state states etat etats;united unis;'
+  + 'senate senator senators senat senateur senateurs senatrice;democrat democrats democratic democrate democrates democratique;republican republicans republicain republicains republicaine;'
+  + 'conservative conservatives conservateur conservateurs conservatrice;parliament parlement;commons communes;candidate candidates candidat candidats candidate candidates;'
+  + 'campaign campaigns campagne campagnes;debate debates debat debats;steel acier;aluminum aluminium;lumber bois;dairy laitier laitiere laitiers;deficit deficits;'
+  + 'immigrant immigrants immigration;migrant migrants;protest protests protesters manifestation manifestations manifestant manifestants;'
+  + 'ceasefire cessez truce treve;hostage hostages otage otages;airstrike airstrikes frappe frappes;'
+  + 'measles rougeole;flu grippe;vaccine vaccines vaccin vaccins vaccination;cancer cancers;'
+  + 'contract contracts contrat contrats;negotiation negotiations negociation negociations;wage wages salaire salaires;pension pensions;'
+  + 'cyberattack cyberattaque cyberattaques hack hacked piratage;data donnees;phone phones telephone telephones cellulaire cellulaires;'
+  + 'airport airports aeroport aeroports;flight flights;passenger passengers passager passagers;port ports;ship ships navire navires bateau bateaux;'
+  + 'orca orcas orque orques;whale whales baleine baleines;wolf wolves loup loups;deer cerf cerfs chevreuil chevreuils').split(';');
+const singular = (w) => (w.length > 4 ? w.replace(/(es|s|x)$/, '') : w);
+const LEXICON = new Map(BILINGUAL.filter((group) => group.includes(' ')).flatMap((group) => { const [first, ...rest] = group.split(' '); return [first, ...rest].flatMap((w) => [[w, first], [singular(w), first]]); }));
+
+/**
+ * Mots significatifs d'un titre : sans accents ni ponctuation, sans mots courants ni années, pluriels ramenés au singulier, et les
+ * mots courants de l'actualité ramenés à un seul pour le français et l'anglais (voir BILINGUAL).
+ */
 export function topicWords(title) {
   const text = fold(title);
   const words = text.split(/[^a-z0-9]+/);
   // Un pointage (« 6-0 ») distingue un match d'un autre : il compte comme un mot.
   const out = new Set(text.match(/\b\d{1,3}-\d{1,3}\b/g) ?? []);
   for (const w of words) {
+    const known = LEXICON.get(w) ?? LEXICON.get(singular(w));
+    if (known) { out.add(known); continue; }
     if (w.length < 4 && !/^\d{2,}$/.test(w)) continue;
     if (STOPWORDS.has(w) || /^(19|20)\d\d$/.test(w)) continue;
-    out.add(w.length > 4 ? w.replace(/(es|s|x)$/, '') : w);
+    out.add(singular(w));
   }
   return out;
 }
 const TOPIC_MS = 48 * 3600e3;
+/** La première phrase d'un résumé (200 caractères au plus) : ce que l'article dit d'abord. */
+const leadOf = (summary) => { const text = String(summary ?? '').slice(0, 400); return (/^.{30,200}?[.!?…](?=\s|$)/.exec(text)?.[0] ?? text.slice(0, 200)); };
 const sharedWords = (a, b) => { let n = 0; for (const w of a) if (b.has(w)) n++; return n; };
 /** Les mots qui disent de quoi parle un sujet : ceux d'au moins la moitié de ses titres. */
 function coreOf(members) {
@@ -542,12 +598,15 @@ const sameDays = (a, b) => a.first - b.last < TOPIC_MS && b.first - a.last < TOP
  * sujets couverts par au moins deux articles d'adresses différentes.
  */
 export function topicClusters(articles) {
-  const seeds = [], byWord = new Map(), assigned = new Map();
+  const seeds = [], byWord = new Map(), byMore = new Map(), assigned = new Map();
   const sorted = [...articles].sort((a, b) => (b.date ?? 0) - (a.date ?? 0));
+  const add = (index, words, i) => { for (const w of words) { if (!index.has(w)) index.set(w, []); index.get(w).push(i); } };
   for (const article of sorted) {
     const words = topicWords(article.title);
     if (words.size < 3) continue;
-    const shared = new Map();
+    // Le titre et la première phrase du résumé : deux médias qui titrent autrement racontent souvent la même chose en ouvrant.
+    const more = new Set([...words, ...topicWords(leadOf(article.summary))]);
+    const shared = new Map(), sharedMore = new Map();
     for (const w of words) for (const i of byWord.get(w) ?? []) shared.set(i, (shared.get(i) ?? 0) + 1);
     let best = -1, bestScore = 0;
     for (const [i, common] of shared) {
@@ -556,10 +615,21 @@ export function topicClusters(articles) {
       const jaccard = common / (words.size + seed.words.size - common), overlap = common / Math.min(words.size, seed.words.size);
       if ((jaccard >= 0.4 || (common >= 4 && overlap >= 0.6)) && jaccard > bestScore) { best = i; bestScore = jaccard; }
     }
+    // Sinon, au moins deux mots du titre en commun, et assez d'autres dans les résumés.
+    if (best < 0 && more.size > words.size) {
+      for (const w of more) for (const i of byMore.get(w) ?? []) sharedMore.set(i, (sharedMore.get(i) ?? 0) + 1);
+      for (const [i, common] of sharedMore) {
+        const seed = seeds[i];
+        if (common < 5 || (shared.get(i) ?? 0) < 2 || seed.more.size <= seed.words.size || Math.abs((seed.date ?? 0) - (article.date ?? 0)) > TOPIC_MS) continue;
+        const jaccard = common / (more.size + seed.more.size - common);
+        if (jaccard >= 0.3 && jaccard > bestScore) { best = i; bestScore = jaccard; }
+      }
+    }
     if (best < 0) {
       best = seeds.length;
-      seeds.push({ words, date: article.date, members: [] });
-      for (const w of words) { if (!byWord.has(w)) byWord.set(w, []); byWord.get(w).push(best); }
+      seeds.push({ words, more, date: article.date, members: [] });
+      add(byWord, words, best);
+      add(byMore, more, best);
     }
     seeds[best].members.push({ article, words });
   }

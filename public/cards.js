@@ -46,10 +46,12 @@ export function articleRow(article, style, section, ctx) {
   // Le nom de la source, s'il y en a plusieurs (ou si le fil en réunit lui-même plusieurs, comme Google Actualités).
   // Infolettres : la source est l'expéditeur.
   const active = section.kind === 'feed' ? o.sources.filter((s) => s.enabled) : [], showSource = o.showSource && (section.kind === 'top' || section.kind === 'mail' || active.length > 1 || (active.length === 1 && active[0].name !== article.source));
-  // Nouvelle de « L'essentiel » : combien de médias en parlent. Le nombre ouvre la couverture complète (tous les articles, par média).
-  const openStory = article.story && ctx.openStory && (() => ctx.openStory(article, section));
-  const outlets = article.story && h(openStory ? 'button' : 'span', { class: 'a-outlets', title: raw(openStory ? t('Couverture complète : {0}', tn(article.story.articles, '{0} article', '{0} articles')) : tn(article.story.articles, '{0} article', '{0} articles')),
-    ...(openStory ? { type: 'button', 'data-act': 'story', 'aria-label': named('Couverture complète'), onClick: openStory } : {}) }, raw(tn(article.story.outlets, '{0} média', '{0} médias')));
+  // Nouvelle de « L'essentiel », ou sujet que plusieurs médias de la page couvrent : combien de médias en parlent. Le nombre
+  // ouvre la couverture complète (tous les articles, par média).
+  const story = article.story ?? ctx.coverage?.(article, section);
+  const openStory = story && ctx.openStory && (() => ctx.openStory(article, section));
+  const outlets = story && h(openStory ? 'button' : 'span', { class: 'a-outlets', title: raw(openStory ? t('Couverture complète : {0}', tn(story.articles, '{0} article', '{0} articles')) : tn(story.articles, '{0} article', '{0} articles')),
+    ...(openStory ? { type: 'button', 'data-act': 'story', 'aria-label': named('Couverture complète'), onClick: openStory } : {}) }, raw(tn(story.outlets, '{0} média', '{0} médias')));
   const begun = article.audio ? progressOf(article) : 0;
   // Un article qui est une vidéo le dit, avec sa durée si le fil la donne.
   const length = article.video ? h('span', { class: 'a-video', title: t('Vidéo') }, icon('play'), raw(article.duration ? clock(article.duration) : t('Vidéo')))

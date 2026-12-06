@@ -78,8 +78,8 @@ const feeds = http.createServer((q, r) => {
     return r.end(`<rss><channel><title>Média ${n}</title>${titles.map((title, i) => `<item><title>${title}</title><link>https://${site}/${i}</link><guid>m${n}-${i}</guid><description>Ce que le média ${n} en dit.</description><pubDate>${new Date(now - (i + 1) * 900e3 - n * 1000).toUTCString()}</pubDate></item>`).join('')}</channel></rss>`);
   }
   const items = Array.from({ length: 12 }, (_, i) => {
-    const shared = i === 0 && n < 2, title = shared ? 'Une tempête de neige paralyse la région de Québec' : `Nouvelle numéro ${i} du fil ${n}, avec un titre assez long pour être coupé sur deux lignes au moins`;
-    return `<item><title>${title}</title><link>http://127.0.0.1/${n}/${i}</link><guid>${n}-${i}</guid><description>Chapeau de la nouvelle ${i}.</description><pubDate>${new Date(now - (i + 1) * 600e3 - n * 1000).toUTCString()}</pubDate></item>`;
+    const shared = i === 0 && n < 2, title = shared ? `Une tempête de neige paralyse ${n ? 'toute ' : ''}la région de Québec` : `Nouvelle numéro ${i} du fil ${n}, avec un titre assez long pour être coupé sur deux lignes au moins`;
+    return `<item><title>${title}</title><link>${shared ? `https://journal-${n}.test/tempete` : `http://127.0.0.1/${n}/${i}`}</link><guid>${n}-${i}</guid><description>Chapeau de la nouvelle ${i}.</description><pubDate>${new Date(now - (i + 1) * 600e3 - n * 1000).toUTCString()}</pubDate></item>`;
   });
   r.writeHead(200, { 'Content-Type': 'application/rss+xml; charset=utf-8' });
   r.end(`<rss><channel><title>Fil ${n}</title>${items.join('')}</channel></rss>`);
@@ -214,6 +214,14 @@ try {
 
   step('Articles');
   check('une même nouvelle n’est montrée qu’une fois, et nomme l’autre source', await run(`return document.body.innerText.split('Une tempête de neige').length === 2 && !!document.querySelector('.a-related, .a-also')`));
+  // Deux médias sur le même sujet : le nombre ouvre la couverture complète, comme dans L'essentiel.
+  const stormRow = `[...document.querySelectorAll('.article-row')].find((x) => x.textContent.includes('Une tempête de neige'))`;
+  check('un sujet couvert par deux médias le dit (« 2 médias »)', await run(`return ${stormRow}?.querySelector('[data-act=story]')?.textContent === '2 médias'`), await run(`return ${stormRow}?.querySelector('.a-meta')?.textContent`));
+  await run(`${stormRow}.querySelector('[data-act=story]').click()`);
+  await until(`document.querySelectorAll('.dialog .story-list .day-label').length === 2`, 'couverture d’un sujet des fils');
+  check('la couverture d’un sujet des fils montre ses deux articles, avec leurs résumés', await run(`const d = document.querySelector('.dialog'); return d.querySelectorAll('.story-item').length === 2 && d.querySelectorAll('.story-item .a-summary').length === 2`));
+  await press('Escape');
+  await until(`!document.querySelector('.dialog')`, 'couverture fermée');
   check('le lien d’un article couvre toute sa rangée', await run(`const row = document.querySelector('.article-row'), r = row.getBoundingClientRect(); return [[4, 4], [r.width - 4, r.height - 4], [r.width / 2, r.height - 3]].every(([x, y]) => document.elementFromPoint(r.left + x, r.top + y)?.closest('.row-link')?.closest('.article-row') === row)`));
   const first = await run(`return document.querySelector('.article-row').dataset.article`);
   await click('.article-row .a-title', { button: 'right' });
@@ -703,20 +711,21 @@ try {
   await press('Enter');
   check('la recherche web suit son raccourci (« !w ») et ouvre un onglet', (await run(`return window.opened.join()`)) === 'https://fr.wikipedia.org/w/index.php?search=Qu%C3%A9bec', await run(`return window.opened.join()`));
   // Couverture complète : les articles d'une nouvelle de L'essentiel, rangés par média.
-  await run(`document.querySelector('${card(essential)} [data-act=story]').click()`);
+  await run(`[...document.querySelectorAll('${card(essential)} .article-row')].find((x) => x.textContent.includes('Le nouveau pont')).querySelector('[data-act=story]').click()`);
   await until(`document.querySelectorAll('.dialog .story-list .day-label').length >= 2`, 'couverture complète');
   check('la couverture complète d’une nouvelle montre ses articles, par média', await run(`const d = document.querySelector('.dialog'); return d.querySelectorAll('.story-item').length === 2 && d.querySelectorAll('.day-label').length === 2 && d.textContent.includes('Le nouveau pont du port ouvrira ses voies au printemps') && d.textContent.includes('Le nouveau pont du port ouvrira au printemps')`));
   await audit('couverture complète');
   await press('Escape');
   await until(`!document.querySelector('.dialog')`, 'couverture fermée');
   // Écouter les nouvelles : la voix de l'appareil est remplacée ici, et elle ne finit jamais sa phrase.
+  const firstStory = await run(`return document.querySelector('${card(essential)} .article-row .a-title').textContent.trim()`);
   await run(`window.said = []; Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { getVoices: () => [{ lang: 'fr-CA', localService: true, name: 'Essai' }], cancel() {}, pause() {}, resume() {}, speak(line) { window.said.push(line.text); }, addEventListener() {} } });
     window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
     document.querySelector('${card(essential)} [data-act=options]').click();`);
   await until(`[...document.querySelectorAll('.menu button')].some((x) => x.textContent.includes('Écouter les nouvelles'))`, 'menu de L’essentiel');
   await run(`[...document.querySelectorAll('.menu button')].find((x) => x.textContent.includes('Écouter les nouvelles')).click()`);
   await until(`document.querySelector('.player.briefing') && window.said.length > 0`, 'écoute des nouvelles');
-  check('« Écouter les nouvelles » lit la nouvelle de la carte, et la barre la nomme', (await run(`return window.said[0]`)).includes('Le nouveau pont du port ouvrira') && (await run(`return document.querySelector('.player.briefing').textContent`)).includes('Le nouveau pont'), await run(`return window.said.join(' | ')`));
+  check('« Écouter les nouvelles » lit la nouvelle de la carte, et la barre la nomme', (await run(`return window.said[0]`)).includes(firstStory) && (await run(`return document.querySelector('.player.briefing').textContent`)).includes(firstStory.slice(0, 30)), await run(`return window.said.join(' | ')`));
   await audit('écoute des nouvelles');
   await run(`document.querySelector('.player.briefing .player-close').click()`);
   await until(`!document.querySelector('.player.briefing')`, 'écoute arrêtée');

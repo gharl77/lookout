@@ -1819,6 +1819,7 @@ export const EN = {
   'Couverture complète d’une nouvelle de L’essentiel': 'Full coverage of a story in Biggest stories',
   'Il faut au moins deux médias pour comparer': 'At least two outlets are needed to compare',
   'Cette nouvelle n’est plus dans L’essentiel': 'This story is no longer in Biggest stories',
+  'Ce sujet n’est plus dans vos fils': 'This topic is no longer in your feeds',
   // Écouter les nouvelles
   'Écouter les nouvelles': 'Listen to the stories',
   'Écoute des nouvelles': 'Listening to the stories',

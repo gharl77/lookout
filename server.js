@@ -748,6 +748,29 @@ function textFromFeed(profile, id) {
   for (const [key, entry] of cache) if (mine.some((start) => key.startsWith(start)) && entry.payload.articles?.some((a) => a.id === id)) return text;
   return null;
 }
+/** La nouvelle de L'essentiel qui contient cet article. */
+async function topStory(section, config, id) {
+  const payload = await loadSection(section, config, false, true);
+  const story = (payload.articles ?? []).find((a) => a.id === id || a.members?.some((m) => m.id === id));
+  if (!story) throw new UserError('Cette nouvelle n’est plus dans L’essentiel');
+  return story;
+}
+/**
+ * Un sujet regroupé dans les fils d'une page : `members` nomme ses articles ({ section, id }). Ils sont repris des sections
+ * de fils du profil, jamais de la requête : on ne lit que des articles que le profil reçoit déjà.
+ */
+async function feedStory(config, members, id) {
+  const wanted = new Map();
+  for (const m of members.slice(0, 40)) if (typeof m?.section === 'string' && typeof m?.id === 'string') wanted.set(m.section, (wanted.get(m.section) ?? new Set()).add(m.id));
+  const found = [];
+  for (const [sectionID, ids] of wanted) {
+    const section = config.sections.find((s) => s.id === sectionID && (s.kind === 'feed' || s.kind === 'api'));
+    const payload = section && await loadSection(section, config, false, true).catch(() => null);
+    for (const a of payload?.articles ?? []) if (ids.has(a.id)) found.push(a);
+  }
+  if (found.length < 2) throw new UserError('Ce sujet n’est plus dans vos fils');
+  return { ...(found.find((a) => a.id === id) ?? found[0]), members: found };
+}
 /**
  * Article à lire ({ url, id, title, source, date }) : sa page, sinon le texte qu'en donne son fil. Une infolettre (`letter` : sa
  * section) se lit dans la boîte d'où elle vient.
@@ -1356,15 +1379,14 @@ async function api(req, res, url) {
     const page = await readFor(profile, body), count = payer ? (spent) => recordUsage(payer, spent) : null;
     return send(res, 200, route.endsWith('summary') ? await summarizeArticle(page, model, key, count) : await translateArticle(page, model, key, count));
   }
-  // Couverture complète d'une nouvelle de L'essentiel : un article par média, lus ici, puis comparés par Claude.
+  // Couverture complète d'une nouvelle de L'essentiel, ou d'un sujet regroupé dans les fils d'une page : un article par
+  // média, lus ici, puis comparés par Claude.
   if (route === 'POST /api/top/coverage') {
     const body = await readBody(req, 1e4), section = profile.config.sections.find((s) => s.id === body?.section && s.kind === 'top');
-    if (!section) throw new UserError('Section introuvable');
+    if (!section && !Array.isArray(body?.members)) throw new UserError('Section introuvable');
     const { key, model, payer } = anthropicAccess(profile.config.digest, user);
     if (!key) throw new UserError('Clé Anthropic manquante : saisissez-la dans Réglages → Résumé par courriel, ou demandez-la à un administrateur');
-    const payload = await loadSection(section, profile.config, false, true);
-    const story = (payload.articles ?? []).find((a) => a.id === body.id || a.members?.some((m) => m.id === body.id));
-    if (!story) throw new UserError('Cette nouvelle n’est plus dans L’essentiel');
+    const story = section ? await topStory(section, profile.config, body.id) : await feedStory(profile.config, body.members, body.id);
     // Un article illisible ici compte quand même, par ce que son fil en dit.
     const pages = (await Promise.all(coverageOf(story).map(async (a) => {
       const page = await readFor(profile, { url: a.link, id: a.id, title: a.title, source: a.source, date: a.date }).catch(() => null);

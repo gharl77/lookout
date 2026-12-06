@@ -655,10 +655,14 @@ the mailbox: a message read here is read only in Lookout. Images come from the s
   politics…), only the first one in page order shows it; the others show their next article. Under the
   article, *also in…* names the sections that received it too. Turn it off under
   *Settings → Reading and filters*.
-- **Grouped topics**: when several sources cover the same event with similar headlines, a single article is
-  shown, followed by *also: La Presse, Le Devoir*; clicking a name opens its article. Matching works on
-  headline words, within one language: it may miss a topic or bring together two neighbouring stories. Turn
-  it off under *Settings → Reading and filters*.
+- **Grouped topics**: when several sources on the page cover the same event, a single article is shown,
+  followed by *also: La Presse, CBC*; clicking a name opens its article. When at least two outlets cover it,
+  the number (*3 outlets*) opens **full coverage**, as in *Biggest stories*: every article by outlet, with its
+  summary, to read here or on the site, and *Compare the outlets* if Claude is set up. Matching works on the words
+  of headlines and the start of summaries, in French as well as English (*Sénat* and *Senate*, *incendie* and
+  *fire*): it may miss a topic or bring together two neighbouring stories. The same headline republished
+  word for word by two sites of one group (TVA Nouvelles and Le Journal de Montréal) counts as one outlet.
+  Turn it off under *Settings → Reading and filters*.
 - **Followed keywords** (*Settings → Reading and filters*): an article containing one is highlighted in all
   your sections, and can trigger a notification.
 - Right-click an article (desktop): open, copy link, share, save for later, mark read or unread, **hide the source** in that

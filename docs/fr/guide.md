@@ -685,10 +685,14 @@ demander. Une infolettre n'a pas d'autre adresse que le lecteur : *À lire plus 
   politique…), seule la première dans l'ordre de la page l'affiche ; les autres montrent l'article suivant.
   Sous l'article, la mention *aussi dans…* nomme les sections qui l'ont reçu elles aussi. Se désactive dans
   *Réglages → Lecture et filtres*.
-- **Sujets regroupés** : quand plusieurs sources couvrent le même événement avec des titres proches, un seul
-  article est affiché, suivi de *aussi : La Presse, Le Devoir* ; un clic sur un nom ouvre son article. Le
-  rapprochement se fait sur les mots des titres, dans une même langue : il peut manquer un sujet ou réunir
-  deux nouvelles voisines. Se désactive dans *Réglages → Lecture et filtres*.
+- **Sujets regroupés** : quand plusieurs sources de la page couvrent le même événement, un seul article est
+  affiché, suivi de *aussi : La Presse, CBC* ; un clic sur un nom ouvre son article. Quand au moins deux médias
+  en parlent, le nombre (*3 médias*) ouvre la **couverture complète**, comme dans *L'essentiel* : tous les
+  articles par média, avec leur résumé, à lire ici ou sur le site, et *Comparer les médias* si Claude est
+  configuré. Le rapprochement se fait sur les mots des titres et du début des résumés, en français comme en
+  anglais (*Sénat* et *Senate*, *incendie* et *fire*) : il peut manquer un sujet ou réunir deux nouvelles
+  voisines. Un même titre repris tel quel par deux sites d'un même groupe (TVA Nouvelles et Le Journal de
+  Montréal) compte pour un seul média. Se désactive dans *Réglages → Lecture et filtres*.
 - **Mots-clés suivis** (*Réglages → Lecture et filtres*) : un article qui en contient un est mis en évidence
   dans toutes vos sections, et peut déclencher une notification.
 - Clic droit sur un article (ordinateur) : ouvrir, copier le lien, partager, garder pour plus tard, marquer lu ou non lu,

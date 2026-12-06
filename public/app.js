@@ -661,10 +661,16 @@ function readArticle(article, section = null, list = null) {
 }
 /** Claude peut-il servir ici : le profil a une clé (la sienne, dans Réglages → Résumé par courriel, ou la clé partagée). */
 const canAskClaude = () => !app.viewing && Boolean(app.sharedKeys?.anthropicKey || state.config.digest?.anthropicKey);
-/** Couverture complète d'une nouvelle de L'essentiel : ses articles par média, et leur comparaison par Claude. */
+/**
+ * Couverture complète d'une nouvelle de L'essentiel, ou d'un sujet regroupé dans les fils de la page : ses articles par
+ * média, et leur comparaison par Claude. Pour un sujet des fils, le serveur reprend ses articles dans les sections nommées.
+ */
 function storyDialog(article, s) {
-  openStory(article, { link: articleLink, read: (a, list) => readArticle(a, null, list),
-    compare: canAskClaude() ? () => api('/api/top/coverage', { method: 'POST', body: { section: s.id, id: article.id }, asViewed: false }) : null });
+  const topic = article.story ? null : coverage(article, s);
+  if (!article.story && !topic) return;
+  const body = topic ? { id: article.id, members: topic.refs } : { section: s.id, id: article.id };
+  openStory(topic ? { ...article, story: topic, members: topic.members } : article, { link: articleLink, read: (a, list) => readArticle(a, null, list),
+    compare: canAskClaude() ? () => api('/api/top/coverage', { method: 'POST', body, asViewed: false }) : null });
 }
 
 // --- Journal des notifications ---
@@ -1156,6 +1162,22 @@ function related(article) {
   }
   return [...bySource.values()].slice(0, 4);
 }
+/**
+ * Le sujet d'un article de fil quand au moins deux médias de la page en parlent (toutes ses sections de fils, en français
+ * comme en anglais) : { outlets, articles, first, members, refs }. Nul ailleurs, et dans L'essentiel qui a les siens.
+ */
+function coverage(article, section) {
+  if (article.story || !section || section.kind === 'top') return null;
+  const memo = topics(section.page), topic = memo.topics.get(article.id);
+  if (topic == null) return null;
+  memo.stories ??= new Map();
+  if (!memo.stories.has(topic)) {
+    const list = memo.members.get(topic), outlets = outletsOf(list), dates = list.map((a) => a.date).filter(Boolean);
+    memo.stories.set(topic, outlets < 2 ? null : { outlets, articles: list.length, first: dates.length ? Math.min(...dates) : null,
+      members: list.map(({ section: _, ...a }) => a), refs: list.map((a) => ({ section: a.section.id, id: a.id })) });
+  }
+  return memo.stories.get(topic);
+}
 
 /** Filtre pour une section : vrai pour un article qu'une section placée avant elle affiche déjà. Nul si l'option est coupée. */
 function skipFor(section) {
@@ -1223,7 +1245,7 @@ setRankProvider((s) => {
   return (a) => (isReadIn(read, a) ? 2 : arrivedSince(a, s) ? 0 : 1);
 });
 
-const ctx = { get general() { return general(); }, get browse() { return app.display ? null : (s) => browse(t(s.title), [s]); }, skipFor, alsoIn, related, get viewing() { return Boolean(app.viewing); }, get openRadar() { return app.display ? null : openRadar; }, get openBulletin() { return app.display ? null : openBulletin; }, get redraw() { return app.display ? null : renderCard; }, get openPicture() { return app.display ? null : openPicture; }, get openEvent() { return app.display ? null : openEvent; }, get openMonth() { return app.display ? null : openMonth; }, get addEvent() { return app.display || app.viewing ? null : addEvent; },
+const ctx = { get general() { return general(); }, get browse() { return app.display ? null : (s) => browse(t(s.title), [s]); }, skipFor, alsoIn, related, coverage, get viewing() { return Boolean(app.viewing); }, get openRadar() { return app.display ? null : openRadar; }, get openBulletin() { return app.display ? null : openBulletin; }, get redraw() { return app.display ? null : renderCard; }, get openPicture() { return app.display ? null : openPicture; }, get openEvent() { return app.display ? null : openEvent; }, get openMonth() { return app.display ? null : openMonth; }, get addEvent() { return app.display || app.viewing ? null : addEvent; },
   sectionOf: section, get edit() { return app.viewing || app.display ? null : commit; }, get withUndo() { return app.viewing || app.display ? null : withUndo; }, iconURL: (s, item) => `/api/links/icon?${new URLSearchParams({ section: s.id, id: item.id, v: shortHash(item.url) })}`,
   cameraURL: (s, entity, at) => (app.viewing ? null : `/api/hass/camera?${new URLSearchParams({ section: s.id, entity, at: String(at ?? 0) })}`), get configure() { return app.viewing || app.display ? null : (s) => openSettings(app, { sectionID: s.id }); }, get callEntity() { return app.viewing ? null : callEntity; }, isRead: (article) => isReadIn(state.readIDs, article), setRead,
   get canSave() { return !app.viewing && !app.display; }, get playVideo() { return app.display ? null : playVideo; }, get readArticle() { return app.display ? null : readArticle; }, get openStory() { return app.display ? null : storyDialog; },
@@ -2441,7 +2463,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'n') noticesDialog();
   if (e.key === 'j' || e.key === 'k') { e.preventDefault(); stepArticle(e.key === 'j' ? 1 : -1); }
   const here = ['c', 'o', 's', 'u', 'v'].includes(e.key) && !app.viewing && focusedArticle();
-  if (here && e.key === 'c' && here.article.story) storyDialog(here.article, here.section);
+  if (here && e.key === 'c' && (here.article.story || coverage(here.article, here.section))) storyDialog(here.article, here.section);
   if (here && e.key === 'o') document.activeElement.click();
   if (here && e.key === 'v' && readable(here.article)) readArticle(here.article, here.section);
   if (here && e.key === 's' && here.article.link) toggleSaved(here.article, here.section);

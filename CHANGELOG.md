@@ -2,6 +2,41 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.9
+
+### Français
+
+**Sujets regroupés, en français comme en anglais**
+
+- Les articles qui parlent du même événement sont réunis à travers les sections d'actualités de la page, en français comme en
+  anglais : « Chuck Schumer prendra sa retraite » (TVA Nouvelles) et « Schumer won't run in 2028 » (CBC, CTV) forment un seul
+  sujet. Le rapprochement tient compte du début des résumés, pas seulement des titres.
+- Quand au moins deux médias couvrent un sujet, son nombre (« 3 médias ») s'affiche dans toutes les sections d'actualités, pas
+  seulement dans L'essentiel. Il ouvre la couverture complète : tous les articles par média, avec leur résumé, à lire ici ou sur
+  le site, et « Comparer les médias » si Claude est configuré.
+
+**Corrections**
+
+- Un site qui refuse sa page d'accueil aux serveurs (Le Journal de Québec) se trouve maintenant par son fil, à l'adresse
+  habituelle.
+- Une vérification du type de média dans le lecteur est plus stricte (alerte CodeQL).
+
+### English
+
+**Grouped topics, in French and English**
+
+- Articles about the same event are brought together across the page's news sections, in French and in English: "Chuck Schumer
+  prendra sa retraite" (TVA Nouvelles) and "Schumer won't run in 2028" (CBC, CTV) make one topic. Matching also uses the start of
+  summaries, not only headlines.
+- When at least two outlets cover a topic, its count ("3 outlets") now shows in every news section, not only in Biggest stories.
+  It opens full coverage: every article by outlet, with its summary, to read here or on the site, and "Compare the outlets" if
+  Claude is set up.
+
+**Fixes**
+
+- A site that refuses its home page to servers (Le Journal de Québec) is now found through its feed at the usual address.
+- A media-type check in the reader is stricter (CodeQL alert).
+
 ## 2026.12.8
 
 ### Français
