@@ -51,7 +51,10 @@ export function articleRow(article, style, section, ctx) {
   const outlets = article.story && h(openStory ? 'button' : 'span', { class: 'a-outlets', title: raw(openStory ? t('Couverture complète : {0}', tn(article.story.articles, '{0} article', '{0} articles')) : tn(article.story.articles, '{0} article', '{0} articles')),
     ...(openStory ? { type: 'button', 'data-act': 'story', 'aria-label': named('Couverture complète'), onClick: openStory } : {}) }, raw(tn(article.story.outlets, '{0} média', '{0} médias')));
   const begun = article.audio ? progressOf(article) : 0;
-  const parts = [showSource && article.source && raw(article.source), o.showTime && article.date && ago(article.date), article.duration && raw(begun ? t('reste {0}', clock(article.duration - begun)) : clock(article.duration))].filter(Boolean);
+  // Un article qui est une vidéo le dit, avec sa durée si le fil la donne.
+  const length = article.video ? h('span', { class: 'a-video', title: t('Vidéo') }, icon('play'), raw(article.duration ? clock(article.duration) : t('Vidéo')))
+    : article.duration && raw(begun ? t('reste {0}', clock(article.duration - begun)) : clock(article.duration));
+  const parts = [showSource && article.source && raw(article.source), o.showTime && article.date && ago(article.date), length].filter(Boolean);
   const meta = parts.length > 0 && parts.flatMap((part, i) => (i ? [' · ', part] : [part]));
   // Nouvelle que d'autres sections de la page auraient affichée aussi (doublons écartés) : on dit lesquelles.
   const also = ctx.alsoIn?.(article, section) ?? [];

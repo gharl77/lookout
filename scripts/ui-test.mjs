@@ -496,7 +496,7 @@ try {
   await run(`document.querySelector('.page-tab[data-page="${config.pages[0].id}"]').click()`);
   await settled();
   // Le texte vient d'un site : il est donné ici, comme la voix de l'appareil.
-  await run(`const real = window.fetch, page = { url: 'https://journal.test/a', title: 'Un titre', site: 'Le Journal', lang: 'fr', image: null, locked: true, words: 12, blocks: [{ type: 'p', text: 'Première phrase. Un lien, du gras.', runs: [{ t: 'Première phrase. ' }, { t: 'Un lien', h: 'https://journal.test/b' }, { t: ', du ' }, { t: 'gras', b: true }, { t: '.' }] }, { type: 'h', text: 'Intertitre' }, { type: 'p', text: 'Dernière phrase.' }] };
+  await run(`const real = window.fetch; window.realFetch = real; const page = { url: 'https://journal.test/a', title: 'Un titre', site: 'Le Journal', lang: 'fr', image: null, locked: true, words: 12, blocks: [{ type: 'p', text: 'Première phrase. Un lien, du gras.', runs: [{ t: 'Première phrase. ' }, { t: 'Un lien', h: 'https://journal.test/b' }, { t: ', du ' }, { t: 'gras', b: true }, { t: '.' }] }, { type: 'h', text: 'Intertitre' }, { type: 'p', text: 'Dernière phrase.' }] };
     window.fetch = (u, o) => (String(u).split('?')[0] === '/api/reader' || String(u).startsWith('/api/saved-text/') ? Promise.resolve(new Response(JSON.stringify(page), { headers: { 'Content-Type': 'application/json' } })) : real(u, o));
     window.said = [];
     Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { getVoices: () => [{ lang: 'fr-CA', localService: true, name: 'Essai' }], cancel() {}, speak(line) { window.said.push(line.text); setTimeout(() => line.onend?.(), 20); }, addEventListener() {} } });
@@ -508,6 +508,16 @@ try {
   await run(`[...document.querySelectorAll('.reader-tools .btn')].find((x) => /Écouter/.test(x.textContent + x.getAttribute('aria-label'))).click()`);
   await until(`window.said.length >= 4 && !document.querySelector('.spoken')`, 'lecture à voix haute');
   check('l’article s’écoute du titre à la fin', (await run(`return window.said.join(' | ')`)).endsWith('Intertitre | Dernière phrase.'), await run(`return window.said.join(' | ')`));
+  await press('Escape');
+  // Une page qui est une vidéo, sans texte : ce qu'elle est, sa durée, son résumé et le chemin vers le site, sans outils de texte.
+  await run(`const video = { url: 'https://journal.test/v', title: 'Une vidéo', site: 'Le Journal', lang: 'fr', image: null, words: 0, blocks: [], minutes: 1, kind: 'video',
+      media: { kind: 'video', seconds: 120, src: null, mime: '', poster: null }, description: 'Ce que montre la vidéo.' };
+    window.fetch = (u, o) => (String(u).split('?')[0] === '/api/reader' ? Promise.resolve(new Response(JSON.stringify(video), { headers: { 'Content-Type': 'application/json' } })) : window.realFetch(u, o));
+    document.querySelector('.article-row .row-read').click();`);
+  await until(`/vidéo/.test(document.querySelector('.reader-body')?.textContent ?? '')`, 'vidéo dans le lecteur');
+  check('une page vidéo le dit, avec sa durée, son résumé et un lien vers le site', await run(`const d = document.querySelector('.dialog.reader'), b = d.querySelector('.reader-body');
+    return /une vidéo \\(2:00\\)/.test(b.textContent) && /Ce que montre la vidéo/.test(b.textContent) && [...b.querySelectorAll('a.btn')].some((a) => /Voir la vidéo sur le site/.test(a.textContent))
+      && !d.querySelector('.reader-tools .btn') && /Vidéo 2:00/.test(d.textContent)`), await run(`return document.querySelector('.dialog.reader').textContent.slice(0, 400)`));
   await press('Escape');
 
   step('Nouveautés de décembre');

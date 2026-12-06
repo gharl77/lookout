@@ -139,6 +139,7 @@ export const FEED_CATALOG = [
     ['La Presse – Sports', 'https://www.lapresse.ca/sports/rss', 'fr'],
     ['Radio-Canada – Sports', 'https://ici.radio-canada.ca/rss/771', 'fr'],
     ['Le Devoir – Sports', 'https://www.ledevoir.com/rss/section/sports.xml', 'fr'],
+    ['TVA Sports', 'https://www.tvasports.ca/news.xml', 'fr'],
     ['DansLesCoulisses', 'https://www.danslescoulisses.com/feed/', 'fr'],
     ["L'Équipe", 'https://dwh.lequipe.fr/api/edito/rss?path=/', 'fr'],
     ['ESPN', 'https://www.espn.com/espn/rss/news', 'en'],

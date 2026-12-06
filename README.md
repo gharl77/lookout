@@ -1,7 +1,7 @@
 # Lookout
 
 [![Docker image](https://github.com/gharl77/lookout/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/lookout/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.12.6-blue)
+![Version](https://img.shields.io/badge/version-2026.12.7-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platforms](https://img.shields.io/badge/platforms-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
@@ -23,7 +23,7 @@ without editing a single file.
 - Several pages (tabs), drag-and-drop layout with undo, and a badge on articles received since your last visit to each page
 - Follow a site or a topic by pasting its address or a few words; import and export your feeds (OPML); listen to your podcasts
 - Biggest stories: the ones the most outlets are covering, drawn from your own feeds, with no artificial intelligence; the full coverage of each, outlet by outlet (and, with an Anthropic key, what each one adds); to listen to one after another, in the device's voice
-- Newsletters read as articles, without tracking pixels; watched pages, to be told when a price or availability changes; pages without a feed followed through their links; automatic rules that keep, mark as read or announce the articles containing your words
+- Newsletters read as articles, without tracking pixels; watched pages, to be told when a price or availability changes; sites without a feed followed through the article list they publish for Google News, or through their links; automatic rules that keep, mark as read or announce the articles containing your words
 - Built-in article reader (text, images, listening, translation and summary), search across every article and calendar, a “Read later” list that can be read offline (a page from any site can be saved to it, even from an iPhone), a reading history, filters and followed keywords
 - Calendar (iCal, CalDAV, Home Assistant) with a month view, reminders, online meetings, adding events and when to leave; live Home Assistant (states, controls, lists, cameras, curves), stocks and currencies, standings and leaders of your leagues, Hydro-Québec outages and peak demand events
 - Public transit: the next departures at your stops, in real time when the agency publishes it (STM, OC Transpo, TransLink…); Wikipedia today; web search with shortcuts like “!yt” or “!w”
@@ -172,7 +172,7 @@ The container runs as UID/GID `1000:1000` and must be able to write to `/data`.
 | Tag | Description |
 |---|---|
 | `latest` | Latest build of the `main` branch |
-| `2026.12.6` | A specific release |
+| `2026.12.7` | A specific release |
 | `test` | Development branch, to try things before a release |
 
 Images are built for `linux/amd64` and `linux/arm64`.

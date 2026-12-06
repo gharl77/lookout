@@ -229,6 +229,8 @@ body.signed-out #topbar, body.signed-out #main { display: none; }
 .reader-tools:empty { display: none; }
 .reader-tools .btn .icon { width: 1.1em; height: 1.1em; }
 .reader-text .spoken { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 14%, transparent); border-radius: 4px; }
+.reader-media video { display: block; width: 100%; max-height: 70vh; border-radius: 10px; background: #000; }
+.reader-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .reader-text .reader-body p.reader-note { display: flex; align-items: center; gap: 6px; font-size: calc(14px * var(--ts)); color: var(--text2); }
 .reader-body img { display: block; max-width: 100%; height: auto; border-radius: 12px; margin: 0 auto; }
 .dialog.reader .actions { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); border-top: 0.5px solid var(--sep); }
@@ -434,6 +436,8 @@ button.m-day:hover { background: var(--hover); }
 .see-all:hover { background: var(--hover); }
 .a-outlets { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 999px; background: var(--fill); color: var(--text); font-size: calc(11px * var(--ts)); font-weight: 600; line-height: 1.6; }
 .compact .a-outlets { margin-right: 0; }
+.a-video { display: inline-flex; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
+.a-video svg { width: 0.9em; height: 0.9em; }
 /* Le nombre de médias ouvre la couverture complète : au-dessus du lien de la rangée, qui la couvre toute. */
 button.a-outlets { position: relative; z-index: 1; border: 0; font-family: inherit; cursor: pointer; }
 button.a-outlets:hover { background: color-mix(in srgb, var(--accent) 22%, var(--fill)); color: var(--accent-text); }

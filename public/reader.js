@@ -3,6 +3,7 @@
 import { h, raw, icon, sfIcon, fmt, t, api, openDialog, share } from './ui.js';
 import { modelName } from './shared.js';
 import { getLang } from './i18n.js';
+import { clock, playAudio } from './player.js';
 
 const picture = (src, alt = '') => h('img', { src, alt: raw(alt), loading: 'lazy', referrerpolicy: 'no-referrer', onError: (e) => e.target.remove() });
 const text = (value) => document.createTextNode(value);
@@ -36,6 +37,37 @@ function blocksView(page, images) {
   const lead = images && page.image && page.blocks[0]?.type !== 'img' && page.blocks.find((b) => b.type === 'img' && b.src === page.image);
   if (images && page.image && page.blocks[0]?.type !== 'img') out.unshift(figure(page.image, '', lead?.caption));
   return out;
+}
+
+/** Adresse d'une vidéo que ce navigateur sait lire, sinon rien (un flux HLS, « .m3u8 », ne se lit pas partout). */
+function playableVideo(media) {
+  if (!isWeb(media?.src)) return null;
+  const type = media.mime || (/\.m3u8(\?|$)/i.test(media.src) ? 'application/vnd.apple.mpegurl' : /\.webm(\?|$)/i.test(media.src) ? 'video/webm' : 'video/mp4');
+  return document.createElement('video').canPlayType(type) ? media.src : null;
+}
+
+/** Ce qu'est la page quand elle n'est pas (seulement) un texte : une vidéo, un extrait audio, une galerie. */
+function natureView(page, article, images) {
+  const media = page.media, length = media?.seconds ? clock(media.seconds) : '', poster = [media?.poster, page.image, article.image].find(isWeb);
+  const note = (key, ...args) => h('p', { class: 'a-meta reader-note' }, icon({ gallery: 'image', video: 'video' }[page.kind] ?? 'play'), text(t(key, ...args)));
+  const onSite = (label) => article.link && h('p', {}, h('a', { class: 'btn primary', href: article.link, target: '_blank', rel: 'noopener noreferrer' }, icon('open'), label));
+  const still = () => images && poster && figure(poster, '');
+  if (page.kind === 'video') {
+    const src = playableVideo(media);
+    if (!src) return [still(), note(length ? 'Cet article est une vidéo ({0}), qui se regarde sur le site.' : 'Cet article est une vidéo, qui se regarde sur le site.', length), onSite('Voir la vidéo sur le site')];
+    // Une vidéo qui refuse de se lire ici (réservée à son lecteur, ou à certains pays) laisse place à son image et au site.
+    const box = h('div', { class: 'reader-media' });
+    box.append(h('video', { controls: true, preload: 'metadata', playsInline: true, poster: poster ?? null, src,
+      onError: () => box.replaceChildren(...[still(), note('Cette vidéo ne se lit pas ici : regardez-la sur le site.')].filter(Boolean)) }));
+    return [box, onSite('Voir la vidéo sur le site')];
+  }
+  if (page.kind === 'audio') {
+    const listen = isWeb(media?.src) && h('button', { class: 'btn primary', onClick: () => playAudio({ id: article.id, title: article.title, source: article.source, image: poster ?? null, audio: media.src, duration: media.seconds }) }, icon('play'), 'Écouter ici');
+    const site = article.link && h('a', { class: 'btn', href: article.link, target: '_blank', rel: 'noopener noreferrer' }, icon('open'), 'Écouter sur le site');
+    return [still(), note(length ? 'Cet article est un extrait audio ({0}).' : 'Cet article est un extrait audio.', length), (listen || site) && h('p', { class: 'reader-buttons' }, listen, site)];
+  }
+  if (page.kind === 'gallery') return [note(page.count > 1 ? 'Cet article est une galerie de {0} photos.' : 'Cet article est une galerie de photos.', page.count)];
+  return [];
 }
 
 /** Langue d'un texte, d'après ses mots les plus courants : 'fr', 'en', ou vide. */
@@ -153,19 +185,26 @@ export function openReader(first, { list = [first], images = true, singleKeys = 
       } });
       const listenState = (state) => { if (!listen || !current()) return; listen.dataset.state = state; listen.replaceChildren(icon(state === 'lit' ? 'pause' : 'play'), text(t(state === 'lit' ? 'Pause' : state === 'pause' ? 'Reprendre' : 'Écouter'))); if (state === 'fini') voice = null; };
       listenState('fini');
-      tools.replaceChildren(...[listen, translate, summarize].filter(Boolean));
+      // Une vidéo sans texte n'a rien à écouter, traduire ou résumer.
+      tools.replaceChildren(...(page.blocks.some((b) => b.text) ? [listen, translate, summarize] : []).filter(Boolean));
       const fill = (shown, note = null, heading = null) => {
         title.textContent = heading || article.title;
         body.lang = shown.lang || lang;
         title.lang = heading ? getLang() : '';
-        body.replaceChildren(...[note, ...blocksView(shown, images), shown.locked && shown.words < 400 && h('p', { class: 'a-meta reader-note' }, icon('key'), 'Ce site réserve la suite de cet article à ses abonnés.')].filter(Boolean));
+        // Une vidéo ou un extrait audio montre lui-même son image ; une page sans texte, au moins ce qu'elle dit d'elle-même.
+        const played = shown.kind === 'video' || shown.kind === 'audio', lonely = !shown.blocks.some((b) => b.text) && (shown.description || article.summary);
+        body.replaceChildren(...[note, ...natureView(shown, article, images), ...blocksView(played ? { ...shown, image: null } : shown, images), lonely && h('p', { 'data-say': '' }, text(lonely)),
+          shown.locked && shown.words < 400 && h('p', { class: 'a-meta reader-note' }, icon('key'), 'Ce site réserve la suite de cet article à ses abonnés.'),
+          shown.short && h('p', { class: 'a-meta reader-note' }, icon('note'), 'Texte court : c’est peut-être tout l’article, ou seulement ce que Lookout a pu en lire.')].filter(Boolean));
         scroll.scrollTop = 0;
       };
       fill(page, page.fromFeed ? h('p', { class: 'a-meta reader-note' }, 'La page de l’article ne se laisse pas lire ici : voici le texte que son fil en donne.') : null);
     };
     on.load(asked).then((page) => {
       if (!current()) return;
-      meta.textContent = [page.site || article.source, page.byline, article.date && fmt.ago(article.date), t('{0} min de lecture', page.minutes)].filter(Boolean).join(' · ');
+      const played = page.kind === 'video' || page.kind === 'audio';
+      const length = played ? [t(page.kind === 'video' ? 'Vidéo' : 'Audio'), page.media?.seconds && clock(page.media.seconds)].filter(Boolean).join(' ') : page.blocks.some((b) => b.text) && t('{0} min de lecture', page.minutes);
+      meta.textContent = [page.site || article.source, page.byline, article.date && fmt.ago(article.date), length].filter(Boolean).join(' · ');
       if (!article.link && page.online && /^https?:\/\//i.test(page.url)) {
         online.hidden = false;
         online.replaceChildren(h('a', { class: 'btn', href: page.url, target: '_blank', rel: 'noopener noreferrer', title: 'Version en ligne', 'aria-label': 'Version en ligne' }, icon('open'), h('span', { class: 'wide-only' }, 'Version en ligne')));

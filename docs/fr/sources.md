@@ -12,7 +12,7 @@ D'où viennent les données de chaque section, ce qui demande une clé, et comme
 | Sujet suivi | Google Actualités et Bing Actualités (fils publics) | Aucune | Gratuit |
 | YouTube | Fils publics de chaque chaîne | Aucune | Gratuit |
 | YouTube, synchronisation | API YouTube (Google) | Identifiant client Google (administrateur) | Gratuit |
-| Pages sans fil, pages suivies | Les pages que vous donnez | Aucune | Gratuit |
+| Pages sans fil, plans de site pour Google Actualités, pages suivies | Les pages que vous donnez | Aucune | Gratuit |
 | Wikipédia du jour | API de Wikimedia (le fil du jour de Wikipédia) | Aucune | Gratuit |
 | Météo, qualité de l'air | Open-Meteo ; MET Norway en relève | Aucune | Gratuit |
 | Conditions mesurées, bulletin, alertes et radar | Environnement Canada ; carte de Ressources naturelles Canada | Aucune | Gratuit |

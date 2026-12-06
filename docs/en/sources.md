@@ -12,7 +12,7 @@ Where each section's data comes from, what needs a key, and how to get it.
 | Followed topic | Google News and Bing News (public feeds) | None | Free |
 | YouTube | Each channel's public feed | None | Free |
 | YouTube, sync | YouTube API (Google) | Google client ID (administrator) | Free |
-| Pages without a feed, watched pages | The pages you give | None | Free |
+| Pages without a feed, Google News sitemaps, watched pages | The pages you give | None | Free |
 | Wikipedia today | Wikimedia API (Wikipedia's feed of the day) | None | Free |
 | Weather, air quality | Open-Meteo; MET Norway as a stand-in | None | Free |
 | Measured conditions, forecast text, alerts and radar | Environment Canada; map from Natural Resources Canada | None | Free |

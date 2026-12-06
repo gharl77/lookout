@@ -2,6 +2,54 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.7
+
+### Français
+
+**Sites sans fil RSS**
+
+- Beaucoup de journaux sans fil publient quand même, pour Google Actualités, la liste de leurs articles récents. Quand un site n'a
+  pas de fil, Lookout la cherche maintenant et la suit comme un fil, avec le vrai titre et l'heure de parution de chaque article.
+  Taper `tvasports.ca` suffit ; TVA Sports est aussi au catalogue, dans Sports.
+- Ces listes, comme les pages suivies par leurs liens, ne donnent pas d'image : Lookout prend celle de la page de l'article,
+  quelques articles à la fois, et elle paraît à la lecture suivante.
+- Les sites qui font passer chaque visiteur par une adresse qui pose un témoin (cookie) avant de montrer la page, comme TVA Sports,
+  se lisent maintenant. Le témoin ne sert que le temps de cette lecture.
+
+**Quand le texte d'un article ne peut pas s'afficher**
+
+- Le lecteur dit pourquoi, avec le nom du site : il refuse les lecteurs automatiques, l'article est réservé aux abonnés, a été
+  retiré ou est un document PDF, le site ne répond pas ou n'affiche son texte qu'avec JavaScript. Le bouton *Ouvrir sur le site*
+  reste là.
+- Un article qui est une vidéo le dit, avec sa durée, son résumé et son image. Une vidéo en accès libre que le navigateur sait lire
+  se regarde dans le lecteur ; sinon, *Voir la vidéo sur le site*. Un extrait audio s'écoute dans la barre du bas, et une galerie
+  de photos montre ses images.
+- Une brève s'affiche au lieu d'une erreur, avec une mention : c'est peut-être tout l'article, ou seulement ce que Lookout a pu
+  en lire.
+- Dans les cartes, un ▶ et la durée signalent les articles que leur fil annonce comme des vidéos.
+
+### English
+
+**Sites without an RSS feed**
+
+- Many news sites without a feed still publish a list of their recent articles for Google News. When a site has no feed, Lookout
+  now looks for it and follows it like a feed, with each article's real title and publication time. Typing `tvasports.ca` is
+  enough; TVA Sports is also in the catalog, under Sports.
+- These lists, like pages followed through their links, give no pictures: Lookout takes the one from the article's page, a few
+  articles at a time, and it shows on the next read.
+- Sites that send every visitor through an address that sets a cookie before showing the page, like TVA Sports, can now be read.
+  The cookie is only used for that one read.
+
+**When an article's text can't be shown**
+
+- The reader says why, naming the site: it refuses automated readers, the article is for subscribers, was removed or is a PDF
+  document, the site doesn't answer or only displays its text with JavaScript. The *Open on the site* button is still there.
+- An article that is a video says so, with its length, summary and picture. A freely available video the browser can play plays
+  in the reader; otherwise, *Watch the video on the site*. An audio clip plays in the bottom bar, and a photo gallery shows its
+  pictures.
+- A brief now shows instead of an error, with a note: it may be the whole article, or only what Lookout could read of it.
+- In cards, a ▶ and the length mark the articles their feed announces as videos.
+
 ## 2026.12.6
 
 ### Français

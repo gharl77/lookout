@@ -224,6 +224,7 @@ intelligence artificielle ni service.
 |---|---|
 | L'adresse d'un site (`ledevoir.com`) | Son fil, ou ses fils s'il en a plusieurs : cochez ceux que vous voulez |
 | L'adresse d'un fil | Ce fil (RSS, Atom ou JSON Feed) |
+| Un site sans fil qui publie la liste de ses articles pour Google Actualités (`tvasports.ca`) | Cette liste, lue comme un fil |
 | Une page sans fil (la rubrique d'un site qui n'en publie pas) | Ses liens d'articles, si vous choisissez *Suivre ses liens* |
 | Un compte Mastodon ou Bluesky, un sous-forum Reddit | Ses publications |
 | Un dépôt GitHub | Ses versions |
@@ -232,8 +233,11 @@ intelligence artificielle ni service.
 | Le nom d'un balado (« Moteur de recherche », « balado science ») | Le balado, trouvé dans l'annuaire d'Apple |
 | Quelques mots (« Canadiens de Montréal ») | Les nouvelles de la semaine sur ce sujet, par Google Actualités et Bing Actualités |
 
-Une page sans fil est relue à l'intervalle de la section, comme un fil : chacun de ses liens vers un article en devient un, daté du
-moment où Lookout l'a vu paraître. Le même champ sert à ajouter une source à une section de fils. Les fils de commentaires et les fils vides ne sont proposés que
+Beaucoup de journaux sans fil publient quand même, pour Google Actualités, la liste de leurs articles récents (un « plan de site »,
+souvent annoncé dans leur `robots.txt`). Lookout la cherche quand un site n'a pas de fil : elle donne le vrai titre et l'heure de
+parution de chaque article. Une page sans fil est relue à l'intervalle de la section, comme un fil : chacun de ses liens vers un
+article en devient un, daté du moment où Lookout l'a vu paraître. Ces deux sources ne donnent pas d'image : Lookout prend celle que
+la page de l'article annonce, quelques articles à la fois, et elle paraît à la lecture suivante. Le même champ sert à ajouter une source à une section de fils. Les fils de commentaires et les fils vides ne sont proposés que
 faute de mieux, et un nom qui ressemble à une adresse (« Node.js ») donne les nouvelles sur ce sujet. Certains sites n'ont pas
 de fil, ou refusent d'être lus par un serveur ; Reddit limite souvent les demandes. Lookout le dit, et le fil peut être ajouté
 quand même : il sera lu dès que le site l'acceptera. Un site qui ne répond plus garde ses derniers articles dans la carte pendant
@@ -641,8 +645,14 @@ demander. Une infolettre n'a pas d'autre adresse que le lecteur : *À lire plus 
   Dans le lecteur, les flèches passent à l'article précédent ou suivant de la carte.
 - Le lecteur garde les liens, l'italique et le gras, les images avec leur légende, et la première image de l'article. *Écouter* le
   fait lire par la voix de l'appareil ; *Traduire* et *Résumer* demandent une clé Anthropic (voir plus bas).
-- Certains sites refusent le lecteur ou réservent leurs articles aux abonnés : le lecteur le dit, montre ce que le fil donne de
-  l'article, et un bouton l'ouvre sur le site.
+- Quand le texte ne peut pas s'afficher, le lecteur dit pourquoi, montre ce que le fil donne de l'article, et un bouton l'ouvre sur
+  le site : un site qui refuse les lecteurs automatiques, un article réservé aux abonnés, retiré (erreur 404) ou qui est un
+  document PDF, un site qui ne répond pas, ou qui n'affiche son texte qu'avec JavaScript.
+- Un article qui est une vidéo le dit, avec sa durée et son résumé. Si elle est en accès libre et que le navigateur sait la lire,
+  elle se regarde dans le lecteur ; sinon, *Voir la vidéo sur le site*. Un extrait audio s'écoute dans la barre du bas, et une
+  galerie de photos montre ses images. Dans les cartes, un ▶ et la durée signalent les articles que le fil annonce comme des vidéos.
+- Un texte très court (une brève) s'affiche quand même, avec une mention : c'est peut-être tout l'article, ou seulement ce que
+  Lookout a pu en lire.
 - Les articles lus sont atténués (réglable). L'état « lu » est enregistré sur le serveur : il vous suit sur
   tous vos appareils, y compris ceux où Lookout est déjà ouvert. Un même article reçu par deux sections, sur la
   même page ou non, est lu partout à la fois. Il reste lu tant qu'il figure dans un fil.

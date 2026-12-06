@@ -2031,6 +2031,31 @@ export const EN = {
   'Ajouter à {0}': 'Add to {0}',
   // Transport en commun : une archive démesurée ou piégée
   'Horaire GTFS trop volumineux': 'GTFS schedule too large',
+  // Décembre 2026, sources sans fil et pages sans texte : plans de site pour Google Actualités, vidéos, raisons
+  'Vidéo': 'Video',
+  'Audio': 'Audio',
+  'Cet article est une vidéo ({0}), qui se regarde sur le site.': 'This article is a video ({0}), to watch on the site.',
+  'Cet article est une vidéo, qui se regarde sur le site.': 'This article is a video, to watch on the site.',
+  'Cette vidéo ne se lit pas ici : regardez-la sur le site.': 'This video can’t play here: watch it on the site.',
+  'Voir la vidéo sur le site': 'Watch the video on the site',
+  'Cet article est un extrait audio ({0}).': 'This article is an audio clip ({0}).',
+  'Cet article est un extrait audio.': 'This article is an audio clip.',
+  'Écouter sur le site': 'Listen on the site',
+  'Cet article est une galerie de {0} photos.': 'This article is a gallery of {0} photos.',
+  'Cet article est une galerie de photos.': 'This article is a photo gallery.',
+  'Texte court : c’est peut-être tout l’article, ou seulement ce que Lookout a pu en lire.': 'Short text: this may be the whole article, or only what Lookout could read of it.',
+  '{0} ne laisse pas Lookout lire ses articles (erreur {1}). Ouvrez-le sur le site.': '{0} doesn’t let Lookout read its articles (error {1}). Open it on the site.',
+  'Cet article n’est plus sur {0} (erreur {1}) : il a peut-être été retiré ou déplacé.': 'This article is no longer on {0} (error {1}): it may have been removed or moved.',
+  '{0} limite le nombre de lectures. Réessayez dans quelques minutes, ou ouvrez l’article sur le site.': '{0} limits how often it can be read. Try again in a few minutes, or open the article on the site.',
+  '{0} a un problème de son côté (erreur {1}). Réessayez plus tard, ou ouvrez l’article sur le site.': '{0} has a problem on its side (error {1}). Try again later, or open the article on the site.',
+  '{0} n’a pas répondu à temps. Réessayez plus tard, ou ouvrez l’article sur le site.': '{0} didn’t answer in time. Try again later, or open the article on the site.',
+  '{0} est injoignable pour le moment. Réessayez plus tard, ou ouvrez l’article sur le site.': '{0} can’t be reached right now. Try again later, or open the article on the site.',
+  '{0} renvoie d’une adresse à l’autre sans jamais montrer l’article. Ouvrez-le sur le site.': '{0} keeps redirecting without ever showing the article. Open it on the site.',
+  'Cette page est trop lourde pour être lue ici. Ouvrez-la sur le site.': 'This page is too large to read here. Open it on the site.',
+  'Cet article est un document PDF. Ouvrez-le sur le site.': 'This article is a PDF document. Open it on the site.',
+  'Cet article est réservé aux abonnés de {0}. Ouvrez-le sur le site pour le lire.': 'This article is for {0} subscribers only. Open it on the site to read it.',
+  'Cet article est une galerie de photos, qui ne s’affiche que sur le site.': 'This article is a photo gallery, which only shows on the site.',
+  '{0} affiche ses articles avec JavaScript, que Lookout n’exécute pas. Ouvrez-le sur le site.': '{0} displays its articles with JavaScript, which Lookout doesn’t run. Open it on the site.',
 };
 
 let provider = () => 'fr';

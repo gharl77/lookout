@@ -216,6 +216,7 @@ outlets pick it up, and fades with time. Everything happens on your server, with
 |---|---|
 | A site address (`theverge.com`) | Its feed, or its feeds if it has several: tick the ones you want |
 | A feed address | That feed (RSS, Atom or JSON Feed) |
+| A site without a feed that lists its articles for Google News (`tvasports.ca`) | That list, read like a feed |
 | A page without a feed (a site's section that publishes none) | Its article links, if you choose *Follow its links* |
 | A Mastodon or Bluesky account, a subreddit | Its posts |
 | A GitHub repository | Its releases |
@@ -224,8 +225,11 @@ outlets pick it up, and fades with time. Everything happens on your server, with
 | The name of a podcast (“Front Burner”, “podcast science”) | The podcast, found in Apple's directory |
 | A few words (“Montreal Canadiens”) | The week's news on that topic, through Google News and Bing News |
 
-A page without a feed is read again at the section's interval, like a feed: each of its links to an article becomes one, dated from
-when Lookout saw it appear. The same field adds a source to a feed section. Comment feeds and empty feeds are only offered for want of anything better, and a
+Many news sites without a feed still publish a list of their recent articles for Google News (a “sitemap”, often announced in their
+`robots.txt`). Lookout looks for it when a site has no feed: it gives each article's real title and publication time. A page
+without a feed is read again at the section's interval, like a feed: each of its links to an article becomes one, dated from
+when Lookout saw it appear. Neither gives pictures: Lookout takes the one the article's page announces, a few articles at a
+time, and it shows on the next read. The same field adds a source to a feed section. Comment feeds and empty feeds are only offered for want of anything better, and a
 name that looks like an address (“Node.js”) gives the news on that topic. Some sites have no feed, or refuse to be read by a
 server; Reddit often limits requests. Lookout says so, and the feed can be added anyway: it will be read as soon as the site
 allows it. A site that stops answering keeps its last articles in the card for a day.
@@ -614,8 +618,13 @@ the mailbox: a message read here is read only in Lookout. Images come from the s
   article of the card.
 - The reader keeps links, italics and bold, images with their captions, and the article's main picture. *Listen* has it read aloud by
   the device's voice; *Translate* and *Summarize* need an Anthropic key (see below).
-- Some sites refuse the reader or keep their articles for subscribers: the reader says so, shows what the feed gives of the article,
-  and a button opens it on the site.
+- When the text can't be shown, the reader says why, shows what the feed gives of the article, and a button opens it on the site:
+  a site that refuses automated readers, an article for subscribers only, removed (error 404) or a PDF document, a site that
+  doesn't answer, or one that only displays its text with JavaScript.
+- An article that is a video says so, with its length and summary. If it is freely available and the browser can play it, it
+  plays in the reader; otherwise, *Watch the video on the site*. An audio clip plays in the bottom bar, and a photo gallery shows
+  its pictures. In cards, a ▶ and the length mark the articles the feed announces as videos.
+- A very short text (a brief) still shows, with a note: it may be the whole article, or only what Lookout could read of it.
 - Read articles are dimmed (adjustable). The read state is stored on the server: it follows you across devices,
   including those where Lookout is already open. An article received by two sections, on the same page or not, is
   read everywhere at once. It stays read for as long as it appears in a feed.
