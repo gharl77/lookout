@@ -236,8 +236,12 @@ intelligence artificielle ni service.
 Beaucoup de journaux sans fil publient quand même, pour Google Actualités, la liste de leurs articles récents (un « plan de site »,
 souvent annoncé dans leur `robots.txt`). Lookout la cherche quand un site n'a pas de fil : elle donne le vrai titre et l'heure de
 parution de chaque article. Une page sans fil est relue à l'intervalle de la section, comme un fil : chacun de ses liens vers un
-article en devient un, daté du moment où Lookout l'a vu paraître. Ces deux sources ne donnent pas d'image : Lookout prend celle que
-la page de l'article annonce, quelques articles à la fois, et elle paraît à la lecture suivante. Le même champ sert à ajouter une source à une section de fils. Les fils de commentaires et les fils vides ne sont proposés que
+article en devient un, daté du moment où Lookout l'a vu paraître. Ces deux sources ne donnent ni image ni résumé : Lookout prend
+ceux de la page de l'article, quelques articles à la fois, et ils paraissent à la lecture suivante.
+
+Le fil de certains sites est servi avec des heures de retard (TVA Nouvelles) : quand leur liste pour Google Actualités a des articles
+nettement plus récents, Lookout la propose aussi, sous le nom « (en continu) ». Cochez les deux : un même article donné par deux
+sources d'une section n'en fait qu'un, qui paraît à temps grâce à la liste et reçoit son résumé du fil. Le même champ sert à ajouter une source à une section de fils. Les fils de commentaires et les fils vides ne sont proposés que
 faute de mieux, et un nom qui ressemble à une adresse (« Node.js ») donne les nouvelles sur ce sujet. Certains sites n'ont pas
 de fil, ou refusent d'être lus par un serveur ; Reddit limite souvent les demandes. Lookout le dit, et le fil peut être ajouté
 quand même : il sera lu dès que le site l'acceptera. Un site qui ne répond plus garde ses derniers articles dans la carte pendant

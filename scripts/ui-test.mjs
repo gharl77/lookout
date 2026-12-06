@@ -510,13 +510,14 @@ try {
   check('l’article s’écoute du titre à la fin', (await run(`return window.said.join(' | ')`)).endsWith('Intertitre | Dernière phrase.'), await run(`return window.said.join(' | ')`));
   await press('Escape');
   // Une page qui est une vidéo, sans texte : ce qu'elle est, sa durée, son résumé et le chemin vers le site, sans outils de texte.
-  await run(`const video = { url: 'https://journal.test/v', title: 'Une vidéo', site: 'Le Journal', lang: 'fr', image: null, words: 0, blocks: [], minutes: 1, kind: 'video',
-      media: { kind: 'video', seconds: 120, src: null, mime: '', poster: null }, description: 'Ce que montre la vidéo.' };
+  await run(`const video = { url: 'https://journal.test/v', title: 'Une vidéo', site: 'Le Journal', lang: 'fr', image: 'https://journal.test/large.jpg', words: 0, blocks: [{ type: 'img', src: 'https://journal.test/haute.jpg', alt: '' }], minutes: 1, kind: 'video',
+      media: { kind: 'video', seconds: 120, src: null, mime: '', poster: 'https://journal.test/haute-grande.jpg' }, description: 'Ce que montre la vidéo.' };
     window.fetch = (u, o) => (String(u).split('?')[0] === '/api/reader' ? Promise.resolve(new Response(JSON.stringify(video), { headers: { 'Content-Type': 'application/json' } })) : window.realFetch(u, o));
     document.querySelector('.article-row .row-read').click();`);
   await until(`/vidéo/.test(document.querySelector('.reader-body')?.textContent ?? '')`, 'vidéo dans le lecteur');
-  check('une page vidéo le dit, avec sa durée, son résumé et un lien vers le site', await run(`const d = document.querySelector('.dialog.reader'), b = d.querySelector('.reader-body');
-    return /une vidéo \\(2:00\\)/.test(b.textContent) && /Ce que montre la vidéo/.test(b.textContent) && [...b.querySelectorAll('a.btn')].some((a) => /Voir la vidéo sur le site/.test(a.textContent))
+  check('une page vidéo le dit, avec sa durée, son résumé et un lien vers le site', await run(`const d = document.querySelector('.dialog.reader'), b = d.querySelector('.reader-body'), kids = [...b.children];
+    const at = (test) => kids.findIndex(test), image = at((x) => x.matches('figure')), lead = at((x) => x.matches('.reader-lead')), note = at((x) => x.matches('.reader-note'));
+    return b.querySelectorAll('figure').length === 1 && image === 0 && lead === 1 && note === 2 && /une vidéo \\(2:00\\)/.test(b.textContent) && /Ce que montre la vidéo/.test(b.textContent) && [...b.querySelectorAll('a.btn')].some((a) => /Voir la vidéo sur le site/.test(a.textContent))
       && !d.querySelector('.reader-tools .btn') && /Vidéo 2:00/.test(d.textContent)`), await run(`return document.querySelector('.dialog.reader').textContent.slice(0, 400)`));
   await press('Escape');
 

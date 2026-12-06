@@ -244,7 +244,7 @@ si vous êtes en train de faire quelque chose.
 | Étiquette d'image | Contenu |
 |---|---|
 | `latest` | Dernière version officielle |
-| `2026.12.7` | Une version précise |
+| `2026.12.8` | Une version précise |
 | `test` | Branche de développement, pour essayer avant une version |
 
 ## Ce que contient le dossier de données

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { parseFeed, expandSitemaps, fetchFeeds, withPictures } from '../lib/feeds.js';
+import { parseFeed, expandSitemaps, fetchFeeds, withDetails, joinSame } from '../lib/feeds.js';
 import { extract } from '../lib/reader.js';
 import { fetchPublic } from '../lib/public-fetch.js';
 import { cookieJar, fetchText } from '../lib/util.js';
@@ -73,8 +73,9 @@ test('un plan de site se suit comme source ; les images manquantes sont cherché
   assert.deepEqual(articles.map((a) => a.title), ['Titre numéro 2 & suite', 'Titre numéro 1 & suite']);
 
   const looked = [], list = Array.from({ length: 10 }, (_, i) => ({ title: `${i}`, link: `https://images.example/${i}` }));
-  const shown = withPictures([{ title: 'a', link: 'https://images.example/deja', image: 'https://images.example/deja.jpg' }, ...list], (link) => looked.push(link));
+  const shown = withDetails([{ title: 'a', link: 'https://images.example/deja', image: 'https://images.example/deja.jpg', summary: 'Déjà résumé.' }, ...list], (link) => looked.push(link));
   assert.equal(looked.length, 6, 'pas plus de six pages à la fois');
+  assert.ok(!looked.includes('https://images.example/deja'), 'un article qui a son image et son résumé n’est pas cherché');
   assert.equal(shown[0].image, 'https://images.example/deja.jpg');
   assert.ok(shown.slice(1).every((a) => !a.image));
 });
@@ -142,4 +143,25 @@ test('un article qui contient une vidéo reste un article ; galerie, audio et pa
   const app = extract(page('<div id="root"></div><script src="/app.js"></script>'), 'https://appli.example/a');
   assert.equal(app.scripted, true);
   assert.equal(extract(page('<main><p>Peu de texte.</p></main>'), 'https://nouvelles.example/b').scripted, undefined);
+});
+
+test('un même article donné par deux sources n’en fait qu’un, complété de l’autre', () => {
+  const late = { id: 'a', key: 'k1', title: 'Le pont rouvre', summary: 'Les travaux sont finis.', image: 'https://j.example/p.jpg', date: 10, source: 'Journal' };
+  const live = [{ id: 'a', key: 'k1', title: 'Le pont rouvre', summary: '', image: null, date: 10, source: 'Journal (en continu)' }, { id: 'b', key: 'k2', title: 'Neige ce soir', summary: '', image: null, date: 20, source: 'Journal (en continu)' }];
+  const out = joinSame([...live, late, { id: 'c', title: 'Sans adresse', summary: '', date: 5 }]);
+  assert.deepEqual(out.map((a) => a.id), ['a', 'b', 'c']);
+  assert.equal(out[0].summary, 'Les travaux sont finis.');
+  assert.equal(out[0].image, 'https://j.example/p.jpg');
+  assert.equal(out[0].source, 'Journal (en continu)', 'la première source le garde');
+  assert.equal(live[0].summary, '', 'les articles reçus ne sont pas modifiés');
+});
+
+test('le chapeau d’un article : ses données structurées, sinon une description qui n’est pas le titre, sinon son premier paragraphe', () => {
+  const body = '<article><p>Court.</p><p>Même privée de son meneur en attaque, l’équipe tourne à plein régime depuis deux semaines.</p></article>';
+  const structuredLede = extract(page(body, ld({ '@type': 'NewsArticle', description: 'L’équipe présente une fiche de 8-1 depuis la blessure de son meilleur marqueur.' })), 'https://sports.example/a');
+  assert.equal(structuredLede.lede, 'L’équipe présente une fiche de 8-1 depuis la blessure de son meilleur marqueur.');
+  const sameAsTitle = extract(page(body).replace('Une exposition à Nicolet.', 'Claude et le papier'), 'https://sports.example/b');
+  assert.equal(sameAsTitle.lede, 'Même privée de son meneur en attaque, l’équipe tourne à plein régime depuis deux semaines.');
+  const described = extract(page(body).replace('Une exposition à Nicolet.', 'Une exposition de crèches en papier, à Nicolet, jusqu’en mars.'), 'https://sports.example/c');
+  assert.equal(described.lede, 'Une exposition de crèches en papier, à Nicolet, jusqu’en mars.');
 });

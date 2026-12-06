@@ -231,6 +231,7 @@ body.signed-out #topbar, body.signed-out #main { display: none; }
 .reader-text .spoken { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 14%, transparent); border-radius: 4px; }
 .reader-media video { display: block; width: 100%; max-height: 70vh; border-radius: 10px; background: #000; }
 .reader-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.reader-text .reader-body p.reader-lead { font-size: 1.1em; line-height: 1.5; }
 .reader-text .reader-body p.reader-note { display: flex; align-items: center; gap: 6px; font-size: calc(14px * var(--ts)); color: var(--text2); }
 .reader-body img { display: block; max-width: 100%; height: auto; border-radius: 12px; margin: 0 auto; }
 .dialog.reader .actions { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); border-top: 0.5px solid var(--sep); }

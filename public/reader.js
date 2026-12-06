@@ -46,27 +46,32 @@ function playableVideo(media) {
   return document.createElement('video').canPlayType(type) ? media.src : null;
 }
 
-/** Ce qu'est la page quand elle n'est pas (seulement) un texte : une vidéo, un extrait audio, une galerie. */
-function natureView(page, article, images) {
-  const media = page.media, length = media?.seconds ? clock(media.seconds) : '', poster = [media?.poster, page.image, article.image].find(isWeb);
+/**
+ * Ce qu'est la page quand elle n'est pas (seulement) un texte : une vidéo, un extrait audio, une galerie. Dans l'ordre d'une page
+ * de média : l'image ou le lecteur, le chapeau (`lead`, le résumé d'une page sans texte), ce qu'elle est, puis le chemin vers le site.
+ */
+function natureView(page, article, images, lead = null) {
+  const media = page.media, length = media?.seconds ? clock(media.seconds) : '';
+  // L'image de partage de la page (en largeur) sied mieux à une colonne de lecture ; celle de la vidéo, à son lecteur.
+  const poster = [page.image, media?.poster, article.image].find(isWeb), cover = [media?.poster, page.image, article.image].find(isWeb);
   const note = (key, ...args) => h('p', { class: 'a-meta reader-note' }, icon({ gallery: 'image', video: 'video' }[page.kind] ?? 'play'), text(t(key, ...args)));
   const onSite = (label) => article.link && h('p', {}, h('a', { class: 'btn primary', href: article.link, target: '_blank', rel: 'noopener noreferrer' }, icon('open'), label));
   const still = () => images && poster && figure(poster, '');
   if (page.kind === 'video') {
     const src = playableVideo(media);
-    if (!src) return [still(), note(length ? 'Cet article est une vidéo ({0}), qui se regarde sur le site.' : 'Cet article est une vidéo, qui se regarde sur le site.', length), onSite('Voir la vidéo sur le site')];
+    if (!src) return [still(), lead, note(length ? 'Cet article est une vidéo ({0}), qui se regarde sur le site.' : 'Cet article est une vidéo, qui se regarde sur le site.', length), onSite('Voir la vidéo sur le site')];
     // Une vidéo qui refuse de se lire ici (réservée à son lecteur, ou à certains pays) laisse place à son image et au site.
     const box = h('div', { class: 'reader-media' });
-    box.append(h('video', { controls: true, preload: 'metadata', playsInline: true, poster: poster ?? null, src,
+    box.append(h('video', { controls: true, preload: 'metadata', playsInline: true, poster: cover ?? null, src,
       onError: () => box.replaceChildren(...[still(), note('Cette vidéo ne se lit pas ici : regardez-la sur le site.')].filter(Boolean)) }));
-    return [box, onSite('Voir la vidéo sur le site')];
+    return [box, lead, onSite('Voir la vidéo sur le site')];
   }
   if (page.kind === 'audio') {
     const listen = isWeb(media?.src) && h('button', { class: 'btn primary', onClick: () => playAudio({ id: article.id, title: article.title, source: article.source, image: poster ?? null, audio: media.src, duration: media.seconds }) }, icon('play'), 'Écouter ici');
     const site = article.link && h('a', { class: 'btn', href: article.link, target: '_blank', rel: 'noopener noreferrer' }, icon('open'), 'Écouter sur le site');
-    return [still(), note(length ? 'Cet article est un extrait audio ({0}).' : 'Cet article est un extrait audio.', length), (listen || site) && h('p', { class: 'reader-buttons' }, listen, site)];
+    return [still(), lead, note(length ? 'Cet article est un extrait audio ({0}).' : 'Cet article est un extrait audio.', length), (listen || site) && h('p', { class: 'reader-buttons' }, listen, site)];
   }
-  if (page.kind === 'gallery') return [note(page.count > 1 ? 'Cet article est une galerie de {0} photos.' : 'Cet article est une galerie de photos.', page.count)];
+  if (page.kind === 'gallery') return [lead, note(page.count > 1 ? 'Cet article est une galerie de {0} photos.' : 'Cet article est une galerie de photos.', page.count)];
   return [];
 }
 
@@ -192,8 +197,13 @@ export function openReader(first, { list = [first], images = true, singleKeys = 
         body.lang = shown.lang || lang;
         title.lang = heading ? getLang() : '';
         // Une vidéo ou un extrait audio montre lui-même son image ; une page sans texte, au moins ce qu'elle dit d'elle-même.
-        const played = shown.kind === 'video' || shown.kind === 'audio', lonely = !shown.blocks.some((b) => b.text) && (shown.description || article.summary);
-        body.replaceChildren(...[note, ...natureView(shown, article, images), ...blocksView(played ? { ...shown, image: null } : shown, images), lonely && h('p', { 'data-say': '' }, text(lonely)),
+        // Une page sans texte se présente par son résumé, juste sous son image : le chapeau.
+        const played = shown.kind === 'video' || shown.kind === 'audio', worded = shown.blocks.some((b) => b.text), about = !worded && (shown.description || article.summary);
+        const lead = about && h('p', { class: 'reader-lead', 'data-say': '' }, text(about));
+        // Les images d'une vidéo ou d'un extrait audio avant son texte sont la sienne, sous un autre cadrage : une seule suffit.
+        const blocks = played ? shown.blocks.filter((b, i) => b.type !== 'img' || shown.blocks.slice(0, i).some((x) => x.text)) : shown.blocks;
+        const nature = natureView(shown, article, images, lead);
+        body.replaceChildren(...[note, ...nature, !nature.includes(lead) && lead, ...blocksView(played ? { ...shown, image: null, blocks } : shown, images),
           shown.locked && shown.words < 400 && h('p', { class: 'a-meta reader-note' }, icon('key'), 'Ce site réserve la suite de cet article à ses abonnés.'),
           shown.short && h('p', { class: 'a-meta reader-note' }, icon('note'), 'Texte court : c’est peut-être tout l’article, ou seulement ce que Lookout a pu en lire.')].filter(Boolean));
         scroll.scrollTop = 0;

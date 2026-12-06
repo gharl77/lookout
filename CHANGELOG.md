@@ -2,6 +2,40 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.8
+
+### Français
+
+**Sites sans fil RSS**
+
+- Les articles suivis par la liste qu'un site publie pour Google Actualités (TVA Sports), ou par les liens d'une page, reçoivent
+  maintenant un résumé en plus de leur image : le chapeau de l'article, pris sur sa page.
+- Le fil de certains sites est servi avec des heures de retard (TVA Nouvelles). Quand leur liste pour Google Actualités est
+  nettement plus à jour, Lookout la propose aussi, sous le nom « (en continu) ».
+- Un même article donné par deux sources d'une section n'en fait plus qu'un, complété de ce que l'autre en dit : avec le fil et la
+  liste de TVA Nouvelles, les articles paraissent à temps et reçoivent leur résumé.
+
+**Corrections**
+
+- Dans le lecteur, une page vidéo montrait son image deux fois et son résumé tout en bas. Elle montre maintenant l'image, le
+  résumé juste dessous, puis ce qu'elle est et le bouton vers le site.
+
+### English
+
+**Sites without an RSS feed**
+
+- Articles followed through the list a site publishes for Google News (TVA Sports), or through a page's links, now get a summary
+  as well as their picture: the article's standfirst, taken from its page.
+- Some sites serve their feed hours late (TVA Nouvelles). When their Google News list is clearly more up to date, Lookout offers it
+  too, named "(live)".
+- The same article given by two sources of a section is now one, completed with what the other says: with TVA Nouvelles' feed and
+  list, articles show on time and get their summary.
+
+**Fixes**
+
+- In the reader, a video page showed its picture twice and its summary at the very bottom. It now shows the picture, the summary
+  right below, then what the page is and the button to the site.
+
 ## 2026.12.7
 
 ### Français

@@ -2055,6 +2055,7 @@ export const EN = {
   'Cet article est un document PDF. Ouvrez-le sur le site.': 'This article is a PDF document. Open it on the site.',
   'Cet article est réservé aux abonnés de {0}. Ouvrez-le sur le site pour le lire.': 'This article is for {0} subscribers only. Open it on the site to read it.',
   'Cet article est une galerie de photos, qui ne s’affiche que sur le site.': 'This article is a photo gallery, which only shows on the site.',
+  '{0} (en continu)': '{0} (live)',
   '{0} affiche ses articles avec JavaScript, que Lookout n’exécute pas. Ouvrez-le sur le site.': '{0} displays its articles with JavaScript, which Lookout doesn’t run. Open it on the site.',
 };
 

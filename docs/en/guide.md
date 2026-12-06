@@ -228,8 +228,12 @@ outlets pick it up, and fades with time. Everything happens on your server, with
 Many news sites without a feed still publish a list of their recent articles for Google News (a “sitemap”, often announced in their
 `robots.txt`). Lookout looks for it when a site has no feed: it gives each article's real title and publication time. A page
 without a feed is read again at the section's interval, like a feed: each of its links to an article becomes one, dated from
-when Lookout saw it appear. Neither gives pictures: Lookout takes the one the article's page announces, a few articles at a
-time, and it shows on the next read. The same field adds a source to a feed section. Comment feeds and empty feeds are only offered for want of anything better, and a
+when Lookout saw it appear. Neither gives pictures or summaries: Lookout takes those of the article's page, a few
+articles at a time, and they show on the next read.
+
+Some sites serve their feed hours late (TVA Nouvelles): when their Google News list has clearly newer articles, Lookout offers it
+too, named “(live)”. Tick both: the same article given by two sources of a section becomes one, which shows on time thanks to the
+list and gets its summary from the feed. The same field adds a source to a feed section. Comment feeds and empty feeds are only offered for want of anything better, and a
 name that looks like an address (“Node.js”) gives the news on that topic. Some sites have no feed, or refuse to be read by a
 server; Reddit often limits requests. Lookout says so, and the feed can be added anyway: it will be read as soon as the site
 allows it. A site that stops answering keeps its last articles in the card for a day.
