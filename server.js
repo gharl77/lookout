@@ -48,7 +48,7 @@ import { MCP_VERSIONS, answerMCP, parseFailure, runTool } from './lib/mcp.js';
 import { fetchTop, topSections, coverageOf } from './lib/top.js';
 import { readArticle } from './lib/reader.js';
 import { summarizeArticle, translateArticle, fetchEdition, compareCoverage, writePodcastScript } from './lib/summary.js';
-import { Podcasts, VOICES, LENGTHS, MAX_ARTICLES, hostsFor, speakAll, feedXML, byteRange } from './lib/podcast.js';
+import { Podcasts, VOICES, MAX_ARTICLES, hostsFor, speakAll, speakLine, mp3Part, feedXML, byteRange } from './lib/podcast.js';
 import { collectEdition, renderEmail, dayKey, LOGO_CID } from './lib/edition.js';
 import { sendMail, checkAddress } from './lib/mail.js';
 import { fetchHass, searchHass, callHass, cameraImage, hassCalendars, writableCalendars, addHassEvent } from './lib/hass.js';
@@ -230,7 +230,7 @@ const viewedConfig = (config) => ({ ...config, sections: config.sections.map((s)
 function assemble(body, current) {
   if (!Array.isArray(body.order)) return body;
   const sent = new Map(body.sections.map((s) => [s?.id, s])), stored = new Map(current.sections.map((s) => [s.id, s]));
-  return { general: current.general, pages: current.pages, digest: current.digest, ...body, sections: body.order.map((id) => sent.get(id) ?? stored.get(id)).filter(Boolean) };
+  return { general: current.general, pages: current.pages, digest: current.digest, podcast: current.podcast, ...body, sections: body.order.map((id) => sent.get(id) ?? stored.get(id)).filter(Boolean) };
 }
 
 // Une section YouTube laissée à l'intervalle « par défaut » est interrogée une fois l'heure : chaque mise à jour
@@ -337,6 +337,7 @@ async function sendDigest(owner, config) {
   const wanted = JSON.stringify([digest.sections, digest.points, digest.focus, digest.model, requestLang.getStore()]), kept = unsent.get(owner.id);
   const edition = kept?.wanted === wanted && Date.now() - kept.time < 30 * 60e3 ? kept.edition : await produceEdition(owner, config);
   unsent.set(owner.id, { wanted, edition, time: Date.now() });
+  editions.set(owner.id, { day: dayKey(), edition });   // le balado du résumé du jour le reprendra
   await sendMail(mail, { to, ...renderEmail(edition, t('Résumé du jour'), new Date(), { logo: Boolean(MAIL_LOGO), url: accounts.address }), inline: MAIL_LOGO ? [{ cid: LOGO_CID, type: 'image/png', data: MAIL_LOGO }] : [] });
   unsent.delete(owner.id);
   const { pages } = edition;
@@ -410,7 +411,7 @@ function anthropicAccess(summary, owner) {
 }
 
 
-// --- Balado : des articles gardés racontés par deux animateurs (lib/podcast.js) ---
+// --- Balado : des articles racontés par deux animateurs, ou un seul (lib/podcast.js) ---
 /** La clé des voix Google : fournie par l'administrateur, aux mêmes profils que la clé Anthropic partagée. */
 const voiceKey = (user) => (accounts.sharedAllowed(user.id, 'googleTtsKey') ? accounts.sharedKey('googleTtsKey') : '');
 const claudeReady = (user, profile) => Boolean(String(profile.config.digest?.anthropicKey ?? '').trim()) || accounts.sharedAllowed(user.id, 'anthropicKey');
@@ -419,15 +420,38 @@ function episodeView(e, full = false) {
   const { segments, error, ...rest } = e;
   return { ...rest, ...(error ? { error: t(error.key, ...(error.args ?? [])) } : {}), ...(full && segments ? { segments } : {}) };
 }
+/** Un article reçu de la page pour la file du balado : seulement ce qu'il faut pour le relire, et une adresse web. */
+function queuedArticle(a) {
+  const link = String(a?.link ?? '');
+  if (!/^https?:\/\//i.test(link)) throw new UserError('Cet article n’a pas d’adresse : il ne peut pas aller dans le balado');
+  const text = (x, max) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+  return { id: text(a.id || link, 200), title: text(a.title, 300), link: link.slice(0, 2000), source: text(a.source, 100), date: Number(a.date) || null, summary: text(a.summary, 2000) };
+}
+/** Le texte d'un article pour Claude : la page lue ici, sinon ce que son fil en dit. */
+async function podcastPage(profile, a, fallback = '') {
+  const page = await readFor(profile, { url: a.link, id: a.id, title: a.title, source: a.source, date: a.date }).catch(() => null);
+  const text = (page?.blocks ?? []).filter((b) => b.text).map((b) => (b.type === 'h' ? `## ${b.text}` : b.text)).join('\n');
+  return { source: String(a.source || page?.site || '?').slice(0, 100), title: String(a.title || page?.title || '').slice(0, 300), text: text.length >= 400 ? text : String(fallback || a.summary || text || '') };
+}
+/**
+ * Lance un épisode avec les préférences du profil (voix, format, durée). `gather()` donne les textes à raconter ;
+ * `articles` : la liste montrée avec l'épisode ; `queued` : les articles de la file, retirés une fois l'épisode prêt.
+ */
+function startEpisode(user, profile, { title, articles, gather, queued = [], kind = 'queue' }) {
+  if (!voiceKey(user)) throw new UserError('Clé Google Text-to-Speech manquante : un administrateur la saisit dans Réglages → Clés partagées');
+  const access = anthropicAccess(profile.config.digest, user);
+  if (!access.key) throw new UserError('Clé Anthropic manquante : saisissez-la dans Réglages → Résumé par courriel, ou demandez-la à un administrateur');
+  if (podcasts.busy(user.id)) throw new UserError('Un épisode est déjà en préparation : attendez qu’il soit prêt');
+  const prefs = profile.config.podcast, lang = requestLang.getStore(), hosts = hostsFor(lang, prefs.voices, prefs.format);
+  podcasts.prune(user.id, prefs.keepDays);
+  const episode = podcasts.start(user.id, { title, kind, minutes: prefs.minutes, lang, format: prefs.format, hosts: hosts.map(({ name, voice }) => ({ name, voice })), articles, queued });
+  makeEpisode(user, profile, episode, gather, hosts, prefs.minutes, lang, access);
+  return episode;
+}
 /** Écrit le dialogue, le fait dire, et range l'épisode. Tourne après la réponse : la page suit l'avancement. */
-async function makeEpisode(user, profile, episode, chosen, hosts, minutes, lang) {
+async function makeEpisode(user, profile, episode, gather, hosts, minutes, lang, access) {
   try {
-    const access = anthropicAccess(profile.config.digest, user);
-    const pages = await Promise.all(chosen.map(async (a) => {
-      const page = accounts.savedText(user.id, a.id) ?? await keepText(user.id, a).catch(() => null);
-      const text = (page?.blocks ?? []).filter((b) => b.text).map((b) => (b.type === 'h' ? `## ${b.text}` : b.text)).join('\n');
-      return { source: String(a.source || page?.site || '?').slice(0, 100), title: String(a.title || page?.title || '').slice(0, 300), text: text || String(a.summary ?? '') };
-    }));
+    const pages = await gather();
     const script = await writePodcastScript(pages, hosts, minutes, access.model, access.key, access.payer ? (spent) => recordUsage(access.payer, spent) : null);
     podcasts.update(user.id, episode.id, { title: script.title, progress: 0.15 });
     const lines = script.segments.flatMap((s) => s.lines);
@@ -436,10 +460,75 @@ async function makeEpisode(user, profile, episode, chosen, hosts, minutes, lang)
     for (const s of script.segments) for (const line of s.lines) line.at = spoken.starts[i++];
     podcasts.update(user.id, episode.id, { status: 'ready', progress: 1, segments: script.segments, seconds: spoken.seconds, bytes: spoken.audio.length,
       characters: lines.reduce((sum, l) => sum + l.text.length, 0), model: script.model }, spoken.audio);
+    // L'épisode est fait : ses articles quittent la file. En cas d'échec, ils y restent pour un nouvel essai.
+    if (episode.queued?.length) podcasts.dequeue(user.id, episode.queued);
   } catch (error) {
     if (!(error instanceof UserError)) console.error('Balado :', error);
     podcasts.update(user.id, episode.id, { status: 'error', error: error instanceof UserError ? { key: error.key, args: error.args } : { key: 'La création a échoué ({0})', args: [String(error.message).slice(0, 200)] } });
   }
+}
+
+/**
+ * Balado du résumé du jour : à l'heure et aux jours du résumé par courriel, avec ses sections, un épisode raconte les
+ * articles derrière ses points. Si le courriel part à la même heure, on reprend son contenu au lieu de le payer deux fois.
+ */
+const editions = new Map();   // profil -> { day, edition } : le dernier résumé produit aujourd'hui
+const dailyTries = new Map();  // « profil|jour » -> essais faits (trois au plus)
+let dailyBusy = false;
+async function dailyPodcastTick() {
+  if (dailyBusy) return;
+  dailyBusy = true;
+  try {
+    const now = new Date(), today = dayKey(now), minutes = minutesNow(now);
+    for (const key of dailyTries.keys()) if (!key.endsWith(today)) dailyTries.delete(key);
+    for (const listed of accounts.list()) {
+      const owner = accounts.user(listed.id), profile = accounts.profile(listed.id), config = profile.config, digest = config.digest;
+      if (!config.podcast.daily || !digest.sections.length || !digest.days.includes(now.getDay()) || minutes < digestMinutes(digest)) continue;
+      const tryKey = `${owner.id}|${today}`;
+      if (podcasts.dailyDay(owner.id) === today || (dailyTries.get(tryKey) ?? 0) >= 3 || !voiceKey(owner) || podcasts.busy(owner.id)) continue;
+      // Le courriel du même résumé est attendu : on lui laisse un quart d'heure pour produire le contenu qu'on reprendra.
+      if (digestReady(digest) && digestState(owner.id).scheduledDay !== today && minutes < digestMinutes(digest) + 15) continue;
+      dailyTries.set(tryKey, (dailyTries.get(tryKey) ?? 0) + 1);
+      try {
+        await requestLang.run(accounts.languageOf(owner, config), async () => {
+          const kept = editions.get(owner.id), edition = kept?.day === today ? kept.edition : await produceEdition(owner, config);
+          const points = edition.pages.flatMap((page) => page.points.map((point) => ({ point, page: page.name }))).filter(({ point }) => point.sources?.[0]?.link).slice(0, 15);
+          if (!points.length) throw new UserError('Rien à raconter dans le résumé du jour');
+          const articles = points.map(({ point }) => ({ id: point.sources[0].link, title: point.sources[0].title || point.text.slice(0, 120), link: point.sources[0].link, source: point.sources.map((x) => x.name).join(', ') }));
+          startEpisode(owner, profile, { kind: 'daily', title: t('Résumé du jour'), articles,
+            gather: () => Promise.all(points.map(({ point }, i) => podcastPage(profile, articles[i], point.text))) });
+        });
+        podcasts.dailyDay(owner.id, today);
+        console.log(`Balado du résumé du jour lancé pour « ${owner.name} ».`);
+      } catch (error) {
+        if (error.billed || (dailyTries.get(tryKey) ?? 0) >= 3) podcasts.dailyDay(owner.id, today);
+        console.warn(`Balado du résumé du jour de « ${owner.name} » : ${error.message}`);
+      }
+    }
+  } finally { dailyBusy = false; }
+}
+setInterval(() => { dailyPodcastTick().catch((error) => console.error('Balado du jour :', error)); }, 60e3).unref();
+
+/** Voix activée aujourd'hui ou à une heure passée : le premier balado du jour attend demain (comme le courriel). */
+function holdDailyPodcast(userID, before, after, digest) {
+  if (!after?.daily || before?.daily || !digest.sections.length) return;
+  if (minutesNow() >= digestMinutes(digest)) podcasts.dailyDay(userID, dayKey());
+}
+
+/** Court extrait d'une voix, pour la choisir. Gardé sur le disque : chaque voix n'est payée qu'une fois par langue. */
+const SAMPLES = path.join(DATA, 'podcast-samples');
+async function voiceSample(user, voice, lang) {
+  const offered = VOICES[lang] ?? VOICES.fr;
+  if (!offered.some(([name]) => name === voice)) throw new UserError('Voix inconnue');
+  const file = path.join(SAMPLES, `${lang}-${voice}.mp3`);
+  try { return fs.readFileSync(file); } catch { /* pas encore fait */ }
+  const key = voiceKey(user);
+  if (!key) throw new UserError('Clé Google Text-to-Speech manquante : un administrateur la saisit dans Réglages → Clés partagées');
+  const [host] = hostsFor(lang, [voice], 'solo');
+  const audio = mp3Part(await speakLine(t('Bonjour ! Ici {0}, avec les nouvelles du jour dans votre balado Lookout.', host.name), voice, lang, key)).data;
+  fs.mkdirSync(SAMPLES, { recursive: true });
+  fs.writeFileSync(file, audio, { mode: 0o600 });
+  return audio;
 }
 /** Le son d'un épisode, par morceaux si on le demande (les lecteurs audio, Safari surtout, en ont besoin pour avancer). */
 function sendAudio(req, res, file) {
@@ -459,6 +548,7 @@ function servePodcastFeed(req, res, url) {
   const userID = token && podcasts.userOfToken(token), user = userID && accounts.user(userID);
   if (!user) return send(res, 404, 'Introuvable');
   if (file === 'flux.xml') {
+    podcasts.prune(userID, accounts.profile(userID).config.podcast.keepDays);
     const lang = accounts.languageOf(user, accounts.profile(userID).config), base = `${publicOrigin(req)}/balado/${token}`;
     return send(res, 200, requestLang.run(lang, () => feedXML(podcasts.list(userID), base, { title: t('Balado Lookout de {0}', user.name), lang, image: `${publicOrigin(req)}/lookout-512.png` })), { 'Content-Type': 'application/rss+xml; charset=utf-8' });
   }
@@ -1328,6 +1418,7 @@ async function api(req, res, url) {
     // Jeton ressaisi : l'erreur d'avant ne reste pas affichée en attendant le prochain essai.
     if (retyped) for (const [key, entry] of cache) if (hasErrors(entry.payload) && received.has(key.split('|')[0])) cache.delete(key);
     holdDigest(user.id, current.digest, next.digest);
+    holdDailyPodcast(user.id, current.podcast, next.podcast, next.digest);
     removed.note(user.id, current, next);
     const before = q.get('replace') === '1' ? accounts.keepVersion(user.id, 'importation') : null, saved = accounts.saveConfig(user.id, next);
     if (typeof body.ticket === 'string' && body.ticket) tickets.set(user.id, [...tickets.get(user.id) ?? [], body.ticket.slice(0, 60)].slice(-40));
@@ -1344,6 +1435,7 @@ async function api(req, res, url) {
     if (!version) throw Object.assign(new UserError('Version introuvable'), { status: 404 });
     const current = profile.config, next = normalize(version.config), before = accounts.keepVersion(user.id, 'retour');
     holdDigest(user.id, current.digest, next.digest);
+    holdDailyPodcast(user.id, current.podcast, next.podcast, next.digest);
     bindings.trust(addressed(next.sections));   // un jeton encore inconnu est inscrit à son adresse (voir lib/bindings.js)
     return send(res, 200, { ...publicConfig(accounts.saveConfig(user.id, next)), ...(before ? { before } : {}) });
   }
@@ -1461,26 +1553,36 @@ async function api(req, res, url) {
     const count = payer ? (spent) => recordUsage(payer, spent) : null;
     return send(res, 200, { ...await compareCoverage(pages, model, key, count), read: pages.filter((p) => p.full).length });
   }
-  // Balado : les épisodes du profil, les voix offertes, et ce qui manque pour en créer.
+  // Balado : les épisodes du profil (les trop vieux partent), sa file, et ce qui manque pour en créer.
   if (route === 'GET /api/podcast') {
-    const token = podcasts.feedToken(user.id, { create: false }), lang = requestLang.getStore();
-    return send(res, 200, { episodes: podcasts.list(user.id).map((e) => episodeView(e)), feed: token ? `${publicOrigin(req)}/balado/${token}/flux.xml` : '',
-      voices: VOICES[lang] ?? VOICES.fr, lengths: LENGTHS, maxArticles: MAX_ARTICLES, ready: { claude: claudeReady(user, profile), voices: Boolean(voiceKey(user)) } });
+    const token = podcasts.feedToken(user.id, { create: false });
+    podcasts.prune(user.id, profile.config.podcast.keepDays);
+    return send(res, 200, { episodes: podcasts.list(user.id).map((e) => episodeView(e)), queue: podcasts.queue(user.id), feed: token ? `${publicOrigin(req)}/balado/${token}/flux.xml` : '',
+      maxArticles: MAX_ARTICLES, ready: { claude: claudeReady(user, profile), voices: Boolean(voiceKey(user)) } });
   }
+  // Un épisode avec les articles de la file, selon les préférences des réglages.
   if (route === 'POST /api/podcast') {
-    const body = await readBody(req, 1e4), lang = requestLang.getStore();
-    if (!voiceKey(user)) throw new UserError('Clé Google Text-to-Speech manquante : un administrateur la saisit dans Réglages → Clés partagées');
-    const access = anthropicAccess(profile.config.digest, user);
-    if (!access.key) throw new UserError('Clé Anthropic manquante : saisissez-la dans Réglages → Résumé par courriel, ou demandez-la à un administrateur');
-    if (podcasts.busy(user.id)) throw new UserError('Un épisode est déjà en préparation : attendez qu’il soit prêt');
-    const wanted = new Set((Array.isArray(body?.ids) ? body.ids : []).map(String));
-    const chosen = profile.saved.filter((a) => wanted.has(a.id)).slice(0, MAX_ARTICLES);
-    if (!chosen.length) throw new UserError('Choisissez au moins un article');
-    const minutes = LENGTHS.includes(Number(body?.minutes)) ? Number(body.minutes) : LENGTHS[1], hosts = hostsFor(lang, Array.isArray(body?.voices) ? body.voices.map(String) : []);
-    const episode = podcasts.start(user.id, { title: chosen[0].title, minutes, lang, hosts: hosts.map(({ name, voice }) => ({ name, voice })),
-      articles: chosen.map((a) => ({ id: a.id, title: a.title, link: a.link, source: a.source ?? '' })) });
-    makeEpisode(user, profile, episode, chosen, hosts, minutes, lang);
+    await readBody(req, 1e3);
+    const queued = podcasts.queue(user.id).slice(0, MAX_ARTICLES);
+    if (!queued.length) throw new UserError('La file du balado est vide : ajoutez-y des articles');
+    const episode = startEpisode(user, profile, { title: queued[0].title, articles: queued.map(({ id, title, link, source }) => ({ id, title, link, source })), queued: queued.map((a) => a.id),
+      gather: () => Promise.all(queued.map((a) => podcastPage(profile, a))) });
     return send(res, 200, episodeView(episode));
+  }
+  // La file : les articles du prochain épisode.
+  if (route === 'GET /api/podcast/queue') return send(res, 200, podcasts.queue(user.id));
+  if (route === 'POST /api/podcast/queue') {
+    const body = await readBody(req, 2e4);
+    if (body?.add) return send(res, 200, podcasts.enqueue(user.id, queuedArticle(body.add)));
+    if (Array.isArray(body?.remove)) return send(res, 200, podcasts.dequeue(user.id, body.remove.map(String)));
+    if (body?.clear === true) return send(res, 200, podcasts.dequeue(user.id, null));
+    throw new UserError('JSON invalide');
+  }
+  // Essai d'une voix, dans la langue de l'interface.
+  if (route === 'GET /api/podcast/sample') {
+    const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'fr';
+    const audio = await requestLang.run(lang, () => voiceSample(user, String(url.searchParams.get('voice') ?? ''), lang));
+    return send(res, 200, audio, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400' });
   }
   if (route === 'POST /api/podcast/remove') {
     const body = await readBody(req, 1e3);

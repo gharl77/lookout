@@ -1,8 +1,9 @@
 // Lookout — réglages : sections (liste + éditeur), général, données.
-import { h, raw, icon, sfIcon, badge, fmt, SF_NAMES, t, tn, api, passkeysOffered, createPasskey, passkeyDismissed, registerWorker, keepCopy, copyHere, copyOffered, openMenu, openPopover, openDialog, confirmDialog, keepFocus, refill } from './ui.js';
+import { h, raw, icon, sfIcon, badge, fmt, SF_NAMES, t, tn, api, passkeysOffered, createPasskey, passkeyDismissed, registerWorker, keepCopy, copyHere, copyOffered, openMenu, openPopover, openDialog, confirmDialog, keepFocus, refill, copyText } from './ui.js';
 import { signOut } from './auth.js';
+import { getLang } from './i18n.js';
 import { KINDS, SWATCHES, FEED_CATALOG, catalogSources, LEAGUES, PROVIDER_LABELS, REFRESH_CHOICES, template, feedSource, league as newLeague, commuteRoute, calendarSource, REMIND_CHOICES, HYDRO_OFFERS, HYDRO_RADIUS, seedSection, hassEntity, stockSymbol, YOUTUBE_REFRESH, newPage, uuid, SECRET_MASK, MIN_PASSWORD, digestRole,
-  categorySection, youtubeSection, youtubeFeedURL, youtubeChannelID, parseSubscriptions, SUMMARY_MODELS, searcher, completeURL, parseOPML, buildOPML, sectionFromFeeds, movePageIn, removePageFrom, LIMITS, linkItem, imageItem, mailAccount, LOCAL_KINDS, GLANCE_ITEMS, NOTICE_KINDS } from './shared.js';
+  categorySection, youtubeSection, youtubeFeedURL, youtubeChannelID, parseSubscriptions, SUMMARY_MODELS, searcher, completeURL, parseOPML, buildOPML, sectionFromFeeds, movePageIn, removePageFrom, LIMITS, linkItem, imageItem, mailAccount, LOCAL_KINDS, GLANCE_ITEMS, NOTICE_KINDS, PODCAST_VOICES, PODCAST_LENGTHS, PODCAST_KEEP } from './shared.js';
 import { searchFeeds, followDialog } from './finder.js';
 import { moreEditors } from './settings-more.js';
 
@@ -1360,6 +1361,60 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
           'Créer une clé sur platform.claude.com')),
       ], "Chaque résumé envoie à Anthropic les titres et les chapeaux récents des fils cochés (jamais vos réglages, vos clés, votre agenda ni vos données de maison). Un point que Claude ne peut pas rattacher à un article n'est jamais envoyé. Cette clé sert aussi au bouton « Résumer » du lecteur d'article."));
   }
+  // --- Balado ---
+  // Préférences des épisodes (voix, format, durée), conservation, balado du résumé du jour et fil pour les apps de balados.
+  let podcastFeed = null, podcastNote = null, sampleAudio = null;
+  function podcastPane() {
+    const p = config().podcast, d = config().digest;
+    if (podcastFeed === null) { podcastFeed = ''; api('/api/podcast').then((x) => { podcastFeed = x.feed; if (ui.tab === 'podcast') render(); }).catch(() => {}); }
+    const say = (text, ok = false) => { podcastNote = { text, ok }; render(); };
+    // Essai d'une voix : un court extrait, fait une fois par voix puis gardé sur le serveur.
+    const tryVoice = async (voice, button) => {
+      button.disabled = true;
+      try {
+        const address = `/api/podcast/sample?${new URLSearchParams({ voice, lang: getLang() })}`, answer = await fetch(address, { headers: { 'X-Requested-With': 'lookout' } });
+        if (!answer.ok) throw new Error((await answer.json().catch(() => ({}))).error ?? t('Erreur {0}', answer.status));
+        sampleAudio?.pause();
+        sampleAudio = new Audio(address);
+        await sampleAudio.play();
+      } catch (error) { say(error.message); } finally { button.disabled = false; }
+    };
+    const voiceLine = (i, label) => {
+      const play = h('button', { class: 'btn', type: 'button', title: 'Écouter cette voix', 'aria-label': t('Écouter cette voix : {0}', p.voices[i]), onClick: (e) => tryVoice(p.voices[i], e.currentTarget) }, icon('play'), 'Essayer');
+      return line(label, select(p.voices, i, PODCAST_VOICES.map(([name, gender]) => [name, `${name} · ${t(gender === 'f' ? 'voix féminine' : 'voix masculine')}`]), { label, rerender: true }), play);
+    };
+    const feedAction = async (renew) => {
+      try {
+        if (renew && !await confirmDialog(t('Nouvelle adresse ?'), t('L’adresse actuelle cessera de fonctionner : il faudra ajouter la nouvelle dans votre app de balados.'), t('Changer'))) return;
+        podcastFeed = (await api('/api/podcast/feed', { method: 'POST', body: { renew } })).feed;
+        await copyText(podcastFeed);
+        say(t('Adresse copiée.'), true);
+      } catch (error) { say(error.message); }
+    };
+    const note = noteView(podcastNote);
+    podcastNote = null;
+    const solo = p.format === 'solo';
+    return pane('Vos articles racontés comme une émission : ajoutez-les avec le bouton « Ajouter au balado » (casque d’écoute), puis créez l’épisode depuis le bouton Balado de la barre du haut.',
+      group('Voix', [voiceLine(0, solo ? 'Animateur' : 'Première voix'), !solo && voiceLine(1, 'Deuxième voix')],
+        'Voix Google en français canadien (en anglais américain si l’interface est en anglais). L’essai fait entendre une phrase ; il n’est facturé qu’une fois par voix.'),
+      group('Format', [
+        h('div', { class: 'line wrap' }, h('span', { class: 'lbl' }, 'Format'), h('div', { class: 'ctl' }, seg(p, 'format', [['duo', 'Conversation à deux'], ['solo', 'Un seul animateur']]))),
+        line('Durée', seg(p, 'minutes', PODCAST_LENGTHS.map((m) => [m, t('{0} min', m)]))),
+        line('Garder les épisodes', select(p, 'keepDays', PODCAST_KEEP.map((days) => [days, days === 7 ? t('1 semaine') : days === 30 ? t('1 mois') : days === 90 ? t('3 mois') : t('Toujours')]), { label: 'Garder les épisodes' })),
+      ], 'Les épisodes plus anciens sont effacés, avec leur son (soixante au plus, même avec « Toujours »).'),
+      group('Balado du résumé du jour', [
+        line('Créer le balado du résumé du jour', toggle(p, 'daily', { label: 'Créer le balado du résumé du jour', rerender: true })),
+        p.daily && !d.sections.length && h('div', { class: 'line' }, h('span', { class: 'lbl' }, 'Aucune section n’est cochée dans Résumé par courriel : le balado serait vide.')),
+        h('div', { class: 'line' }, h('span', { class: 'lbl' }, raw(t('Chaque jour coché, à {0}, avec les sections du résumé par courriel', d.time))), h('button', { class: 'btn', type: 'button', onClick: () => { ui.tab = 'digest'; render(); } }, 'Résumé par courriel')),
+      ], 'Le balado raconte les articles derrière les points du résumé du jour, avec vos voix, votre format et votre durée. Il se fait même si le courriel est désactivé ; s’il part à la même heure, le balado reprend son contenu au lieu de le payer deux fois.'),
+      group('Dans une app de balados', [
+        podcastFeed && h('div', { class: 'line' }, h('input', { class: 'field mono', readonly: true, value: podcastFeed, 'aria-label': 'Adresse du fil', onFocus: (e) => e.target.select() })),
+        h('div', { class: 'line' }, h('span', { class: 'lbl' }, podcastFeed ? 'Fil privé' : 'Aucun fil pour l’instant'),
+          h('div', { class: 'ctl' }, podcastFeed && h('button', { class: 'btn', type: 'button', onClick: () => feedAction(true) }, 'Nouvelle adresse'),
+            h('button', { class: 'btn', type: 'button', onClick: () => feedAction(false) }, icon('copy'), podcastFeed ? 'Copier l’adresse du fil' : 'Créer l’adresse du fil'))),
+      ], 'Ajoutez cette adresse dans Apple Podcasts (Bibliothèque → ⋯ → Suivre une émission par URL), Overcast ou une autre app : chaque nouvel épisode y arrive, et s’écoute écran verrouillé. Gardez-la pour vous : elle suffit pour écouter vos épisodes. Votre app doit pouvoir joindre ce serveur Lookout.'),
+      note);
+  }
   function displayPane() {
     const g = config().general;
     return pane("Pour un écran mural, une tablette sur un comptoir ou une télé.",
@@ -2117,6 +2172,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       ['general', 'Général', () => icon('gear'), 'langue unités prénom accueil coup d’œil intervalle mise à jour clavier raccourcis touches copie hors connexion recherche web moteur duckduckgo google searxng bang language units greeting glance refresh keyboard shortcuts keys offline copy web search engine bangs'],
       ['reading', 'Lecture et filtres', () => sfIcon('newspaper.fill'), 'articles lus lecteur mots masquer évidence mots-clés suivis doublons sujets regroupés historique garder page raccourci iphone partage favoris read reader words hide highlight keywords duplicates topics history save page shortcut share bookmarklet'],
       ['digest', 'Résumé par courriel', () => sfIcon('bolt.fill'), 'résumé du jour matin courriel email claude anthropic quotidien digest daily summary morning'],
+      ['podcast', 'Balado', () => sfIcon('headphones'), 'balado podcast voix voice écouter listen émission show google text-to-speech fil rss feed apple podcasts overcast'],
       ['notifications', 'Notifications', () => sfIcon('bell.fill'), 'alertes matchs articles iphone appareil heures calmes ne pas déranger résumé du matin mots-clés rappels pluie pastille icône buts journal alerts games device quiet hours do not disturb morning summary keywords reminders rain badge icon goals log'] ] },
     { title: 'Compte', items: [
       ['account', 'Mon compte', () => icon('user'), 'mot de passe déconnexion session clé d’accès appareils face id touch id assistant claude mcp clé mcp ia password sign out passkey devices ai mcp key'],
@@ -2129,7 +2185,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       ['backup', 'Sauvegarde', () => icon('download'), 'restaurer télécharger automatique nuit restore download backup automatic nightly'] ] }] : []),
     { title: null, items: [['about', 'À propos', () => sfIcon('tag.fill'), 'version licence github license']] },
   ];
-  const PANES = { sections: sectionsTab, general: generalPane, appearance: appearancePane, reading: readingPane, digest: digestPane, notifications: notificationsPane,
+  const PANES = { sections: sectionsTab, general: generalPane, appearance: appearancePane, reading: readingPane, digest: digestPane, podcast: podcastPane, notifications: notificationsPane,
     display: displayPane, account: accountTab, data: dataTab, users: usersTab, server: serverPane, keys: keysPane, health: healthTab, backup: backupPane, about: aboutPane };
   const labelOf = (id) => NAV.flatMap((g) => g.items).find((item) => item[0] === id)?.[1] ?? '';
   if (!PANES[ui.tab] || (!admin && ['users', 'keys', 'health', 'backup'].includes(ui.tab))) ui.tab = 'sections';

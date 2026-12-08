@@ -299,9 +299,9 @@ body.viewing #btn-search { display: none; }
 .row-save:hover { color: var(--text); }
 .row-save.on { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .row-more { display: none; }
-#btn-saved { width: auto; padding: 0 10px; gap: 5px; display: flex; align-items: center; font-size: calc(16px * var(--ts)); }
-#btn-saved[hidden] { display: none; }
-#btn-saved .count { font-size: calc(12.5px * var(--ts)); font-weight: 700; }
+#btn-saved, #btn-podcast { width: auto; padding: 0 10px; gap: 5px; display: flex; align-items: center; font-size: calc(16px * var(--ts)); }
+#btn-saved[hidden], #btn-podcast[hidden] { display: none; }
+#btn-saved .count, #btn-podcast .count { font-size: calc(12.5px * var(--ts)); font-weight: 700; }
 .dialog.wide { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); display: flex; flex-direction: column; gap: 14px; }
 .saved-list { overflow-y: auto; display: flex; flex-direction: column; margin: 0 -8px; }
 /* --- À lire plus tard --- */
@@ -1213,7 +1213,7 @@ select.field { width: auto; max-width: 100%; padding-right: 26px; appearance: no
 /* Écran étroit : la barre ne garde que l'essentiel, pour laisser sa place au nom et à l'heure de mise à jour.
    « À lire plus tard », « Organiser » et « Réglages » se trouvent dans le menu du compte. */
 @media (max-width: 560px) {
-  #btn-saved, #btn-edit, #btn-settings { display: none; }
+  #btn-saved, #btn-podcast, #btn-edit, #btn-settings { display: none; }
   .toolbar { flex: none; }
 }
 @media (max-width: 360px) { .seg button { padding: 4px 8px; } }

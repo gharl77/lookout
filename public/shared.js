@@ -1068,6 +1068,12 @@ export const SUMMARY_MODELS = [['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-
  * réglages (rubrique « Résumé par courriel ») et n'a pas de carte sur le tableau de bord.
  */
 const DIGEST = { enabled: false, time: '05:30', days: [0, 1, 2, 3, 4, 5, 6], emailTo: '', sections: [], model: 'claude-opus-5-5', anthropicKey: '', focus: '', points: 5 };
+/** Balado : voix Google Chirp 3 HD offertes ([nom, genre]), durées (minutes), conservation (jours ; 0 : toujours). */
+export const PODCAST_VOICES = [['Aoede', 'f'], ['Achernar', 'f'], ['Kore', 'f'], ['Leda', 'f'], ['Charon', 'm'], ['Puck', 'm'], ['Orus', 'm'], ['Fenrir', 'm']];
+export const PODCAST_LENGTHS = [5, 10, 20];
+export const PODCAST_KEEP = [7, 30, 90, 0];
+/** Préférences du balado : deux voix, format (conversation à deux ou un seul animateur), durée, conservation, balado du résumé du jour. */
+const PODCAST = { voices: ['Aoede', 'Charon'], format: 'duo', minutes: 10, keepDays: 30, daily: false };
 /** Comment une section entre dans le résumé : matière des points, liste de vidéos, coup d'œil — ou pas du tout (null). */
 export const digestRole = (s) => (s.kind === 'feed' ? (s.feed.youtube ? 'videos' : 'points') : s.kind === 'api' ? 'points'
   : ['weather', 'calendar', 'commute', 'sports'].includes(s.kind) ? 'glance' : null);
@@ -1357,6 +1363,13 @@ export function normalize(input) {
   for (const key of ['emailTo', 'anthropicKey', 'focus']) digest[key] = String(digest[key] ?? '').slice(0, 300);
   digest.enabled = Boolean(digest.enabled);
   config.digest = digest;
+  const podcast = { ...PODCAST, ...(input.podcast && typeof input.podcast === 'object' ? input.podcast : {}) }, voices = PODCAST_VOICES.map(([name]) => name);
+  podcast.voices = [0, 1].map((i) => (voices.includes(podcast.voices?.[i]) ? podcast.voices[i] : PODCAST.voices[i]));
+  if (!['duo', 'solo'].includes(podcast.format)) podcast.format = PODCAST.format;
+  if (!PODCAST_LENGTHS.includes(podcast.minutes)) podcast.minutes = PODCAST.minutes;
+  if (!PODCAST_KEEP.includes(podcast.keepDays)) podcast.keepDays = PODCAST.keepDays;
+  podcast.daily = Boolean(podcast.daily);
+  config.podcast = { voices: podcast.voices, format: podcast.format, minutes: podcast.minutes, keepDays: podcast.keepDays, daily: podcast.daily };
   return config;
 }
 

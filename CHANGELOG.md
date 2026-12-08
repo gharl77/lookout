@@ -2,6 +2,34 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.12
+
+### Français
+
+**Balado**
+
+- Le balado a sa propre file, distincte de *À lire plus tard* : bouton casque d'écoute (*Ajouter au balado*) sur chaque article et
+  dans le lecteur, ou touche `B`. Le bouton *Balado* de la barre du haut montre combien d'articles attendent. Une fois l'épisode
+  prêt, ses articles quittent la file.
+- Nouvelle rubrique *Réglages → Balado* : les deux voix, chacune avec un bouton *Essayer* ; le format (conversation à deux ou un
+  seul animateur) ; la durée ; combien de temps garder les épisodes (une semaine, un mois, trois mois ou toujours).
+- Balado du résumé du jour, au choix : aux jours et à l'heure du résumé par courriel, un épisode raconte les articles derrière les
+  points du jour, avec vos préférences de balado. Il se fait même sans le courriel, et reprend son contenu quand le courriel part.
+- Le fil privé pour les apps de balados se crée et se renouvelle maintenant dans *Réglages → Balado*.
+
+### English
+
+**Podcast**
+
+- The podcast has its own queue, separate from *Read later*: a headphones button (*Add to podcast*) on every article and in the
+  reader, or the `B` key. The *Podcast* button in the top bar shows how many articles are waiting. Once the episode is ready, its
+  articles leave the queue.
+- New *Settings → Podcast* pane: the two voices, each with a *Try* button; the format (two-host conversation or single host); the
+  length; how long to keep episodes (a week, a month, three months or always).
+- Optional daily summary podcast: on the email summary's days and at its time, an episode tells the articles behind the day's
+  points, with your podcast preferences. It is made even without the email, and reuses its content when the email goes out.
+- The private feed for podcast apps is now created and renewed in *Settings → Podcast*.
+
 ## 2026.12.11
 
 ### Français

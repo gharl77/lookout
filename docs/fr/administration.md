@@ -257,7 +257,7 @@ si vous êtes en train de faire quelque chose.
 | Étiquette d'image | Contenu |
 |---|---|
 | `latest` | Dernière version officielle |
-| `2026.12.11` | Une version précise |
+| `2026.12.12` | Une version précise |
 | `test` | Branche de développement, pour essayer avant une version |
 
 ## Ce que contient le dossier de données
@@ -278,7 +278,8 @@ si vous êtes en train de faire quelque chose.
 | `profiles/<id>/config.json` | Réglages du profil, clés comprises |
 | `seen.json` | Moment où chaque article a été reçu (étiquette *Nouveau*) |
 | `bindings.json` | Serveurs à qui chaque jeton a servi (empreintes seulement) |
-| `podcasts/<id>/` | Balados du profil : les quinze derniers épisodes (MP3 et transcription) et le jeton de son fil privé |
+| `podcasts/<id>/` | Balados du profil : épisodes (MP3 et transcription, gardés aussi longtemps que le profil l'a choisi), file d'articles du prochain épisode et jeton du fil privé |
+| `podcast-samples/` | Extraits de voix entendus dans *Réglages → Balado*, faits une fois par voix |
 | `pages.json` | Pages suivies : le texte de la dernière lecture de chacune (60 000 caractères au plus) et son dernier changement ; oubliée trente jours après sa dernière lecture |
 | `rules.json` | Moment du dernier passage des règles automatiques de chaque profil |
 | `transit/` | Horaires des sociétés de transport : l'archive GTFS téléchargée (400 Mo au plus), son index et les horaires préparés des arrêts choisis. Ce qu'aucun profil n'utilise plus est retiré après un jour. Peut être supprimé : tout se retélécharge |

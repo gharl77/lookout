@@ -748,26 +748,35 @@ retirer le plus ancien. Le texte des articles gardés l'est aussi, quand leur si
 
 ## Balado
 
-Deux animateurs vous racontent des articles gardés, comme une émission : bouton *Balado* de la liste
-[À lire plus tard](#à-lire-plus-tard), ou menu de la pastille du compte.
+Vos articles racontés comme une émission, par deux animateurs ou un seul. Le balado a sa propre file, distincte de
+[À lire plus tard](#à-lire-plus-tard).
 
-1. Cochez jusqu'à dix articles de la liste.
-2. Choisissez la durée (5, 10 ou 20 minutes) et les deux voix.
-3. *Créer l'épisode* : Claude écrit le dialogue, puis les voix de Google l'enregistrent. Comptez une à deux minutes ;
-   la fenêtre peut être fermée entre-temps.
+1. Ajoutez des articles avec le bouton **casque d'écoute** (*Ajouter au balado*) d'un article ou du lecteur, ou la
+   touche `B`. Le bouton *Balado* de la barre du haut montre combien d'articles attendent (dix au plus).
+2. Ouvrez *Balado* et cliquez *Créer l'épisode* : Claude écrit le texte, puis les voix de Google l'enregistrent. Comptez
+   une à deux minutes ; la fenêtre peut être fermée entre-temps. Une fois l'épisode prêt, ses articles quittent la file.
 
-Le dialogue est vivant, mais il s'en tient à ce que disent les articles et nomme leur média. Un article en anglais est
-raconté en français (et l'inverse, si l'interface est en anglais). Les voix sont celles de Google en français canadien
-(en anglais américain si l'interface est en anglais).
+Le texte est vivant, mais il s'en tient à ce que disent les articles et nomme leur média. Un article en anglais est
+raconté en français (et l'inverse, si l'interface est en anglais).
 
 Chaque épisode s'écoute dans la fenêtre, se télécharge, et montre sa **transcription** : un clic sur l'heure d'une
-réplique y fait sauter l'écoute. Les quinze derniers épisodes sont gardés.
+réplique y fait sauter l'écoute.
 
-**Dans une app de balados.** *Créer l'adresse du fil* copie l'adresse d'un fil privé : ajoutez-la dans Apple Podcasts
-(*Bibliothèque → ⋯ → Suivre une émission par URL*), Overcast ou une autre app. Chaque nouvel épisode y arrive, et
-s'écoute écran verrouillé ou en auto. Cette adresse suffit pour écouter vos épisodes : gardez-la pour vous, ou
-remplacez-la par *Nouvelle adresse*, qui rend l'ancienne inutilisable. Votre app de balados doit pouvoir joindre votre
-serveur Lookout (par son adresse publique ou votre réseau).
+**Réglages → Balado** regroupe le reste :
+
+- **Voix** : la première et la deuxième voix (Google, en français canadien ; en anglais américain si l'interface est en
+  anglais), chacune avec un bouton *Essayer* qui fait entendre une phrase.
+- **Format** : *Conversation à deux* ou *Un seul animateur* ; la durée (5, 10 ou 20 minutes) ; combien de temps garder
+  les épisodes (une semaine, un mois, trois mois ou toujours, soixante au plus).
+- **Balado du résumé du jour** : chaque jour coché du [résumé par courriel](#résumé-par-courriel), à son heure, un épisode
+  raconte les articles derrière les points du jour, avec les sections du résumé et vos préférences de balado. Il se fait
+  même si le courriel est désactivé ; si le courriel part aussi, le balado reprend son contenu au lieu de le payer deux
+  fois.
+- **Dans une app de balados** : *Créer l'adresse du fil* copie l'adresse d'un fil privé ; ajoutez-la dans Apple Podcasts
+  (*Bibliothèque → ⋯ → Suivre une émission par URL*), Overcast ou une autre app. Chaque nouvel épisode y arrive, et
+  s'écoute écran verrouillé ou en auto. Cette adresse suffit pour écouter vos épisodes : gardez-la pour vous, ou
+  remplacez-la par *Nouvelle adresse*, qui rend l'ancienne inutilisable. Votre app de balados doit pouvoir joindre votre
+  serveur Lookout (par son adresse publique ou votre réseau).
 
 Il faut une clé Anthropic (la vôtre, ou celle partagée par un administrateur) et la clé **Google Text-to-Speech**
 qu'un administrateur saisit dans *Réglages → Clés partagées*. Les deux sont facturées à l'usage.
@@ -991,6 +1000,7 @@ section par dossier ou en une seule.
 | `J` `K` | Article suivant ou précédent |
 | `O` `V` | Ouvrir l'article ; le lire ici |
 | `S` `U` | Garder l'article, ou le retirer ; le marquer lu ou non lu |
+| `B` | Ajouter l'article au [balado](#balado), ou l'en retirer |
 | `1` à `9` | Aller à la page de ce rang |
 | `←` `→` | Page précédente ou suivante (sauf quand on se déplace au clavier dans un article ou une carte) |
 | `?` | Afficher la liste des raccourcis |

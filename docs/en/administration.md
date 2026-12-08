@@ -247,7 +247,7 @@ something.
 | Image tag | Content |
 |---|---|
 | `latest` | Latest official release |
-| `2026.12.11` | A specific release |
+| `2026.12.12` | A specific release |
 | `test` | Development branch, to try things before a release |
 
 ## What the data folder holds
@@ -268,7 +268,8 @@ something.
 | `profiles/<id>/config.json` | The profile's settings, keys included |
 | `seen.json` | When each article was received (*New* label) |
 | `bindings.json` | Servers each token was used with (hashes only) |
-| `podcasts/<id>/` | The profile's podcasts: the last fifteen episodes (MP3 and transcript) and its private feed token |
+| `podcasts/<id>/` | The profile's podcasts: episodes (MP3 and transcript, kept as long as the profile chose), the queue of articles for the next one and the private feed token |
+| `podcast-samples/` | The voice samples heard in *Settings → Podcast*, made once per voice |
 | `pages.json` | Watched pages: the text of each one's last reading (60,000 characters at most) and its last change; forgotten thirty days after its last reading |
 | `rules.json` | When each profile's automatic rules last ran |
 | `transit/` | Transit agencies' schedules: the downloaded GTFS archive (400 MB at most), its index and the prepared schedules of the chosen stops. What no profile uses any more is removed after a day. Can be deleted: everything is downloaded again |

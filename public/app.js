@@ -47,6 +47,7 @@ const state = {
   signatures: new Map(),  // id de section -> empreinte des dernières données demandées
   readIDs: new Set(),
   saved: [],              // articles gardés « à lire plus tard »
+  podcastQueue: [],       // articles du prochain épisode du balado (à part de « à lire plus tard »)
   editing: false,
   page: remembered('lookout.page'),
 };
@@ -79,6 +80,8 @@ function applyLanguage() {
   $('btn-edit').title = t('Réorganiser, redimensionner ou masquer les sections');
   $('btn-settings').title = t('Configurer les sections et les sources');
   $('btn-saved').title = t('À lire plus tard');
+  $('btn-podcast').title = t('Balado');
+  $('btn-podcast').setAttribute('aria-label', t('Balado'));
   $('btn-readall').title = t('Tout marquer comme lu sur cette page ( M )');
   $('btn-readall').setAttribute('aria-label', t('Tout marquer comme lu sur cette page'));
   $('btn-all').title = t('Tout voir sur cette page ( T )');
@@ -568,16 +571,37 @@ function redrawList(body, children, fallback) {
 /** Lien d'un article d'une liste : lu ici si c'est le réglage, sinon dans un nouvel onglet ; dans les deux cas, noté comme ouvert. */
 const articleLink = (a, ...content) => (a.letter ? h('a', { href: '#', onClick: (e) => { e.preventDefault(); openHere(a, null, e); } }, ...content)   // une infolettre : dans le lecteur
   : h('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer', onClick: (e) => follow(e, a), onAuxclick: (e) => { if (e.button === 1) setTimeout(() => opened(a)); } }, ...content));
-/** Balado : des articles gardés racontés par deux animateurs. */
+// --- Balado : la file du prochain épisode, à part de « À lire plus tard » ---
+const inPodcast = (a) => state.podcastQueue.some((x) => x.id === a.id || (a.link && x.link === a.link));
+function applyPodcastQueue(list) {
+  state.podcastQueue = Array.isArray(list) ? list : [];
+  const button = $('btn-podcast'), n = state.podcastQueue.length;
+  button.hidden = Boolean(app.viewing);
+  button.replaceChildren(sfIcon('headphones'), ...(n ? [h('span', { class: 'count' }, String(n))] : []));
+  for (const s of visible()) if (state.data.get(s.id)?.articles) renderCard(s.id);
+  document.dispatchEvent(new Event('lookout:podcast'));
+}
+/** Ajoute un article au prochain épisode, ou l'en retire. */
+async function togglePodcast(article, section) {
+  const there = inPodcast(article);
+  try {
+    const list = await api('/api/podcast/queue', { method: 'POST', body: there
+      ? { remove: state.podcastQueue.filter((x) => x.id === article.id || x.link === article.link).map((x) => x.id) }
+      : { add: { id: article.id, title: article.title, link: article.link, source: article.source || section?.title, date: article.date, summary: article.summary } } });
+    applyPodcastQueue(list);
+    if (!there) showToast(t('Ajouté au balado ({0} dans la file)', list.length), 'Ouvrir', podcastDialog);
+  } catch (error) { showNotice(error.message); }
+}
+/** Le balado : la file, les épisodes ; les préférences sont dans les réglages. */
 function podcastDialog() {
   if (app.viewing) return;
   closeOverlays();
-  openPodcast({ saved: () => state.saved, link: articleLink });
+  openPodcast({ queue: () => state.podcastQueue, setQueue: applyPodcastQueue, link: articleLink, settings: () => openSettings(app, { tab: 'podcast' }) });
 }
 function savedDialog() {
   if (hasOverlay()) return;
   api('/api/saved').then((list) => { if (offlineSince === null) applySaved(withGestes(list)); }).catch(() => {});   // une page a pu être gardée d'ailleurs
-  openSaved({ list: () => state.saved, link: articleLink, read: (a) => (readable(a) ? () => readArticle(a) : null), add: keepPage, label: (id, labels) => noteGeste({ label: { id, labels } }), podcast: podcastDialog,
+  openSaved({ list: () => state.saved, link: articleLink, read: (a) => (readable(a) ? () => readArticle(a) : null), add: keepPage, label: (id, labels) => noteGeste({ label: { id, labels } }),
     remove: (ids) => {
       for (const id of ids) waitingGestes.push({ remove: id, at: Date.now() });
       storeGestes();
@@ -674,7 +698,7 @@ function follow(event, article, section = null) {
 function readArticle(article, section = null, list = null) {
   const own = section && state.data.get(section.id)?.articles;
   openReader(article, { list: (list ?? (own ? shownArticles(section, own, general(), skipFor(section)) : [article])).filter(readable), images: section ? section.feed.showImages !== false : true, singleKeys: general().singleKeys !== false,
-    on: { opened: (a) => opened(a, section), isSaved: (a) => Boolean(savedAs(a)), toggleSaved: app.viewing ? null : (a) => toggleSaved(a, section), load: loadText, summarize: canAskClaude() } });
+    on: { opened: (a) => opened(a, section), isSaved: (a) => Boolean(savedAs(a)), toggleSaved: app.viewing ? null : (a) => toggleSaved(a, section), inPodcast, togglePodcast: app.viewing ? null : (a) => togglePodcast(a, section), load: loadText, summarize: canAskClaude() } });
 }
 /** Claude peut-il servir ici : le profil a une clé (la sienne, dans Réglages → Résumé par courriel, ou la clé partagée). */
 const canAskClaude = () => !app.viewing && Boolean(app.sharedKeys?.anthropicKey || state.config.digest?.anthropicKey);
@@ -1269,7 +1293,7 @@ const ctx = { get general() { return general(); }, get browse() { return app.dis
   sectionOf: section, get edit() { return app.viewing || app.display ? null : commit; }, get withUndo() { return app.viewing || app.display ? null : withUndo; }, iconURL: (s, item) => `/api/links/icon?${new URLSearchParams({ section: s.id, id: item.id, v: shortHash(item.url) })}`,
   cameraURL: (s, entity, at) => (app.viewing ? null : `/api/hass/camera?${new URLSearchParams({ section: s.id, entity, at: String(at ?? 0) })}`), get configure() { return app.viewing || app.display ? null : (s) => openSettings(app, { sectionID: s.id }); }, get callEntity() { return app.viewing ? null : callEntity; }, isRead: (article) => isReadIn(state.readIDs, article), setRead,
   get canSave() { return !app.viewing && !app.display; }, get playVideo() { return app.display ? null : playVideo; }, get readArticle() { return app.display ? null : readArticle; }, get openStory() { return app.display ? null : storyDialog; },
-  opened, openRelated: (other, article, event) => { follow(event, other, other.section); setRead([article.id], true); }, get playEpisode() { return app.display ? null : playEpisode; }, get muteSource() { return app.viewing || app.display ? null : muteSource; }, muteWord, isSaved: (article) => Boolean(savedAs(article)), toggleSaved,
+  opened, openRelated: (other, article, event) => { follow(event, other, other.section); setRead([article.id], true); }, get playEpisode() { return app.display ? null : playEpisode; }, get muteSource() { return app.viewing || app.display ? null : muteSource; }, muteWord, isSaved: (article) => Boolean(savedAs(article)), toggleSaved, inPodcast, get togglePodcast() { return app.viewing || app.display ? null : togglePodcast; },
   isNew: (article, s) => arrivedSince(article, s) && !isReadIn(state.readIDs, article) };
 
 // --- Barre supérieure et en-tête ---
@@ -2410,7 +2434,7 @@ function renderUserButton() {
     phone() && displayed().some(hasArticles) && { label: 'Tout voir sur cette page', icon: icon('list'), action: browsePage },
     { label: state.unseen ? t('Notifications ({0})', state.unseen) : 'Notifications', icon: icon('bell'), action: noticesDialog },
     { label: 'Historique de lecture', icon: icon('history'), action: historyDialog },
-    !app.viewing && { label: 'Balado', icon: sfIcon('headphones'), action: podcastDialog },
+    !app.viewing && { label: state.podcastQueue.length ? t('Balado ({0})', state.podcastQueue.length) : 'Balado', icon: sfIcon('headphones'), action: podcastDialog },
     phone() && { label: 'Organiser', icon: icon('grid'), action: () => setEditing(!state.editing) },
     phone() && { label: 'Réglages', icon: icon('gear'), action: () => openSettings(app) },
     phone() && '-',
@@ -2426,7 +2450,7 @@ function renderUserButton() {
 // --- Raccourcis clavier ---
 // Le troisième élément marque les raccourcis à une seule touche, qu'on peut désactiver.
 const SHORTCUTS = [[['/'], 'Rechercher dans les articles et les agendas', true], [['⌘', 'K'], 'Rechercher (Ctrl+K sous Windows et Linux)'], [['R'], 'Actualiser les sections', true],
-  [['E'], 'Organiser le tableau de bord', true], [['T'], 'Tout voir sur la page', true], [['M'], 'Tout marquer comme lu sur la page', true], [['L'], 'Ouvrir « À lire plus tard »', true], [['H'], 'Ouvrir l’historique de lecture', true], [['N'], 'Ouvrir le journal des notifications', true], [['J', 'K'], 'Article suivant ou précédent', true], [['O'], 'Ouvrir l’article', true], [['V'], 'Lire l’article ici', true], [['C'], 'Couverture complète d’une nouvelle de L’essentiel', true], [['S'], 'Garder l’article, ou le retirer', true], [['U'], 'Marquer l’article comme lu ou non lu', true], [['1', '…', '9'], 'Aller à la page de ce rang', true], [['←', '→'], 'Page précédente ou suivante'],
+  [['E'], 'Organiser le tableau de bord', true], [['T'], 'Tout voir sur la page', true], [['M'], 'Tout marquer comme lu sur la page', true], [['L'], 'Ouvrir « À lire plus tard »', true], [['H'], 'Ouvrir l’historique de lecture', true], [['N'], 'Ouvrir le journal des notifications', true], [['J', 'K'], 'Article suivant ou précédent', true], [['O'], 'Ouvrir l’article', true], [['V'], 'Lire l’article ici', true], [['C'], 'Couverture complète d’une nouvelle de L’essentiel', true], [['S'], 'Garder l’article, ou le retirer', true], [['B'], 'Ajouter l’article au balado, ou l’en retirer', true], [['U'], 'Marquer l’article comme lu ou non lu', true], [['1', '…', '9'], 'Aller à la page de ce rang', true], [['←', '→'], 'Page précédente ou suivante'],
   [['⌘', ','], 'Ouvrir les réglages'], [['?'], 'Afficher cette aide', true], [['Échap'], 'Fermer une fenêtre, quitter le mode affichage']];
 function shortcutsDialog() {
   if (hasOverlay()) return;
@@ -2449,6 +2473,7 @@ $('btn-refresh').addEventListener('click', () => refreshAll());
 $('btn-edit').addEventListener('click', () => setEditing(!state.editing));
 $('btn-settings').addEventListener('click', () => openSettings(app));
 $('btn-saved').addEventListener('click', savedDialog);
+$('btn-podcast').addEventListener('click', podcastDialog);
 $('btn-readall').append(icon('check-on'));
 $('btn-readall').addEventListener('click', markPageRead);
 $('btn-all').append(icon('list'));
@@ -2483,11 +2508,12 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'h' && !app.viewing) historyDialog();
   if (e.key === 'n') noticesDialog();
   if (e.key === 'j' || e.key === 'k') { e.preventDefault(); stepArticle(e.key === 'j' ? 1 : -1); }
-  const here = ['c', 'o', 's', 'u', 'v'].includes(e.key) && !app.viewing && focusedArticle();
+  const here = ['b', 'c', 'o', 's', 'u', 'v'].includes(e.key) && !app.viewing && focusedArticle();
   if (here && e.key === 'c' && (here.article.story || coverage(here.article, here.section))) storyDialog(here.article, here.section);
   if (here && e.key === 'o') document.activeElement.click();
   if (here && e.key === 'v' && readable(here.article)) readArticle(here.article, here.section);
   if (here && e.key === 's' && here.article.link) toggleSaved(here.article, here.section);
+  if (here && e.key === 'b' && here.article.link) togglePodcast(here.article, here.section);
   if (here && e.key === 'u') setRead(idsOf(here.article), !isReadIn(state.readIDs, here.article));
   if (/^[1-9]$/.test(e.key) && list[Number(e.key) - 1] && list.length > 1) showPage(list[Number(e.key) - 1].id);
 });
@@ -2599,6 +2625,7 @@ async function showKept(answered = () => false) {
     sync();
     // La liste « à lire plus tard » et l'état de lecture viennent de là quand le serveur ne répond pas ; en temps normal, la copie est ainsi tenue à jour.
     if (!app.viewing) api('/api/saved').then((list) => { if (offlineSince !== null) applySaved(withGestes(list), false); }).catch(() => {});
+    if (!app.viewing) api('/api/podcast/queue').then(applyPodcastQueue).catch(() => {});
     if (notices.length) showToast(notices.join(' '), 'OK', () => {}, { persistent: true });
     if (!app.viewing) googleFollowUp();
     // Profil tout neuf : quelques questions pour remplacer le tableau de bord d'exemple par le sien.

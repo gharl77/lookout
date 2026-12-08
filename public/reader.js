@@ -142,12 +142,18 @@ export function openReader(first, { list = [first], images = true, singleKeys = 
       await on.toggleSaved(article);
       button.setAttribute('aria-pressed', String(on.isSaved(article)));
     } }, sfIcon('bookmark.fill'), h('span', { class: 'wide-only' }, 'À lire plus tard'));
+    // Ajouter au balado : l'article ira dans le prochain épisode.
+    const pod = on.togglePodcast && article.link && h('button', { class: 'btn', 'data-act': 'podcast', 'aria-pressed': String(Boolean(on.inPodcast?.(article))), title: 'Ajouter au balado', 'aria-label': 'Ajouter au balado', onClick: async (e) => {
+      const button = e.currentTarget;
+      await on.togglePodcast(article);
+      button.setAttribute('aria-pressed', String(Boolean(on.inPodcast?.(article))));
+    } }, sfIcon('headphones'), h('span', { class: 'wide-only' }, 'Balado'));
     const step = (delta, label, ic) => h('button', { class: 'btn', disabled: !list[at + delta], title: label, 'aria-label': label, onClick: () => show(at + delta) }, icon(ic));
     const several = list.length > 1 && h('span', { class: 'reader-steps' }, step(-1, 'Article précédent', 'left'), h('small', { class: 'a-meta' }, raw(`${at + 1} / ${list.length}`)), step(1, 'Article suivant', 'right'));
     // Une infolettre n'a pas de page à partager ; sa version en ligne, si elle en donne une, s'ajoute une fois le message lu.
     const site = article.link && h('a', { class: 'btn', href: article.link, target: '_blank', rel: 'noopener noreferrer', title: 'Ouvrir sur le site', 'aria-label': 'Ouvrir sur le site' }, icon('open'), h('span', { class: 'wide-only' }, 'Ouvrir sur le site'));
     const online = h('span', { class: 'reader-online', hidden: true });
-    actions.replaceChildren(...[keep, article.link && h('button', { class: 'btn', title: 'Partager', 'aria-label': 'Partager', onClick: () => share(article.title, article.link) }, icon('share')), several, h('span', { class: 'grow' }),
+    actions.replaceChildren(...[keep, pod, article.link && h('button', { class: 'btn', title: 'Partager', 'aria-label': 'Partager', onClick: () => share(article.title, article.link) }, icon('share')), several, h('span', { class: 'grow' }),
       site || online, h('button', { class: 'btn primary', onClick: () => shut() }, 'Fermer')].filter(Boolean));
 
     /** Ce qu'on peut faire du texte une fois qu'il est là. */

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { mp3Part, byteRange, feedXML, hostsFor, speakAll, speakLine, Podcasts, MAX_EPISODES } from '../lib/podcast.js';
+import { mp3Part, byteRange, feedXML, hostsFor, speakAll, speakLine, Podcasts, MAX_EPISODES, MAX_ARTICLES } from '../lib/podcast.js';
 import { writePodcastScript } from '../lib/summary.js';
 
 const realFetch = globalThis.fetch;
@@ -42,6 +42,40 @@ test('les animateurs prennent les voix choisies, jamais deux fois la même, avec
   const women = hostsFor('fr', ['Kore', 'Leda']);
   assert.notEqual(women[0].name, women[1].name);
   assert.deepEqual(hostsFor('en', ['inconnue', 'Puck']).map((x) => x.name), ['Emma', 'Jack']);
+  assert.deepEqual(hostsFor('fr', ['Puck', 'Kore'], 'solo').map((x) => [x.voice, x.name]), [['Puck', 'Mathieu']]);
+});
+
+test('la file du balado est à part, sans doublon, bornée, et se vide article par article', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'balado-'));
+  try {
+    const store = new Podcasts(dir);
+    store.enqueue('alice', { id: 'a', link: 'https://x.test/a', title: 'A' });
+    store.enqueue('alice', { id: 'autre', link: 'https://x.test/a', title: 'A encore' });   // même adresse
+    assert.equal(store.queue('alice').length, 1);
+    for (let i = 1; i < MAX_ARTICLES; i++) store.enqueue('alice', { id: `n${i}`, link: `https://x.test/${i}`, title: String(i) });
+    assert.throws(() => store.enqueue('alice', { id: 'trop', link: 'https://x.test/trop' }), /pleine/);
+    assert.equal(store.dequeue('alice', ['a', 'n1']).length, MAX_ARTICLES - 2);
+    assert.equal(new Podcasts(dir).queue('alice').length, MAX_ARTICLES - 2);   // gardée sur le disque
+    assert.deepEqual(store.dequeue('alice'), []);
+    assert.equal(store.dailyDay('alice'), '');
+    store.dailyDay('alice', '2026-12-08');
+    assert.equal(new Podcasts(dir).dailyDay('alice'), '2026-12-08');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('les épisodes trop vieux partent selon la durée choisie, jamais celui en préparation', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'balado-'));
+  try {
+    const store = new Podcasts(dir), now = Date.now();
+    const old = store.start('alice', { title: 'Vieux' });
+    store.update('alice', old.id, { status: 'ready', createdAt: now - 10 * 86400e3 });
+    const busy = store.start('alice', { title: 'En cours' });
+    store.update('alice', busy.id, { createdAt: now - 10 * 86400e3 });
+    const fresh = store.start('alice', { title: 'Récent' });
+    store.update('alice', fresh.id, { status: 'ready' });
+    assert.equal(store.prune('alice', 0, now).length, 3);   // « toujours »
+    assert.deepEqual(store.prune('alice', 7, now).map((e) => e.title), ['Récent', 'En cours']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('chaque réplique part à Google avec la clé dans un en-tête, et le son revient dans l’ordre', async () => {

@@ -34,6 +34,10 @@ export function articleRow(article, style, section, ctx) {
   const keepLabel = saved ? 'Retirer de « À lire plus tard »' : 'À lire plus tard';
   const keep = ctx.canSave && article.link && h('button', { class: `row-save${saved ? ' on' : ''}`, type: 'button', 'data-act': 'save', 'aria-pressed': String(saved),
     title: keepLabel, 'aria-label': named('À lire plus tard'), onClick: () => ctx.toggleSaved(article, section) }, sfIcon('bookmark.fill'));
+  // Bouton « Ajouter au balado » : l'article ira dans le prochain épisode (une file à part de « À lire plus tard »).
+  const queued = Boolean(ctx.inPodcast?.(article)), podLabel = queued ? 'Retirer du balado' : 'Ajouter au balado';
+  const pod = ctx.togglePodcast && article.link && h('button', { class: `row-save row-pod${queued ? ' on' : ''}`, type: 'button', 'data-act': 'podcast', 'aria-pressed': String(queued),
+    title: podLabel, 'aria-label': named('Ajouter au balado'), onClick: () => ctx.togglePodcast(article, section) }, sfIcon('headphones'));
   // Bouton « Lire ici » : ouvre le texte de l'article dans le lecteur intégré (pas pour les vidéos). Une infolettre ne se lit que là.
   const canRead = ctx.readArticle && (article.letter || (article.link && !youtubeVideoID(article.link) && article.link !== article.audio));
   const readHere = () => ctx.readArticle(article, section);   // le lecteur marque l'article comme lu
@@ -75,15 +79,16 @@ export function articleRow(article, style, section, ctx) {
     article.link && { label: 'Ouvrir', icon: icon('open'), action: () => { window.open(article.link, '_blank', 'noopener'); ctx.opened(article, section); } },
     article.link && (navigator.share ? { label: 'Partager…', icon: icon('share'), action: () => share(article.title, article.link) } : { label: 'Copier le lien', icon: icon('link'), action: () => copyText(article.link) }),
     keep && { label: keepLabel, icon: sfIcon('bookmark.fill'), action: () => ctx.toggleSaved(article, section) },
+    pod && { label: podLabel, icon: sfIcon('headphones'), action: () => ctx.togglePodcast(article, section) },
     '-',
     { label: read ? 'Marquer comme non lu' : 'Marquer comme lu', icon: icon(read ? 'check-off' : 'check-on'), action: () => ctx.setRead(article.members ? article.members.map((m) => m.id) : [article.id], !read) },
     ...(ctx.muteSource && section.kind === 'feed' ? ['-',
       active.length > 1 && active.some((s) => s.name === article.source) && { label: t('Masquer {0} dans cette section', article.source), icon: icon('hide'), action: () => ctx.muteSource(article, section) },
       { label: 'Masquer un mot partout…', icon: icon('hide'), action: () => ctx.muteWord() }] : []),
   ]);
-  const more = style === 'compact' && (reader || keep || listen) && h('button', { class: `row-save row-more${saved ? ' on' : ''}`, type: 'button', 'data-act': 'more', title: 'Actions', 'aria-label': t('Actions pour {0}', article.title),
+  const more = style === 'compact' && (reader || keep || listen || pod) && h('button', { class: `row-save row-more${saved || queued ? ' on' : ''}`, type: 'button', 'data-act': 'more', title: 'Actions', 'aria-label': t('Actions pour {0}', article.title),
     'aria-haspopup': 'menu', onClick: (e) => menu(e.currentTarget) }, icon('more'));
-  const actions = (reader || keep || listen) && h('span', { class: 'row-actions' }, listen, reader, keep, more);
+  const actions = (reader || keep || listen || pod) && h('span', { class: 'row-actions' }, listen, reader, pod, keep, more);
   const metaLine = (meta || pill || outlets || alsoNote || relatedNote) && h('span', { class: 'a-meta' }, pill, outlets, meta, relatedNote || alsoNote);
   const foot = (metaLine || actions) && h('span', { class: 'row-foot' }, metaLine, actions);
   const img = (cls) => o.showImages && article.image

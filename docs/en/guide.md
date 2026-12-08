@@ -717,26 +717,34 @@ filters → Save a page from elsewhere*):
 
 ## Podcast
 
-Two hosts talk you through kept articles, like a show: the *Podcast* button in the [Read later](#read-later) list, or
-the account badge menu.
+Your articles told like a show, by two hosts or one. The podcast has its own queue, separate from
+[Read later](#read-later).
 
-1. Tick up to ten articles from the list.
-2. Choose the length (5, 10 or 20 minutes) and the two voices.
-3. *Create the episode*: Claude writes the conversation, then Google's voices record it. Allow a minute or two; you can
-   close the window meanwhile.
+1. Add articles with the **headphones** button (*Add to podcast*) on an article or in the reader, or the `B` key. The
+   *Podcast* button in the top bar shows how many articles are waiting (ten at most).
+2. Open *Podcast* and click *Create the episode*: Claude writes the script, then Google's voices record it. Allow a
+   minute or two; you can close the window meanwhile. Once the episode is ready, its articles leave the queue.
 
-The conversation is lively, but it sticks to what the articles say and names their outlet. An article in French is told
-in English when the interface is in English (and the other way round). The voices are Google's American English ones
-(Canadian French when the interface is in French).
+The script is lively, but it sticks to what the articles say and names their outlet. An article in French is told in
+English when the interface is in English (and the other way round).
 
 Each episode plays in the window, can be downloaded, and shows its **transcript**: clicking a line's time jumps playback
-there. The last fifteen episodes are kept.
+there.
 
-**In a podcast app.** *Create the feed address* copies the address of a private feed: add it to Apple Podcasts
-(*Library → ⋯ → Follow a Show by URL*), Overcast or another app. Each new episode shows up there and plays with the
-screen locked or in the car. This address is enough to listen to your episodes: keep it to yourself, or replace it with
-*New address*, which makes the old one useless. Your podcast app must be able to reach your Lookout server (through its
-public address or your network).
+**Settings → Podcast** holds the rest:
+
+- **Voices**: the first and second voice (Google's, in American English; Canadian French when the interface is in
+  French), each with a *Try* button that plays one sentence.
+- **Format**: *Two-host conversation* or *Single host*; the length (5, 10 or 20 minutes); how long to keep episodes
+  (a week, a month, three months or always, sixty at most).
+- **Daily summary podcast**: on each day ticked in the [email summary](#email-summary), at its time, an episode tells
+  the articles behind the day's points, with the summary's sections and your podcast preferences. It is made even when
+  the email is off; when the email goes out too, the podcast reuses its content instead of paying for it twice.
+- **In a podcast app**: *Create the feed address* copies the address of a private feed; add it to Apple Podcasts
+  (*Library → ⋯ → Follow a Show by URL*), Overcast or another app. Each new episode shows up there and plays with the
+  screen locked or in the car. This address is enough to listen to your episodes: keep it to yourself, or replace it
+  with *New address*, which makes the old one useless. Your podcast app must be able to reach your Lookout server
+  (through its public address or your network).
 
 It needs an Anthropic key (your own, or the one an administrator shares) and the **Google Text-to-Speech** key an
 administrator enters under *Settings → Shared keys*. Both are billed per use.
@@ -952,6 +960,7 @@ as one section per folder or a single one.
 | `J` `K` | Next or previous article |
 | `O` `V` | Open the article; read it here |
 | `S` `U` | Save the article, or remove it; mark it read or unread |
+| `B` | Add the article to the [podcast](#podcast), or remove it |
 | `1` to `9` | Go to the page at that position |
 | `←` `→` | Previous or next page (except while moving with the keyboard inside an article or a card) |
 | `?` | Show the list of shortcuts |
