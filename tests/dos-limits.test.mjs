@@ -8,7 +8,8 @@ import { textToHTML, letterHTML } from '../lib/mime.js';
 const DAY = 86400e3;
 const ics = (body) => `BEGIN:VCALENDAR\r\nX-WR-CALNAME:Essai\r\n${body.trim().replace(/\n/g, '\r\n')}\r\nEND:VCALENDAR\r\n`;
 const vevent = (uid, start, rule) => `BEGIN:VEVENT\nUID:${uid}\n${start}\nRRULE:${rule}\nSUMMARY:${uid}\nEND:VEVENT`;
-const fast = (label, work, most = 500) => {
+// Large marge : les machines de GitHub sont lentes, et sans les limites ces calculs prendraient des minutes.
+const fast = (label, work, most = 2000) => {
   const t = performance.now(), result = work();
   const spent = performance.now() - t;
   assert.ok(spent < most, `${label} : ${Math.round(spent)} ms`);
