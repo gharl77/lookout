@@ -117,20 +117,33 @@ propre clé dans une section garde la sienne.
 | TomTom | Trajets avec circulation | Tous les profils |
 | API-Sports | Ligues API-Sports | Tous les profils |
 | TMDB | Films de la section Sorties | Tous les profils |
-| Anthropic | Résumé par courriel, résumé et traduction d'article | Les administrateurs, et les profils que vous cochez |
+| Anthropic | Résumé par courriel, résumé et traduction d'article, dialogue du balado | Les administrateurs, et les profils que vous cochez |
+| Google Text-to-Speech | Voix du [balado](guide.md#balado) | Les administrateurs, et les profils que vous cochez |
 
 Les clés enregistrées ne sont plus affichées à personne, pas même à un administrateur. Videz un champ pour
 retirer une clé.
 
-**La clé Anthropic est la seule facturée à l'usage.** C'est pourquoi :
+**Les clés Anthropic et Google Text-to-Speech sont les seules facturées à l'usage.** C'est pourquoi :
 
-- les autres profils n'y ont droit que si vous les cochez, un par un ;
+- les autres profils n'y ont droit que si vous les cochez, un par un (la même liste pour les deux) ;
 - vous fixez le **modèle le plus coûteux permis** : un profil qui demande plus reçoit ce modèle ;
 - le bloc **Dépense de la clé Anthropic partagée** montre, par profil, le nombre de résumés et le coût estimé
   du mois en cours, ainsi que le total du mois précédent.
 
 Le coût est une estimation, en dollars américains, d'après les tarifs publics et les jetons réellement
 consommés. La facture d'Anthropic fait foi.
+
+**Obtenir la clé Google Text-to-Speech.** Le bouton **i** à côté du champ ouvre cette marche à suivre, avec les liens vers les bonnes pages. Dans la [console Google Cloud](https://console.cloud.google.com/), avec un
+projet dont la facturation est activée :
+
+1. *API et services → Bibliothèque* : activez **Cloud Text-to-Speech API**.
+2. *API et services → Identifiants → Créer des identifiants → Clé API*.
+3. Modifiez la clé : sous *Restrictions d'API*, ne permettez que *Cloud Text-to-Speech API*.
+4. Collez-la dans *Clés partagées → Clé Google Text-to-Speech*.
+
+Lookout utilise les voix *Chirp 3 HD*, facturées au caractère : un épisode de dix minutes en compte environ 9 000.
+Consultez la [grille de Google](https://cloud.google.com/text-to-speech/pricing) pour le tarif et la part gratuite du
+mois.
 
 ## Connexion Google pour YouTube
 
@@ -244,7 +257,7 @@ si vous êtes en train de faire quelque chose.
 | Étiquette d'image | Contenu |
 |---|---|
 | `latest` | Dernière version officielle |
-| `2026.12.10` | Une version précise |
+| `2026.12.11` | Une version précise |
 | `test` | Branche de développement, pour essayer avant une version |
 
 ## Ce que contient le dossier de données
@@ -265,6 +278,7 @@ si vous êtes en train de faire quelque chose.
 | `profiles/<id>/config.json` | Réglages du profil, clés comprises |
 | `seen.json` | Moment où chaque article a été reçu (étiquette *Nouveau*) |
 | `bindings.json` | Serveurs à qui chaque jeton a servi (empreintes seulement) |
+| `podcasts/<id>/` | Balados du profil : les quinze derniers épisodes (MP3 et transcription) et le jeton de son fil privé |
 | `pages.json` | Pages suivies : le texte de la dernière lecture de chacune (60 000 caractères au plus) et son dernier changement ; oubliée trente jours après sa dernière lecture |
 | `rules.json` | Moment du dernier passage des règles automatiques de chaque profil |
 | `transit/` | Horaires des sociétés de transport : l'archive GTFS téléchargée (400 Mo au plus), son index et les horaires préparés des arrêts choisis. Ce qu'aucun profil n'utilise plus est retiré après un jour. Peut être supprimé : tout se retélécharge |

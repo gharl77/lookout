@@ -19,6 +19,7 @@ import { openBrowse } from './browse.js';
 import { openNotices } from './notices.js';
 import { enablePull } from './pull.js';
 import { openSaved, askKeep } from './saved.js';
+import { openPodcast } from './podcast.js';
 import { playAudio } from './player.js';
 import { accentColors } from './colors.js';
 import { merge, adopt } from './merge.js';
@@ -567,10 +568,16 @@ function redrawList(body, children, fallback) {
 /** Lien d'un article d'une liste : lu ici si c'est le réglage, sinon dans un nouvel onglet ; dans les deux cas, noté comme ouvert. */
 const articleLink = (a, ...content) => (a.letter ? h('a', { href: '#', onClick: (e) => { e.preventDefault(); openHere(a, null, e); } }, ...content)   // une infolettre : dans le lecteur
   : h('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer', onClick: (e) => follow(e, a), onAuxclick: (e) => { if (e.button === 1) setTimeout(() => opened(a)); } }, ...content));
+/** Balado : des articles gardés racontés par deux animateurs. */
+function podcastDialog() {
+  if (app.viewing) return;
+  closeOverlays();
+  openPodcast({ saved: () => state.saved, link: articleLink });
+}
 function savedDialog() {
   if (hasOverlay()) return;
   api('/api/saved').then((list) => { if (offlineSince === null) applySaved(withGestes(list)); }).catch(() => {});   // une page a pu être gardée d'ailleurs
-  openSaved({ list: () => state.saved, link: articleLink, read: (a) => (readable(a) ? () => readArticle(a) : null), add: keepPage, label: (id, labels) => noteGeste({ label: { id, labels } }),
+  openSaved({ list: () => state.saved, link: articleLink, read: (a) => (readable(a) ? () => readArticle(a) : null), add: keepPage, label: (id, labels) => noteGeste({ label: { id, labels } }), podcast: podcastDialog,
     remove: (ids) => {
       for (const id of ids) waitingGestes.push({ remove: id, at: Date.now() });
       storeGestes();
@@ -2403,6 +2410,7 @@ function renderUserButton() {
     phone() && displayed().some(hasArticles) && { label: 'Tout voir sur cette page', icon: icon('list'), action: browsePage },
     { label: state.unseen ? t('Notifications ({0})', state.unseen) : 'Notifications', icon: icon('bell'), action: noticesDialog },
     { label: 'Historique de lecture', icon: icon('history'), action: historyDialog },
+    !app.viewing && { label: 'Balado', icon: sfIcon('headphones'), action: podcastDialog },
     phone() && { label: 'Organiser', icon: icon('grid'), action: () => setEditing(!state.editing) },
     phone() && { label: 'Réglages', icon: icon('gear'), action: () => openSettings(app) },
     phone() && '-',

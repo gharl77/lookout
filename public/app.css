@@ -1382,3 +1382,21 @@ kbd { display: inline-block; min-width: 1.7em; padding: 2px 6px; border-radius: 
   * { color: #000 !important; text-shadow: none !important; }
   .w-hours { overflow: hidden; }
 }
+
+/* Balado : choix des articles, épisodes avec lecteur et transcription, fil privé. */
+.podcast-new, .podcast-episodes, .podcast-feed { display: flex; flex-direction: column; gap: 8px; }
+.podcast-new .pick-list { max-height: 220px; }
+.podcast-new .pick span { display: flex; flex-direction: column; min-width: 0; }
+.podcast-new .pick small { color: var(--text3); }
+.podcast-voices { display: flex; gap: 6px; flex-wrap: wrap; }
+.podcast-voices .field { width: auto; }
+.podcast-episode { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; background: var(--hover); }
+.podcast-head { display: flex; align-items: flex-start; gap: 8px; }
+.podcast-head > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.podcast-episode audio { width: 100%; }
+.podcast-episode progress { width: 100%; }
+.podcast-transcript { display: flex; flex-direction: column; gap: 10px; max-height: 320px; overflow: auto; padding-right: 4px; }
+.podcast-segment { display: flex; flex-direction: column; gap: 4px; }
+.dialog .podcast-line { color: var(--text); }
+.podcast-line .link-btn { font-variant-numeric: tabular-nums; color: var(--text3); margin-right: 6px; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; }
+.dialog .podcast-episode .error-text { color: var(--danger); }

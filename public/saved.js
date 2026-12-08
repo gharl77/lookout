@@ -1,5 +1,5 @@
 // « À lire plus tard » : la liste des articles gardés, l'ajout d'une page par son adresse, et les étiquettes.
-import { h, raw, icon, fmt, t, openMenu, openDialog, confirmDialog, refill, copyText, share } from './ui.js';
+import { h, raw, icon, sfIcon, fmt, t, openMenu, openDialog, confirmDialog, refill, copyText, share } from './ui.js';
 import { LIMITS, searcher } from './shared.js';
 
 /** Étiquettes en usage, les plus courantes d'abord : [[étiquette, nombre]]. */
@@ -31,7 +31,7 @@ function labelDialog(article, known, done) {
  * La liste. `list()` : les articles gardés ; `remove(ids)`, `label(id, étiquettes)` et `add(adresse)` (promesse) les changent ;
  * `link(article, …)` : le lien qui ouvre un article ; `read(article)` : le lecteur, nul si l'article ne s'y lit pas.
  */
-export function openSaved({ list, remove, label, add, link, read }) {
+export function openSaved({ list, remove, label, add, link, read, podcast }) {
   let redraw = () => {};
   openDialog((close) => {
     const view = { query: '', label: null };   // null : toutes ; '' : sans étiquette
@@ -77,7 +77,7 @@ export function openSaved({ list, remove, label, add, link, read }) {
     redraw = draw;
     draw();
     setTimeout(() => (body.querySelector('a') ?? input).focus({ preventScroll: true }));
-    return [h('h3', {}, 'À lire plus tard'), form, note, chips, query, body, h('div', { class: 'actions' }, empty, h('button', { class: 'btn primary', onClick: close }, 'Terminé'))];
+    return [h('h3', {}, 'À lire plus tard'), form, note, chips, query, body, h('div', { class: 'actions' }, empty, podcast && h('button', { class: 'btn', onClick: podcast }, sfIcon('headphones'), 'Balado'), h('button', { class: 'btn primary', onClick: close }, 'Terminé'))];
   }, { cls: 'dialog wide', onClose: () => { redraw = () => {}; document.removeEventListener('lookout:articles', refresh); } });
   const refresh = () => redraw();
   document.addEventListener('lookout:articles', refresh);

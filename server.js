@@ -47,7 +47,8 @@ import { initTransit, fetchTransit, searchStops, pruneTransit } from './lib/tran
 import { MCP_VERSIONS, answerMCP, parseFailure, runTool } from './lib/mcp.js';
 import { fetchTop, topSections, coverageOf } from './lib/top.js';
 import { readArticle } from './lib/reader.js';
-import { summarizeArticle, translateArticle, fetchEdition, compareCoverage } from './lib/summary.js';
+import { summarizeArticle, translateArticle, fetchEdition, compareCoverage, writePodcastScript } from './lib/summary.js';
+import { Podcasts, VOICES, LENGTHS, MAX_ARTICLES, hostsFor, speakAll, feedXML, byteRange } from './lib/podcast.js';
 import { collectEdition, renderEmail, dayKey, LOGO_CID } from './lib/edition.js';
 import { sendMail, checkAddress } from './lib/mail.js';
 import { fetchHass, searchHass, callHass, cameraImage, hassCalendars, writableCalendars, addHassEvent } from './lib/hass.js';
@@ -189,6 +190,7 @@ setInterval(() => { try { flushCache(); } catch (error) { console.error('Derniè
 // Moment où chaque article a été reçu pour la première fois (étiquette « Nouveau »), et serveurs à qui chaque jeton a servi.
 const seen = new Seen(path.join(DATA, 'seen.json'));
 const bindings = new Bindings(path.join(DATA, 'bindings.json'));
+const podcasts = new Podcasts(path.join(DATA, 'podcasts'));
 const usual = new Usual(path.join(DATA, 'usual.json'));   // durée habituelle des trajets
 const addressed = (sections) => sections.flatMap(addressedSecrets);
 /** Jetons de tous les profils, à l'adresse où ils se trouvent : première mise en service de ce contrôle, ou restauration. */
@@ -405,6 +407,64 @@ function anthropicAccess(summary, owner) {
     payer = { id: owner.id, own: false };
   }
   return { key, model, payer };
+}
+
+
+// --- Balado : des articles gardés racontés par deux animateurs (lib/podcast.js) ---
+/** La clé des voix Google : fournie par l'administrateur, aux mêmes profils que la clé Anthropic partagée. */
+const voiceKey = (user) => (accounts.sharedAllowed(user.id, 'googleTtsKey') ? accounts.sharedKey('googleTtsKey') : '');
+const claudeReady = (user, profile) => Boolean(String(profile.config.digest?.anthropicKey ?? '').trim()) || accounts.sharedAllowed(user.id, 'anthropicKey');
+/** Un épisode tel que la page le voit : l'erreur dans sa langue, sans la transcription (demandée à part). */
+function episodeView(e, full = false) {
+  const { segments, error, ...rest } = e;
+  return { ...rest, ...(error ? { error: t(error.key, ...(error.args ?? [])) } : {}), ...(full && segments ? { segments } : {}) };
+}
+/** Écrit le dialogue, le fait dire, et range l'épisode. Tourne après la réponse : la page suit l'avancement. */
+async function makeEpisode(user, profile, episode, chosen, hosts, minutes, lang) {
+  try {
+    const access = anthropicAccess(profile.config.digest, user);
+    const pages = await Promise.all(chosen.map(async (a) => {
+      const page = accounts.savedText(user.id, a.id) ?? await keepText(user.id, a).catch(() => null);
+      const text = (page?.blocks ?? []).filter((b) => b.text).map((b) => (b.type === 'h' ? `## ${b.text}` : b.text)).join('\n');
+      return { source: String(a.source || page?.site || '?').slice(0, 100), title: String(a.title || page?.title || '').slice(0, 300), text: text || String(a.summary ?? '') };
+    }));
+    const script = await writePodcastScript(pages, hosts, minutes, access.model, access.key, access.payer ? (spent) => recordUsage(access.payer, spent) : null);
+    podcasts.update(user.id, episode.id, { title: script.title, progress: 0.15 });
+    const lines = script.segments.flatMap((s) => s.lines);
+    const spoken = await speakAll(lines, hosts, lang, voiceKey(user), { onProgress: (done, all) => podcasts.update(user.id, episode.id, { progress: 0.15 + 0.85 * done / all }) });
+    let i = 0;
+    for (const s of script.segments) for (const line of s.lines) line.at = spoken.starts[i++];
+    podcasts.update(user.id, episode.id, { status: 'ready', progress: 1, segments: script.segments, seconds: spoken.seconds, bytes: spoken.audio.length,
+      characters: lines.reduce((sum, l) => sum + l.text.length, 0), model: script.model }, spoken.audio);
+  } catch (error) {
+    if (!(error instanceof UserError)) console.error('Balado :', error);
+    podcasts.update(user.id, episode.id, { status: 'error', error: error instanceof UserError ? { key: error.key, args: error.args } : { key: 'La création a échoué ({0})', args: [String(error.message).slice(0, 200)] } });
+  }
+}
+/** Le son d'un épisode, par morceaux si on le demande (les lecteurs audio, Safari surtout, en ont besoin pour avancer). */
+function sendAudio(req, res, file) {
+  let size;
+  try { size = fs.statSync(file).size; } catch { return send(res, 404, 'Introuvable'); }
+  const headers = { ...SECURITY_HEADERS, 'Content-Type': 'audio/mpeg', 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=86400' };
+  const range = req.headers.range ? byteRange(req.headers.range, size) : null;
+  if (req.headers.range && !range) { res.writeHead(416, { ...headers, 'Content-Range': `bytes */${size}` }); return res.end(); }
+  const [start, end] = range ?? [0, size - 1];
+  res.writeHead(range ? 206 : 200, { ...headers, 'Content-Length': end - start + 1, ...(range ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}) });
+  if (req.method === 'HEAD' || !size) return res.end();
+  fs.createReadStream(file, { start, end }).on('error', () => res.destroy()).pipe(res);
+}
+/** Fil privé d'un profil, pour une app de balados : /balado/<jeton>/flux.xml et /balado/<jeton>/<épisode>.mp3. */
+function servePodcastFeed(req, res, url) {
+  const [, token, file] = /^\/balado\/([\w-]+)\/([\w.-]+)$/.exec(url.pathname) ?? [];
+  const userID = token && podcasts.userOfToken(token), user = userID && accounts.user(userID);
+  if (!user) return send(res, 404, 'Introuvable');
+  if (file === 'flux.xml') {
+    const lang = accounts.languageOf(user, accounts.profile(userID).config), base = `${publicOrigin(req)}/balado/${token}`;
+    return send(res, 200, requestLang.run(lang, () => feedXML(podcasts.list(userID), base, { title: t('Balado Lookout de {0}', user.name), lang, image: `${publicOrigin(req)}/lookout-512.png` })), { 'Content-Type': 'application/rss+xml; charset=utf-8' });
+  }
+  const id = /^([\w-]+)\.mp3$/.exec(file)?.[1], episode = id && podcasts.get(userID, id);
+  if (!episode || episode.status !== 'ready') return send(res, 404, 'Introuvable');
+  return sendAudio(req, res, podcasts.audioFile(userID, id));
 }
 
 // --- Suivi de l'usage de la clé Anthropic partagée ---
@@ -1233,7 +1293,7 @@ async function api(req, res, url) {
       accounts.copyProfile(body?.from, id);
       return send(res, 200, { ok: true });
     }
-    if (req.method === 'DELETE' && !userRoute[2]) { accounts.remove(id, user.id); notices.forget(id); return send(res, 200, { ok: true }); }
+    if (req.method === 'DELETE' && !userRoute[2]) { accounts.remove(id, user.id); notices.forget(id); podcasts.forget(id); return send(res, 200, { ok: true }); }
   }
   // Déconnecter un appareil d'un profil (`session`), ou tous (le sien compris, sauf l'appareil qui fait la demande).
   const signOutRoute = /^\/api\/users\/([^/]+)\/signout$/.exec(url.pathname);
@@ -1400,6 +1460,44 @@ async function api(req, res, url) {
     }))).filter((p) => p.text || p.title);
     const count = payer ? (spent) => recordUsage(payer, spent) : null;
     return send(res, 200, { ...await compareCoverage(pages, model, key, count), read: pages.filter((p) => p.full).length });
+  }
+  // Balado : les épisodes du profil, les voix offertes, et ce qui manque pour en créer.
+  if (route === 'GET /api/podcast') {
+    const token = podcasts.feedToken(user.id, { create: false }), lang = requestLang.getStore();
+    return send(res, 200, { episodes: podcasts.list(user.id).map((e) => episodeView(e)), feed: token ? `${publicOrigin(req)}/balado/${token}/flux.xml` : '',
+      voices: VOICES[lang] ?? VOICES.fr, lengths: LENGTHS, maxArticles: MAX_ARTICLES, ready: { claude: claudeReady(user, profile), voices: Boolean(voiceKey(user)) } });
+  }
+  if (route === 'POST /api/podcast') {
+    const body = await readBody(req, 1e4), lang = requestLang.getStore();
+    if (!voiceKey(user)) throw new UserError('Clé Google Text-to-Speech manquante : un administrateur la saisit dans Réglages → Clés partagées');
+    const access = anthropicAccess(profile.config.digest, user);
+    if (!access.key) throw new UserError('Clé Anthropic manquante : saisissez-la dans Réglages → Résumé par courriel, ou demandez-la à un administrateur');
+    if (podcasts.busy(user.id)) throw new UserError('Un épisode est déjà en préparation : attendez qu’il soit prêt');
+    const wanted = new Set((Array.isArray(body?.ids) ? body.ids : []).map(String));
+    const chosen = profile.saved.filter((a) => wanted.has(a.id)).slice(0, MAX_ARTICLES);
+    if (!chosen.length) throw new UserError('Choisissez au moins un article');
+    const minutes = LENGTHS.includes(Number(body?.minutes)) ? Number(body.minutes) : LENGTHS[1], hosts = hostsFor(lang, Array.isArray(body?.voices) ? body.voices.map(String) : []);
+    const episode = podcasts.start(user.id, { title: chosen[0].title, minutes, lang, hosts: hosts.map(({ name, voice }) => ({ name, voice })),
+      articles: chosen.map((a) => ({ id: a.id, title: a.title, link: a.link, source: a.source ?? '' })) });
+    makeEpisode(user, profile, episode, chosen, hosts, minutes, lang);
+    return send(res, 200, episodeView(episode));
+  }
+  if (route === 'POST /api/podcast/remove') {
+    const body = await readBody(req, 1e3);
+    return send(res, 200, podcasts.remove(user.id, String(body?.id ?? '')).map((e) => episodeView(e)));
+  }
+  // Fil privé : son adresse (créée au besoin), ou une nouvelle qui remplace l'ancienne.
+  if (route === 'POST /api/podcast/feed') {
+    const body = await readBody(req, 1e3);
+    return send(res, 200, { feed: `${publicOrigin(req)}/balado/${podcasts.feedToken(user.id, { renew: body?.renew === true })}/flux.xml` });
+  }
+  if (req.method === 'GET' && url.pathname.startsWith('/api/podcast/')) {
+    const rest = decoded(url.pathname.slice('/api/podcast/'.length)), audio = /^([\w-]+)\.mp3$/.exec(rest)?.[1];
+    const episode = podcasts.get(user.id, audio ?? rest);
+    if (!episode) throw Object.assign(new UserError('Épisode introuvable'), { status: 404 });
+    if (!audio) return send(res, 200, episodeView(episode, true));
+    if (episode.status !== 'ready') throw Object.assign(new UserError('Épisode introuvable'), { status: 404 });
+    return sendAudio(req, res, podcasts.audioFile(user.id, episode.id));
   }
   // Historique de lecture : propre au profil. Un administrateur qui consulte un autre profil n'y a pas accès.
   if (route === 'GET /api/history') return send(res, 200, profile.history);
@@ -1635,6 +1733,7 @@ const server = http.createServer(async (req, res) => {
       return await requestLang.run(lang, () => api(req, res, url));
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Méthode non permise');
+    if (url.pathname.startsWith('/balado/')) return servePodcastFeed(req, res, url);
     return serveStatic(req, res, url);
   } catch (error) {
     if (!(error instanceof UserError)) console.error(error);

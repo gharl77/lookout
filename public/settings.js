@@ -1909,6 +1909,26 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         h('button', { class: 'btn primary', onClick: close }, 'Compris'))], { cls: 'dialog wide' });
   }
 
+  /** Marche à suivre pour la clé des voix du balado (Google Cloud Text-to-Speech), avec les pages où la faire. */
+  function ttsHelp() {
+    const STEPS = [
+      "Ouvrez console.cloud.google.com et choisissez un projet, ou créez-en un (par exemple « Lookout »). La facturation doit y être activée : Google l'exige même pour la part gratuite.",
+      "Activez « Cloud Text-to-Speech API » (premier bouton ci-dessous, puis « Activer »).",
+      "Dans « Identifiants » → « Créer des identifiants » → « Clé API », créez une clé (deuxième bouton ci-dessous).",
+      "Modifiez la clé : sous « Restrictions d'API », choisissez « Restreindre la clé » et cochez seulement « Cloud Text-to-Speech API ». Enregistrez.",
+      "Copiez la clé dans le champ « Clé Google Text-to-Speech », puis enregistrez les clés partagées.",
+    ];
+    const link = (href, label) => h('a', { class: 'btn', href, target: '_blank', rel: 'noopener noreferrer' }, icon('open'), label);
+    openDialog((close) => [h('h3', {}, 'Obtenir une clé Google Text-to-Speech'),
+      h('ol', { class: 'steps' }, STEPS.map((step) => h('li', {}, step))),
+      h('p', {}, "Le balado utilise les voix « Chirp 3 HD », facturées au caractère : un épisode de dix minutes en compte environ 9 000. La grille de Google donne le tarif et la part gratuite du mois."),
+      h('div', { class: 'actions' },
+        link('https://console.cloud.google.com/apis/library/texttospeech.googleapis.com', 'Activer l’API'),
+        link('https://console.cloud.google.com/apis/credentials', 'Créer la clé'),
+        link('https://cloud.google.com/text-to-speech/pricing', 'Tarifs'),
+        h('button', { class: 'btn primary', onClick: close }, 'Compris'))], { cls: 'dialog wide' });
+  }
+
   // --- Clés d'API partagées (administrateur) ---
   let sharedNote = null;
   /** Ce que la clé Anthropic partagée a coûté ce mois-ci et le mois dernier, par profil. */
@@ -1934,7 +1954,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     // À l'ouverture de la rubrique : état à jour des clés et de la dépense (une fois par ouverture des réglages).
     if (!keysFresh) { keysFresh = true; api('/api/shared-keys').then((fresh) => { app.sharedKeys = fresh; policyDraft = null; if (ui.tab === 'keys') render(); }).catch(() => {}); }
     const API_KEYS = [['tomtomKey', 'Clé TomTom', 'Trajets avec circulation'], ['apiSportsKey', 'Clé API-Sports', 'Ligues API-Sports'],
-      ['tmdbKey', 'Clé TMDB', 'Films de la section Sorties'], ['anthropicKey', 'Clé Anthropic', 'Résumé par courriel — facturé à l’usage']];
+      ['tmdbKey', 'Clé TMDB', 'Films de la section Sorties'], ['anthropicKey', 'Clé Anthropic', 'Résumé par courriel — facturé à l’usage'],
+      ['googleTtsKey', 'Clé Google Text-to-Speech', 'Voix du balado — facturé à l’usage']];
     const GOOGLE_KEYS = [['googleClientId', 'Identifiant client', 'Fourni par Google Cloud'], ['googleClientSecret', 'Secret client', 'Fourni par Google Cloud']];
     const MAIL_KEYS = [['smtpHost', 'Serveur', 'ex. smtp.fournisseur.com'], ['smtpPort', 'Port', '587 (STARTTLS) ou 465 (TLS)'], ['smtpUser', "Nom d'utilisateur", 'Souvent votre adresse'],
       ['smtpPassword', 'Mot de passe', "Mot de passe d'application"], ['smtpFrom', "Adresse d'expédition", 'ex. lookout@votredomaine.com']];
@@ -1966,14 +1987,16 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     sharedNote = null;   // affiché une seule fois
     const rows = (list) => list.map(([key, label]) => line(label, inputs.get(key).box));
     return h('form', { novalidate: true, onSubmit: save },
-      group("Clés d'API", rows(API_KEYS),
+      group("Clés d'API", [...rows(API_KEYS),
+        h('div', { class: 'line' }, h('span', { class: 'lbl' }, 'Clé Google Text-to-Speech : marche à suivre'),
+          h('button', { class: 'info-btn', type: 'button', title: 'Comment obtenir une clé Google Text-to-Speech', 'aria-label': 'Comment obtenir une clé Google Text-to-Speech', onClick: ttsHelp }, 'i'))],
         "Elles servent aux profils qui n'ont pas saisi la leur. Aucune ne donne accès à vos données : TomTom, API-Sports et TMDB puisent seulement dans votre quota gratuit. Une fois enregistrées, elles ne sont plus affichées à personne. Videz un champ pour retirer la clé."),
-      group('Qui peut utiliser la clé Anthropic', [
+      group('Qui peut utiliser les clés facturées à l’usage', [
         line('Administrateurs', h('span', { class: 'sub-line' }, 'Toujours')),
         others.map((u) => line(u.name, h('input', { class: 'switch', type: 'checkbox', role: 'switch', checked: policyDraft.anthropicUsers.includes(u.id), 'aria-label': u.name,
           onChange: (e) => { policyDraft.anthropicUsers = e.target.checked ? [...policyDraft.anthropicUsers, u.id] : policyDraft.anthropicUsers.filter((id) => id !== u.id); } }))),
         line('Modèle le plus coûteux permis', select(policyDraft, 'anthropicMaxModel', SUMMARY_MODELS, { label: 'Modèle le plus coûteux permis' })),
-      ], "La clé Anthropic est la seule facturée à l'usage : chaque résumé du jour vous est compté. Les autres profils n'y ont droit que si vous les cochez ici, et jamais au-delà du modèle choisi. Un profil qui saisit sa propre clé n'est pas concerné."),
+      ], "Les clés Anthropic et Google Text-to-Speech sont les seules facturées à l'usage : chaque résumé et chaque balado vous sont comptés. Les autres profils n'y ont droit que si vous les cochez ici, et jamais au-delà du modèle choisi. Un profil qui saisit sa propre clé Anthropic n'est pas concerné."),
       usageGroup(),
       group('Connexion Google (application)', [
         ...rows(GOOGLE_KEYS),

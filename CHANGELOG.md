@@ -2,6 +2,32 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.11
+
+### Français
+
+**Balado**
+
+- Deux animateurs vous racontent des articles gardés, comme une émission : bouton *Balado* de *À lire plus tard*, ou menu du
+  compte. On coche jusqu'à dix articles, on choisit la durée (5, 10 ou 20 minutes) et deux voix ; Claude écrit le dialogue, qui
+  s'en tient aux articles, et les voix Google en français canadien (anglais américain si l'interface est en anglais) l'enregistrent.
+- Chaque épisode s'écoute dans Lookout, se télécharge et montre sa transcription : un clic sur l'heure d'une réplique y fait sauter
+  l'écoute. Les quinze derniers sont gardés.
+- Un fil privé (adresse secrète, remplaçable) les apporte dans Apple Podcasts, Overcast ou une autre app de balados.
+- Nouvelle clé partagée *Google Text-to-Speech*, réservée aux mêmes profils que la clé Anthropic, avec sa marche à suivre (bouton **i**).
+
+### English
+
+**Podcast**
+
+- Two hosts talk you through kept articles, like a show: the *Podcast* button in *Read later*, or the account menu. Tick up to ten
+  articles, choose the length (5, 10 or 20 minutes) and two voices; Claude writes the conversation, which sticks to the articles,
+  and Google's American English voices (Canadian French when the interface is in French) record it.
+- Each episode plays in Lookout, can be downloaded and shows its transcript: clicking a line's time jumps playback there. The last
+  fifteen are kept.
+- A private feed (secret, replaceable address) brings them to Apple Podcasts, Overcast or another podcast app.
+- New *Google Text-to-Speech* shared key, for the same profiles as the Anthropic key, with its how-to (**i** button).
+
 ## 2026.12.10
 
 ### Français

@@ -113,19 +113,31 @@ in a section keeps its own.
 | TomTom | Commutes with traffic | Every profile |
 | API-Sports | API-Sports leagues | Every profile |
 | TMDB | Movies in the Releases section | Every profile |
-| Anthropic | Email summary, article summary and translation | Administrators, and the profiles you tick |
+| Anthropic | Email summary, article summary and translation, podcast conversation | Administrators, and the profiles you tick |
+| Google Text-to-Speech | [Podcast](guide.md#podcast) voices | Administrators, and the profiles you tick |
 
 Saved keys are no longer shown to anyone, not even an administrator. Clear a field to remove a key.
 
-**The Anthropic key is the only one billed per use.** That is why:
+**The Anthropic and Google Text-to-Speech keys are the only ones billed per use.** That is why:
 
-- other profiles may use it only if you tick them, one by one;
+- other profiles may use them only if you tick them, one by one (the same list for both);
 - you set the **most expensive model allowed**: a profile that asks for more gets that model;
 - the **Spending on the shared Anthropic key** block shows, per profile, the number of summaries and the
   estimated cost for the current month, and the previous month's total.
 
 The cost is an estimate, in US dollars, from public prices and the tokens actually used. Anthropic's invoice
 is authoritative.
+
+**Getting the Google Text-to-Speech key.** The **i** button next to the field opens these steps, with links to the right pages. In the [Google Cloud console](https://console.cloud.google.com/), with a
+project that has billing enabled:
+
+1. *APIs & Services → Library*: enable **Cloud Text-to-Speech API**.
+2. *APIs & Services → Credentials → Create credentials → API key*.
+3. Edit the key: under *API restrictions*, allow only *Cloud Text-to-Speech API*.
+4. Paste it under *Shared keys → Google Text-to-Speech key*.
+
+Lookout uses the *Chirp 3 HD* voices, billed per character: a ten-minute episode uses about 9,000. See
+[Google's price list](https://cloud.google.com/text-to-speech/pricing) for the rate and the monthly free share.
 
 ## Google sign-in for YouTube
 
@@ -235,7 +247,7 @@ something.
 | Image tag | Content |
 |---|---|
 | `latest` | Latest official release |
-| `2026.12.10` | A specific release |
+| `2026.12.11` | A specific release |
 | `test` | Development branch, to try things before a release |
 
 ## What the data folder holds
@@ -256,6 +268,7 @@ something.
 | `profiles/<id>/config.json` | The profile's settings, keys included |
 | `seen.json` | When each article was received (*New* label) |
 | `bindings.json` | Servers each token was used with (hashes only) |
+| `podcasts/<id>/` | The profile's podcasts: the last fifteen episodes (MP3 and transcript) and its private feed token |
 | `pages.json` | Watched pages: the text of each one's last reading (60,000 characters at most) and its last change; forgotten thirty days after its last reading |
 | `rules.json` | When each profile's automatic rules last ran |
 | `transit/` | Transit agencies' schedules: the downloaded GTFS archive (400 MB at most), its index and the prepared schedules of the chosen stops. What no profile uses any more is removed after a day. Can be deleted: everything is downloaded again |

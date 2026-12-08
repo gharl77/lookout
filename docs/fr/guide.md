@@ -15,6 +15,7 @@ voir [Sources et clés](sources.md).
 - [Lire les articles](#lire-les-articles)
 - [Recherche](#recherche)
 - [À lire plus tard](#à-lire-plus-tard)
+- [Balado](#balado)
 - [Historique de lecture](#historique-de-lecture)
 - [Règles automatiques](#règles-automatiques)
 - [Résumé par courriel](#résumé-par-courriel)
@@ -744,6 +745,32 @@ retirer le plus ancien. Le texte des articles gardés l'est aussi, quand leur si
 - **Android** : Lookout, installé sur l'écran d'accueil, figure parmi les apps de partage.
 
 ![La liste « À lire plus tard »](../images/fr/a-lire-plus-tard.jpg)
+
+## Balado
+
+Deux animateurs vous racontent des articles gardés, comme une émission : bouton *Balado* de la liste
+[À lire plus tard](#à-lire-plus-tard), ou menu de la pastille du compte.
+
+1. Cochez jusqu'à dix articles de la liste.
+2. Choisissez la durée (5, 10 ou 20 minutes) et les deux voix.
+3. *Créer l'épisode* : Claude écrit le dialogue, puis les voix de Google l'enregistrent. Comptez une à deux minutes ;
+   la fenêtre peut être fermée entre-temps.
+
+Le dialogue est vivant, mais il s'en tient à ce que disent les articles et nomme leur média. Un article en anglais est
+raconté en français (et l'inverse, si l'interface est en anglais). Les voix sont celles de Google en français canadien
+(en anglais américain si l'interface est en anglais).
+
+Chaque épisode s'écoute dans la fenêtre, se télécharge, et montre sa **transcription** : un clic sur l'heure d'une
+réplique y fait sauter l'écoute. Les quinze derniers épisodes sont gardés.
+
+**Dans une app de balados.** *Créer l'adresse du fil* copie l'adresse d'un fil privé : ajoutez-la dans Apple Podcasts
+(*Bibliothèque → ⋯ → Suivre une émission par URL*), Overcast ou une autre app. Chaque nouvel épisode y arrive, et
+s'écoute écran verrouillé ou en auto. Cette adresse suffit pour écouter vos épisodes : gardez-la pour vous, ou
+remplacez-la par *Nouvelle adresse*, qui rend l'ancienne inutilisable. Votre app de balados doit pouvoir joindre votre
+serveur Lookout (par son adresse publique ou votre réseau).
+
+Il faut une clé Anthropic (la vôtre, ou celle partagée par un administrateur) et la clé **Google Text-to-Speech**
+qu'un administrateur saisit dans *Réglages → Clés partagées*. Les deux sont facturées à l'usage.
 
 ## Historique de lecture
 

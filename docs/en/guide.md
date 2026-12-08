@@ -15,6 +15,7 @@ the [administration guide](administration.md); for external services and their k
 - [Reading articles](#reading-articles)
 - [Search](#search)
 - [Read later](#read-later)
+- [Podcast](#podcast)
 - [Reading history](#reading-history)
 - [Automatic rules](#automatic-rules)
 - [Email summary](#email-summary)
@@ -713,6 +714,32 @@ filters → Save a page from elsewhere*):
 - **Android**: Lookout, installed on the home screen, is among the share apps.
 
 ![The “Read later” list](../images/en/a-lire-plus-tard.jpg)
+
+## Podcast
+
+Two hosts talk you through kept articles, like a show: the *Podcast* button in the [Read later](#read-later) list, or
+the account badge menu.
+
+1. Tick up to ten articles from the list.
+2. Choose the length (5, 10 or 20 minutes) and the two voices.
+3. *Create the episode*: Claude writes the conversation, then Google's voices record it. Allow a minute or two; you can
+   close the window meanwhile.
+
+The conversation is lively, but it sticks to what the articles say and names their outlet. An article in French is told
+in English when the interface is in English (and the other way round). The voices are Google's American English ones
+(Canadian French when the interface is in French).
+
+Each episode plays in the window, can be downloaded, and shows its **transcript**: clicking a line's time jumps playback
+there. The last fifteen episodes are kept.
+
+**In a podcast app.** *Create the feed address* copies the address of a private feed: add it to Apple Podcasts
+(*Library → ⋯ → Follow a Show by URL*), Overcast or another app. Each new episode shows up there and plays with the
+screen locked or in the car. This address is enough to listen to your episodes: keep it to yourself, or replace it with
+*New address*, which makes the old one useless. Your podcast app must be able to reach your Lookout server (through its
+public address or your network).
+
+It needs an Anthropic key (your own, or the one an administrator shares) and the **Google Text-to-Speech** key an
+administrator enters under *Settings → Shared keys*. Both are billed per use.
 
 ## Reading history
 

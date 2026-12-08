@@ -1,7 +1,7 @@
 # Lookout
 
 [![Image Docker](https://github.com/gharl77/lookout/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/lookout/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.12.10-blue)
+![Version](https://img.shields.io/badge/version-2026.12.11-blue)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 ![Plateformes](https://img.shields.io/badge/plateformes-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
@@ -25,6 +25,7 @@ ordre, leur taille, leurs sources — sans rien écrire dans un fichier.
 - L'essentiel : les nouvelles dont le plus de médias parlent, tirées de vos propres fils, sans intelligence artificielle ; la couverture complète de chacune, média par média (et, avec une clé Anthropic, ce que chacun ajoute) ; à écouter l'une après l'autre, par la voix de l'appareil
 - Infolettres lues comme des articles, sans pixels espions ; pages suivies, pour être prévenu quand un prix ou une disponibilité change ; sites sans fil suivis par la liste d’articles qu’ils publient pour Google Actualités, ou par leurs liens ; règles automatiques qui gardent, marquent comme lu ou annoncent les articles qui contiennent vos mots
 - Lecteur d'article intégré (texte, images, écoute, traduction et résumé), recherche dans tous les articles et les agendas, liste « À lire plus tard » lisible sans connexion (une page de n'importe quel site s'y garde, même depuis un iPhone), historique de lecture, filtres et mots-clés suivis
+- Balado : deux animateurs racontent les articles choisis (Claude écrit le dialogue, voix Google fr-CA), à écouter dans Lookout ou dans une app de balados par un fil privé
 - Agenda (iCal, CalDAV, Home Assistant) au mois, avec rappels, réunions en ligne, ajout de rendez-vous et heure de partir ; Home Assistant en direct (états, commandes, listes, caméras, courbes), Bourse et devises, classements et meneurs de vos ligues, pannes et événements de pointe d'Hydro-Québec
 - Transport en commun : les prochains passages à vos arrêts, en temps réel quand la société le publie (STM, OC Transpo, TransLink…) ; Wikipédia du jour ; recherche web avec des raccourcis comme « !yt » ou « !w »
 - Liens et état de vos services, mesures (Prometheus, Pi-hole, Portainer, MySpeed), médias (Sonarr, Radarr, Bookshelf, Emby, Jellyfin, Seerr), souvenirs (Immich), images et caméras, notes et listes avec échéances, courriels non lus
@@ -175,7 +176,7 @@ Le conteneur tourne avec l'UID/GID `1000:1000` et doit pouvoir écrire dans `/da
 | Étiquette | Description |
 |---|---|
 | `latest` | Dernière construction de la branche `main` |
-| `2026.12.10` | Une version précise |
+| `2026.12.11` | Une version précise |
 | `test` | Branche de développement, pour essayer avant une version |
 
 Les images sont construites pour `linux/amd64` et `linux/arm64`.
