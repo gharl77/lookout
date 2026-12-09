@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { fetchFeeds, fetchJSONAPI } from '../lib/feeds.js';
+import { fetchFeeds, fetchJSONAPI, parseFeed } from '../lib/feeds.js';
 import { decodeEntities, plain, plainTitle, parseDate, fetchJSON } from '../lib/util.js';
 import { Seen } from '../lib/seen.js';
 import { articleAddress, articleKeys } from '../public/shared.js';
@@ -30,6 +30,15 @@ test('liens : apostrophe, relatifs, base du site ou xml:base', async (t) => {
   const feed = (await fetchFeeds([source(`${base}/rss`)])).articles;
   assert.deepEqual(feed.map((a) => a.link), ['https://journal.test/nouvelles/3', null]);
   assert.equal(feed[0].image, 'https://journal.test/img/3.jpg');
+});
+
+test('liens relatifs d’un fil protégé : le mot de passe de son adresse n’y passe pas', () => {
+  const given = source('https://bob:hunter2@feeds.test/rss');
+  const xml = parseFeed(rss('<item><title>A</title><guid>a</guid><link>/post/1</link><enclosure url="/a.mp3" type="audio/mpeg"/><itunes:image href="/a.jpg"/></item><item><title>B</title><guid>b</guid><link>https://moi:ok@ailleurs.test/b</link></item>'), given).articles;
+  assert.deepEqual(xml.map((a) => [a.link, a.audio ?? null, a.image]), [['https://feeds.test/post/1', 'https://feeds.test/a.mp3', 'https://feeds.test/a.jpg'], ['https://moi:ok@ailleurs.test/b', null, null]]);
+  const json = parseFeed(JSON.stringify({ version: 'https://jsonfeed.org/version/1.1', items: [{ id: 'a', url: '/a', title: 'Un', image: '/i.png' }] }), given).articles;
+  assert.deepEqual(json.map((a) => [a.link, a.image]), [['https://feeds.test/a', 'https://feeds.test/i.png']]);
+  assert.ok(!JSON.stringify([xml, json].map((list) => list.map(({ legacy, ...a }) => a))).includes('hunter2'));
 });
 
 test('textes : entités, balises d’un titre, contenu démesuré', () => {

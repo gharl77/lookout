@@ -729,7 +729,10 @@ The script is lively, but it sticks to what the articles say and names their out
 English when the interface is in English (and the other way round).
 
 Each episode plays in the window, can be downloaded, and shows its **transcript**: clicking a line's time jumps playback
-there.
+there. It also has **chapters**, one per article: the *Chapters* button lists them, and the next and previous track
+keys (headphones, lock screen) move between them. Podcast apps show them too. The **speed** (1× to 2×) is kept from one
+episode to the next, and playback **resumes** where you left off. A notification announces each ready episode
+(*Settings → Notifications*, “Podcast episodes ready”).
 
 **Settings → Podcast** holds the rest:
 
@@ -739,7 +742,8 @@ there.
   (a week, a month, three months or always, sixty at most).
 - **Daily summary podcast**: on each day ticked in the [email summary](#email-summary), at its time, an episode tells
   the articles behind the day's points, with the summary's sections and your podcast preferences. It is made even when
-  the email is off; when the email goes out too, the podcast reuses its content instead of paying for it twice.
+  the email is off; when the email goes out too, the podcast reuses its content instead of paying for it twice. The show
+  opens with today's weather, your appointments, your to-dos and any peak event, taken from your sections.
 - **In a podcast app**: *Create the feed address* copies the address of a private feed; add it to Apple Podcasts
   (*Library → ⋯ → Follow a Show by URL*), Overcast or another app. Each new episode shows up there and plays with the
   screen locked or in the car. This address is enough to listen to your episodes: keep it to yourself, or replace it

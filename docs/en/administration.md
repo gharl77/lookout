@@ -123,7 +123,9 @@ Saved keys are no longer shown to anyone, not even an administrator. Clear a fie
 - other profiles may use them only if you tick them, one by one (the same list for both);
 - you set the **most expensive model allowed**: a profile that asks for more gets that model;
 - the **Spending on the shared Anthropic key** block shows, per profile, the number of summaries and the
-  estimated cost for the current month, and the previous month's total.
+  estimated cost for the current month, and the previous month's total;
+- the **Spending on the podcast’s Google voices** block does the same for the characters sent to Google (episodes and
+  voice tries), at the public price of US$30 per million; Google gives the first million every month.
 
 The cost is an estimate, in US dollars, from public prices and the tokens actually used. Anthropic's invoice
 is authoritative.
@@ -247,7 +249,7 @@ something.
 | Image tag | Content |
 |---|---|
 | `latest` | Latest official release |
-| `2026.12.12` | A specific release |
+| `2026.12.13` | A specific release |
 | `test` | Development branch, to try things before a release |
 
 ## What the data folder holds
@@ -324,7 +326,9 @@ The last three are never cleaned up automatically: delete them when you no longe
 - **Article reader**: it never opens an address on the local network, even when reached through a redirect.
 - **Notifications**: delivery addresses are limited to the services of Apple, Google, Mozilla and Microsoft.
   A subscription is tied to the device's session and disappears with it.
-- **Extra gate**: `LOOKOUT_PASSWORD` adds HTTP Basic authentication in front of everything else.
+- **Extra gate**: `LOOKOUT_PASSWORD` adds HTTP Basic authentication in front of everything else. After twenty wrong
+  tries, an address (or an IPv6 /64 block) waits five minutes. The podcast's private feed is behind it too: give that
+  name and password to the podcast app.
 
 Do not publish Lookout directly on the Internet without HTTPS.
 

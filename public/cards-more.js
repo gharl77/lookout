@@ -133,7 +133,7 @@ export function metricsView(section, payload) {
     const value = h('div', { class: 'metric-value' }, said, raw(shown));
     if (item.display === 'gauge' && Number.isFinite(m.value)) {
       const span = item.max - item.min || 1, at = Math.max(0, Math.min(100, ((m.value - item.min) / span) * 100)), mark = (limit) => limit !== null && limit > item.min && limit < item.max && h('i', { class: 'mark', style: { left: `${(((limit - item.min) / span) * 100).toFixed(1)}%` } });
-      return h('div', { class: `metric is-${state}` }, head, value, h('div', { class: 'gauge', role: 'meter', 'aria-valuenow': String(m.value), 'aria-valuemin': String(item.min), 'aria-valuemax': String(item.max), 'aria-valuetext': raw(shown), 'aria-label': raw(name) }, h('i', { class: 'fill', style: { width: `${at.toFixed(1)}%` } }), mark(item.warn), mark(item.alert)), m.detail && h('small', {}, raw(m.detail)));
+      return h('div', { class: `metric is-${state}` }, head, value, h('div', { class: 'gauge', role: 'meter', 'aria-valuenow': String(m.value), 'aria-valuemin': String(item.min), 'aria-valuemax': String(item.max), 'aria-valuetext': String(shown), 'aria-label': raw(name) }, h('i', { class: 'fill', style: { width: `${at.toFixed(1)}%` } }), mark(item.warn), mark(item.alert)), m.detail && h('small', {}, raw(m.detail)));
     }
     return h('div', { class: `metric is-${state}` }, head, value, item.display === 'curve' && m.curve && sparkline(m.curve, { tone: `is-${state}`, limits: [item.alert].filter((x) => x !== null && Math.abs(x - m.value) < 4 * (Math.max(...m.curve.map(([, y]) => y)) - Math.min(...m.curve.map(([, y]) => y)) || 1)), label: t('Les vingt-quatre dernières heures') }), m.detail && h('small', { title: raw(m.detail) }, raw(m.detail)));
   });

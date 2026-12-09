@@ -191,3 +191,22 @@ test('limites : une liste pleine garde ce qui reste à faire ; une longue adress
   const [links, image, notes] = normalize({ sections: [{ kind: 'links', links: { items: [{ url, checkURL: url }] } }, { kind: 'image', image: { items: [{ url, link: url }] } }, { kind: 'notes', notes: { items: list, text: 'y'.repeat(30000) } }] }).sections;
   assert.deepEqual([links.links.items[0].url, links.links.items[0].checkURL, image.image.items[0].link, notes.notes.items.length, notes.notes.text.length], [url, url, url, LIMITS.notes, LIMITS.note]);
 });
+
+test('limites : une section répétée ne compte qu’une fois ; sections, pages et listes sont bornées', () => {
+  const notes = newSection('notes', { id: 'n1' });
+  assert.deepEqual(normalize({ sections: Array.from({ length: 1000 }, () => notes) }).sections.map((s) => s.id), ['n1']);
+  assert.equal(normalize({ sections: Array.from({ length: LIMITS.sections + 50 }, () => ({ kind: 'notes' })) }).sections.length, LIMITS.sections);
+  const pages = Array.from({ length: LIMITS.tabs + 50 }, (_, i) => ({ id: `p${i % (LIMITS.tabs + 10)}`, name: `Page ${i}` }));
+  const config = normalize({ pages, sections: [{ kind: 'notes', page: `p${LIMITS.tabs + 5}` }, { kind: 'notes', page: 'p3' }] });
+  assert.equal(config.pages.length, LIMITS.tabs);
+  assert.deepEqual(config.sections.map((s) => s.page), ['p0', 'p3'], 'une page retirée renvoie à la première');
+  const many = (n, make) => Array.from({ length: n }, (_, i) => make(i));
+  const [feed, commute, sports, standings] = normalize({ sections: [
+    { kind: 'feed', feed: { sources: [null, ...many(LIMITS.feeds + 5, (i) => ({ url: `https://f${i}.test/` }))] } },
+    { kind: 'commute', commute: { routes: many(LIMITS.routes + 5, (i) => ({ name: `r${i}` })) } },
+    { kind: 'sports', sports: { leagues: many(LIMITS.leagues + 5, (i) => ({ name: `l${i}`, path: 'hockey/nhl' })) } },
+    { kind: 'standings', standings: { leagues: [null, { name: 'LCF', path: 'football/cfl' }] } }] }).sections;
+  assert.deepEqual([feed.feed.sources.length, commute.commute.routes.length, sports.sports.leagues.length], [LIMITS.feeds, LIMITS.routes, LIMITS.leagues]);
+  assert.ok(feed.feed.sources.every((x) => typeof x.id === 'string' && x.enabled === true) && commute.commute.routes[0].mode === 'driving');
+  assert.deepEqual(standings.standings.leagues.map((x) => [x.provider, x.path, x.teams]), [['cfl', 'cfl', []]]);
+});

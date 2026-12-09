@@ -339,7 +339,7 @@ const FEED = { sources: [], layout: 'list', ordering: 'balanced', showImages: tr
 export const GLANCE_ITEMS = [['weather', 'Météo'], ['commute', 'Premier trajet'], ['event', 'Prochain rendez-vous'], ['game', 'Match d’une équipe suivie'], ['peak', 'Événement de pointe'], ['outage', 'Panne de courant'], ['service', 'Service qui ne répond pas'], ['task', 'Échéances du jour']];
 /** Sortes de notifications : [code, nom]. Chaque appareil peut refuser celles qu'il ne veut pas. */
 export const NOTICE_KINDS = [['alert', 'Alertes météo'], ['rain', 'Pluie ou neige qui approche'], ['event', 'Rendez-vous'], ['task', 'Échéances des listes'], ['commute', 'Trajets'], ['hydro', 'Pannes et événements de pointe'], ['service', 'Services surveillés'], ['measure', 'Mesures'],
-  ['match', 'Début et fin des matchs'], ['goal', 'Buts'], ['top', 'Grandes nouvelles'], ['article', 'Nouveaux articles'], ['keyword', 'Mots-clés suivis'], ['show', 'Épisodes des séries suivies'], ['gas', 'Prix de l’essence'], ['page', 'Pages qui changent'], ['brief', 'Résumé du matin']];
+  ['match', 'Début et fin des matchs'], ['goal', 'Buts'], ['top', 'Grandes nouvelles'], ['article', 'Nouveaux articles'], ['keyword', 'Mots-clés suivis'], ['show', 'Épisodes des séries suivies'], ['gas', 'Prix de l’essence'], ['page', 'Pages qui changent'], ['brief', 'Résumé du matin'], ['podcast', 'Épisodes de balado prêts']];
 /** Quand une carte s'affiche : toujours, seulement quand elle a quelque chose à dire, ou certains jours à certaines heures. */
 const WHEN = { mode: 'always', start: '06:00', end: '09:30', days: [1, 2, 3, 4, 5] };
 /** Types de section qui savent dire s'ils ont quelque chose à signaler. */
@@ -892,7 +892,8 @@ const OWN = { links: LINKS, image: IMAGE, notes: NOTES, mail: MAIL, hydro: HYDRO
 /** Intervalles offerts pour une image, en secondes. */
 export const IMAGE_SECONDS = [10, 30, 60, 300, 900, 3600];
 /** Ce qu'une section peut contenir au plus. L'interface s'arrête là et le dit : rien ne se perd sans un mot. */
-export const LIMITS = { bangs: 30, pages: 20, links: 60, images: 20, notes: 500, noteItem: 300, note: 20000, mailboxes: 8, entities: 60, symbols: 40, places: 6, services: 8, metrics: 40, shows: 60, labels: 8, rules: 30, stops: 8 };
+export const LIMITS = { bangs: 30, pages: 20, links: 60, images: 20, notes: 500, noteItem: 300, note: 20000, mailboxes: 8, entities: 60, symbols: 40, places: 6, services: 8, metrics: 40, shows: 60, labels: 8, rules: 30, stops: 8,
+  sections: 200, tabs: 100, feeds: 2000, routes: 30, leagues: 60 };   // sections et onglets : bornes de sûreté, bien au-delà d'un usage réel
 /** Sections dont les données sont des articles (L'essentiel à part) : fils, API JSON, et dossiers d'infolettres. */
 export const articleSection = (s) => s.kind === 'feed' || s.kind === 'api' || (s.kind === 'mail' && s.mail?.letters === true);
 /** Une règle automatique : des mots, une section (ou tous les fils), et ce qu'on fait des articles qui les contiennent. */
@@ -1253,7 +1254,7 @@ export function removePageFrom(config, id) {
 }
 
 /** Ligues d'une section, complétées. La LCF passait par ESPN, qui ne la suit plus : elle passe par son propre fil. */
-const leagues = (list) => (Array.isArray(list) ? list : []).map((x) => ({ ...league('', ''), ...x, teams: Array.isArray(x.teams) ? x.teams : [] }))
+const leagues = (list) => items(list, () => league('', ''), LIMITS.leagues).map((x) => ({ ...x, teams: Array.isArray(x.teams) ? x.teams : [] }))
   .map((x) => ((x.provider ?? 'espn') === 'espn' && /^\/?football\/cfl\/?$/i.test(String(x.path).trim()) ? { ...x, provider: 'cfl', path: 'cfl' } : x));
 
 /** Complète une configuration (importée ou ancienne) avec les valeurs par défaut manquantes. */
@@ -1262,10 +1263,13 @@ export function normalize(input) {
   const config = { version: 1, general: { ...GENERAL, ...(input.general ?? {}) }, pages: [], sections: [] };
   delete config.general.openLinksInBackground;   // ancien réglage, sans effet
   // Pages : au moins une, chacune avec un identifiant et un nom.
+  const pageIDs = new Set();
   for (const p of Array.isArray(input.pages) ? input.pages : []) {
-    if (p && typeof p.id === 'string' && p.id && !config.pages.some((x) => x.id === p.id)) config.pages.push({ id: p.id, name: String(p.name ?? '').slice(0, 40) });
+    if (pageIDs.size >= LIMITS.tabs) break;
+    const id = p && typeof p.id === 'string' ? p.id.slice(0, 100) : '';
+    if (id && !pageIDs.has(id)) { pageIDs.add(id); config.pages.push({ id, name: String(p.name ?? '').slice(0, 40) }); }
   }
-  if (!config.pages.length) config.pages.push(newPage('Accueil'));
+  if (!config.pages.length) { config.pages.push(newPage('Accueil')); pageIDs.add(config.pages[0].id); }
   // Intervalle de mise à jour : toujours une valeur offerte dans les réglages (30 minutes sinon).
   if (!REFRESH_CHOICES.includes(config.general.refreshMinutes)) config.general.refreshMinutes = 30;
   if (!TEXT_SIZES[config.general.textSize]) config.general.textSize = 'normal';
@@ -1279,10 +1283,16 @@ export function normalize(input) {
   config.general.searchURL = String(config.general.searchURL ?? '').trim().slice(0, 2000);
   config.general.bangs = items(config.general.bangs, () => searchBang(), LIMITS.bangs).map((x) => ({ id: x.id, bang: String(x.bang ?? '').replace(/^!+/, '').replace(/\s+/g, '').toLowerCase().slice(0, 30),
     name: String(x.name ?? '').slice(0, 80), url: String(x.url ?? '').trim().slice(0, 2000) }));
+  // Un identifiant répété ne donne pas une seconde copie de la section : une requête minuscule ferait sinon une configuration énorme.
+  const sectionIDs = new Set();
   for (const raw of input.sections) {
+    if (sectionIDs.size >= LIMITS.sections) break;
     if (!raw || !KINDS[raw.kind]) continue;
+    const id = raw.id ? String(raw.id).slice(0, 100) : uuid();
+    if (sectionIDs.has(id)) continue;
+    sectionIDs.add(id);
     const s = newSection(raw.kind, { ...raw });
-    s.id = raw.id || uuid();
+    s.id = id;
     // Intervalle absent (configuration d'avant cette option) ou invalide : celui du type de section.
     if (s.refreshMinutes !== 0 && !REFRESH_CHOICES.includes(s.refreshMinutes)) s.refreshMinutes = KIND_REFRESH[s.kind];
     if (!Number.isInteger(s.column) || s.column < -1 || s.column > 3) s.column = -1;
@@ -1293,7 +1303,7 @@ export function normalize(input) {
     s.when.days = weekDays(s.when.days, WHEN.days);
     s.feed = { ...FEED, ...(raw.feed ?? {}) };
     if (!['newest', 'balanced', 'covered'].includes(s.feed.ordering)) s.feed.ordering = FEED.ordering;
-    s.feed.sources = (s.feed.sources ?? []).map((x) => ({ ...feedSource('', ''), ...x }));
+    s.feed.sources = items(s.feed.sources, () => feedSource('', ''), LIMITS.feeds);
     s.weather = { ...WEATHER, ...(raw.weather ?? {}) };
     s.weather.places = items(s.weather.places, () => ({ id: uuid(), name: '', latitude: null, longitude: null }), LIMITS.places).filter(placed);
     for (const x of s.weather.places) texts(x, ['name'], 120);
@@ -1303,7 +1313,7 @@ export function normalize(input) {
     for (const key of ['alertStart', 'alertEnd']) s.commute[key] = clockTime(s.commute[key], COMMUTE[key]);
     s.commute.alertDays = weekDays(s.commute.alertDays, COMMUTE.alertDays);
     s.commute.alertExtra = Math.min(60, Math.max(5, Math.round(Number(s.commute.alertExtra)) || COMMUTE.alertExtra));
-    s.commute.routes = (s.commute.routes ?? []).map((x) => ({ ...commuteRoute(), ...x }));
+    s.commute.routes = items(s.commute.routes, () => commuteRoute(), LIMITS.routes);
     s.sports = { ...SPORTS, ...(raw.sports ?? {}) };
     s.sports.leagues = leagues(s.sports.leagues);
     s.api = { ...API, ...(raw.api ?? {}) };
@@ -1343,14 +1353,14 @@ export function normalize(input) {
     if (!['', '1d', '1mo'].includes(s.stocks.curve)) s.stocks.curve = '1d';
     s.stocks.symbols = (Array.isArray(s.stocks.symbols) ? s.stocks.symbols : []).filter((x) => x && typeof x === 'object').map((x) => ({ ...stockSymbol(), ...x })).slice(0, LIMITS.symbols);
     ownOptions(s, raw);
-    if (!config.pages.some((p) => p.id === s.page)) s.page = config.pages[0].id;   // page inconnue ou supprimée
+    if (!pageIDs.has(s.page)) s.page = config.pages[0].id;   // page inconnue ou supprimée
     config.sections.push(s);
   }
   // Règles automatiques. Celle d'une section disparue ne s'étend pas à tous les fils : elle s'arrête.
   config.general.rules = items(config.general.rules, () => articleRule(), LIMITS.rules).map((r) => ({ id: r.id, words: String(r.words ?? '').slice(0, 300),
     section: typeof r.section === 'string' ? r.section.slice(0, 100) : '', keep: r.keep === true, label: String(r.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 30),
     read: r.read === true, notify: r.notify === true, enabled: r.enabled !== false, created: Number(r.created) || 0 }));
-  for (const r of config.general.rules) if (r.section && !config.sections.some((s) => s.id === r.section)) Object.assign(r, { section: '', enabled: false });
+  for (const r of config.general.rules) if (r.section && !sectionIDs.has(r.section)) Object.assign(r, { section: '', enabled: false });
   // Résumé par courriel. Une ancienne carte « Résumé du jour » est convertie en ces réglages, puis disparaît.
   const legacy = input.sections.find((raw) => raw?.kind === 'summary');
   const digest = { ...DIGEST, ...(input.digest && typeof input.digest === 'object' ? input.digest : legacy ? digestFromLegacy(legacy, config.sections) : {}) };

@@ -10,7 +10,7 @@ import { Backups, latestBackup } from '../lib/backups.js';
 import { DamagedFile, UnreadableFile, inaccessible, restrict, writeJSON } from '../lib/files.js';
 import { ReadState, dayNumber } from '../lib/read-state.js';
 import { Limiter } from '../lib/limiter.js';
-import { newSection, calendarSource } from '../public/shared.js';
+import { newSection, calendarSource, watchedPage } from '../public/shared.js';
 
 const folder = (t) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lookout-comptes-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true })); return dir; };
 const PASSWORD = 'un-mot-de-passe';
@@ -168,6 +168,23 @@ test('limiteur : l’attente finit, et la mémoire reste bornée', () => {
   assert.ok(limiter.size <= 11);
 });
 
+test('limiteur : un flot de clés jetables ne lève pas une attente en cours', () => {
+  const limiter = new Limiter({ window: 1000, lock: 500, max: 10 });
+  limiter.take([['*|alex', 1]], 0);
+  for (let i = 0; i < 50; i++) limiter.take([[`m${i}|mcp`, 20]], 1 + i);
+  assert.ok(limiter.size <= 11);
+  assert.equal(limiter.locked([['*|alex']], 100), true);
+  assert.equal(limiter.take([['*|alex', 1]], 100), false);
+});
+
+test('connexion : les essais d’un nom ne s’oublient pas sous un flot de clés MCP', async (t) => {
+  const { dir } = installation(t, { backup: false }), accounts = new Accounts(dir);
+  for (let i = 0; i < 30; i++) await accounts.login('Alex', 'faux', `10.0.${i}.1`).catch(() => {});
+  await assert.rejects(accounts.login('Alex', PASSWORD, '10.1.0.1'), (e) => e.status === 429);
+  for (let i = 0; i < 5100; i++) { try { accounts.mcpKeyOwner('x', `10.2.${i >> 8}.${i & 255}`); } catch { /* clé inconnue */ } }
+  await assert.rejects(accounts.login('Alex', PASSWORD, '10.1.0.2'), (e) => e.status === 429);
+});
+
 test('copie de profil : ni courriel, ni clé, ni prénom de l’autre', async (t) => {
   const { dir, admin } = installation(t), accounts = new Accounts(dir);
   const config = structuredClone(accounts.profile(admin.id).config), feed = config.sections.find((s) => s.kind === 'feed');
@@ -284,6 +301,24 @@ test('une section déposée dans un profil s’y ajoute', (t) => {
   accounts.addSection(guest.id, newSection('feed', { title: 'Déposée' }));
   assert.equal(accounts.profile(guest.id).config.sections.length, before + 1);
   assert.equal(accounts.profile(admin.id).config.sections.some((s) => s.title === 'Déposée'), false);
+});
+
+test('pages suivies copiées : chaque copie a sa propre mémoire de la page', (t) => {
+  const { dir, admin } = installation(t, { backup: false }), accounts = new Accounts(dir), other = accounts.create({ name: 'Autre', password: PASSWORD });
+  const config = structuredClone(accounts.profile(admin.id).config);
+  const suivies = newSection('watch', { title: 'Suivies' });
+  suivies.watch.pages = [watchedPage('Prix', 'https://boutique.test/article')];
+  config.sections.push(suivies);
+  accounts.saveConfig(admin.id, config);
+  const ids = (id) => accounts.profile(id).config.sections.filter((s) => s.kind === 'watch').flatMap((s) => s.watch.pages.map((p) => p.id));
+  const [original] = ids(admin.id);
+  accounts.addSection(other.id, accounts.profile(admin.id).config.sections.at(-1));
+  assert.equal(ids(other.id).length, 1);
+  assert.notEqual(ids(other.id)[0], original);
+  accounts.copyProfile(admin.id, other.id);
+  assert.equal(ids(other.id).length, 1);
+  assert.notEqual(ids(other.id)[0], original);
+  assert.deepEqual(ids(admin.id), [original], 'l’original garde les siens');
 });
 
 const DAY = 24 * 3600e3;

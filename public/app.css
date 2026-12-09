@@ -1400,3 +1400,9 @@ kbd { display: inline-block; min-width: 1.7em; padding: 2px 6px; border-radius: 
 .dialog .podcast-line { color: var(--text); }
 .podcast-line .link-btn { font-variant-numeric: tabular-nums; color: var(--text3); margin-right: 6px; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; }
 .dialog .podcast-episode .error-text { color: var(--danger); }
+.podcast-speed { margin-left: auto; }
+.podcast-speed button { padding: 4px 9px; font-variant-numeric: tabular-nums; }
+.podcast-chapters { display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow: auto; }
+.podcast-chapter { display: flex; align-items: baseline; gap: 8px; text-align: left; padding: 5px 6px; border: 0; border-radius: 7px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.podcast-chapter:hover, .podcast-chapter:focus-visible { background: var(--fill); }
+.podcast-time { flex: none; min-width: 3.2em; color: var(--text3); font-variant-numeric: tabular-nums; }

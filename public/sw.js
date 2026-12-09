@@ -20,8 +20,8 @@ self.addEventListener('push', (event) => {
   let message = {};
   try { message = event.data?.json() ?? {}; } catch { /* message illisible : on affiche une notification générique */ }
   // Chaque message reçu doit afficher une notification, sinon le système retire l'autorisation (iPhone).
-  const image = (name) => new URL(name, self.location).href, { url = self.registration.scope, article, section, here } = message;
-  const shown = self.registration.showNotification(message.title || 'Lookout', { body: message.body || '', tag: message.tag, icon: image('lookout-180.png'), badge: image('lookout-badge.png'), data: { url, article, section, here } });
+  const image = (name) => new URL(name, self.location).href, { url = self.registration.scope, article, section, here, podcast } = message;
+  const shown = self.registration.showNotification(message.title || 'Lookout', { body: message.body || '', tag: message.tag, icon: image('lookout-180.png'), badge: image('lookout-badge.png'), data: { url, article, section, here, podcast: podcast === true } });
   event.waitUntil(Promise.all([shown, message.badge === false ? null : addToBadge(message.count || 1).catch(() => {})]));
 });
 
@@ -40,8 +40,9 @@ const noteOpened = (article) => Promise.all([['api/read', { add: [article.id] }]
 // météo, match), il ramène à Lookout, devant la carte dont elle vient.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const { url = self.registration.scope, article, section, here } = event.notification.data ?? {};
-  if (article && here) event.waitUntil(showLookout({ article, section }));
+  const { url = self.registration.scope, article, section, here, podcast } = event.notification.data ?? {};
+  if (podcast) event.waitUntil(showLookout({ podcast: true }));   // un épisode prêt : la fenêtre du balado
+  else if (article && here) event.waitUntil(showLookout({ article, section }));
   else if (url.startsWith(self.registration.scope)) event.waitUntil(showLookout(section ? { section } : null));
   else event.waitUntil(Promise.all([self.clients.openWindow(url), article && noteOpened(article)]));
 });

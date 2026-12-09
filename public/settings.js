@@ -127,6 +127,10 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   const full = (list, max) => list.length >= max;
   const fullText = (max) => t('C’est le maximum : {0}.', max);
   const fullNote = (list, max) => full(list, max) && h('small', {}, fullText(max));
+  /** Liste de sources pleine en cours d'ajout (fils, chaînes) : ce qui dépasse n'est pas ajouté, et on le dit. */
+  const fullList = () => t('Cette liste est pleine : {0} éléments.', LIMITS.feeds);
+  const sectionsFull = () => full(config().sections, LIMITS.sections) && t('Un profil compte au plus {0} sections.', LIMITS.sections);
+  const pagesFull = () => full(config().pages, LIMITS.tabs) && t('Un profil compte au plus {0} pages.', LIMITS.tabs);
   const statusDot = (section, id, enabled) => {
     if (!enabled) return null;
     const payload = app.state.data.get(section.id);
@@ -174,12 +178,12 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     const list = config().pages;
     return h('select', { class: 'field', 'aria-label': 'Page', onChange: async (e) => {
       if (e.target.value !== '+') { s.page = e.target.value; s.column = -1; commit(); return render(); }
-      const name = await askText('Nouvelle page', 'Nom de la page', 'Créer');
+      const name = !pagesFull() && await askText('Nouvelle page', 'Nom de la page', 'Créer');
       if (name) { const page = newPage(name.slice(0, 40)); list.push(page); s.page = page.id; s.column = -1; commit(); }
       render();   // annulé : le choix revient à la page actuelle
     } },
     list.map((p) => h('option', { value: p.id, selected: p.id === s.page }, p.name || t('Sans titre'))),
-    h('option', { value: '+' }, t('Nouvelle page…')));
+    h('option', { value: '+', disabled: Boolean(pagesFull()), title: pagesFull() || null }, t('Nouvelle page…')));
   }
   /** Jours de la semaine, du lundi au dimanche : des boutons qu'on active un à un. */
   function daysRow(obj, key) {
@@ -266,6 +270,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       try {
         const channel = await api(`/api/youtube/channel?q=${encodeURIComponent(input.value.trim())}`);
         if (has(channel.id)) say(t('{0} est déjà dans la liste.', channel.name));
+        else if (full(list, LIMITS.feeds)) say(fullList());
         else { list.push(feedSource(channel.name, youtubeFeedURL(channel.id, videosOnly))); commit(); say(t('Chaîne ajoutée : {0}', channel.name), true); }
       } catch (error) { say(error.message); } finally { youtube.busy = false; }
     };
@@ -275,9 +280,12 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       if (!file) return;
       const channels = parseSubscriptions(await file.text()).filter((c) => !has(c.id));
       if (!channels.length) return say(t("Aucune nouvelle chaîne trouvée dans ce fichier. Il faut le fichier « abonnements.csv » de Google Takeout."));
-      for (const c of channels) list.push(feedSource(c.name, youtubeFeedURL(c.id, videosOnly)));
+      // Au-delà de la limite, on ajoute ce qui entre et on dit que la liste est pleine.
+      const room = channels.slice(0, Math.max(0, LIMITS.feeds - list.length));
+      if (!room.length) return say(fullList());
+      for (const c of room) list.push(feedSource(c.name, youtubeFeedURL(c.id, videosOnly)));
       commit();
-      say(tn(channels.length, '{0} chaîne ajoutée.', '{0} chaînes ajoutées.'), true);
+      say([tn(room.length, '{0} chaîne ajoutée.', '{0} chaînes ajoutées.'), room.length < channels.length && fullList()].filter(Boolean).join(' '), true);
     } });
     const note = noteView(youtube.note);
     youtube.note = null;
@@ -286,10 +294,11 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         toggle(src, 'enabled', { label: t('Activer {0}', src.name), rerender: true }),
         h('div', { class: 'fields' }, text(src, 'name', { placeholder: 'Nom de la chaîne' })),
         statusDot(s, src.id, src.enabled), rowControls(list, src))),
-      h('form', { class: 'line', novalidate: true, onSubmit: addChannel }, input, h('button', { class: 'btn', type: 'submit' }, icon('plus'), 'Ajouter')),
+      h('form', { class: 'line', novalidate: true, onSubmit: addChannel }, input, h('button', { class: 'btn', type: 'submit', disabled: full(list, LIMITS.feeds) }, icon('plus'), 'Ajouter')),
+      full(list, LIMITS.feeds) && h('div', { class: 'line' }, fullNote(list, LIMITS.feeds)),
       h('div', { class: 'line wrap' }, h('div', { class: 'grow' }, note),
         h('button', { class: 'info-btn', title: "Comment obtenir le fichier de mes abonnements", 'aria-label': "Comment obtenir le fichier de mes abonnements", onClick: takeoutHelp }, 'i'),
-        h('button', { class: 'btn', onClick: () => fileInput.click() }, icon('upload'), 'Importer mes abonnements…'), fileInput),
+        h('button', { class: 'btn', disabled: full(list, LIMITS.feeds), onClick: () => fileInput.click() }, icon('upload'), 'Importer mes abonnements…'), fileInput),
     ], "Collez l'adresse d'une chaîne (youtube.com/@nom) ou son @nom. Pour reprendre tous vos abonnements d'un coup : sur takeout.google.com, exportez seulement « YouTube » → « abonnements », puis importez ici le fichier abonnements.csv. Aucune clé ni connexion à votre compte Google n'est nécessaire ; la liste ne suit pas vos futurs abonnements."),
     group('Vidéos', [
       line('Lire les vidéos dans Lookout', toggle(o, 'playInline', { label: 'Lire les vidéos dans Lookout' })),
@@ -312,10 +321,13 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     const add = (feeds) => {
       const fresh = feeds.filter((f) => !list.some((x) => x.url === f.url));
       if (!fresh.length) return feeds.length ? say(t('{0} est déjà dans la liste.', feeds[0].title ?? feeds[0].name)) : render();
-      for (const f of fresh) list.push({ ...feedSource(f.title ?? f.name, f.url), ...(f.page ? { page: true } : {}) });
+      // Au-delà de la limite, on ajoute ce qui entre et on dit que la liste est pleine.
+      const room = fresh.slice(0, Math.max(0, LIMITS.feeds - list.length));
+      if (!room.length) return say(fullList());
+      for (const f of room) list.push({ ...feedSource(f.title ?? f.name, f.url), ...(f.page ? { page: true } : {}) });
       finder.typed = '';
       commit();
-      say(fresh.length > 1 ? t('{0} fils ajoutés.', fresh.length) : t('Fil ajouté : {0}', fresh[0].title ?? fresh[0].name), true);
+      say([room.length > 1 ? t('{0} fils ajoutés.', room.length) : t('Fil ajouté : {0}', room[0].title ?? room[0].name), room.length < fresh.length && fullList()].filter(Boolean).join(' '), true);
     };
     const input = h('input', { class: 'field', value: finder.typed, placeholder: t('Adresse d’un site ou d’un fil, ou un sujet'), 'aria-label': 'Adresse d’un site ou d’un fil, ou un sujet', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
       onInput: (e) => { finder.typed = e.target.value; } });
@@ -348,7 +360,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
             autocapitalize: 'off', spellcheck: 'false', onChange: completeOn(src, 'url'), onInput: (e) => { src.url = e.target.value; commit(); } }),
           src.page === true && h('small', { class: 'sub-line' }, 'Page sans fil : Lookout suit ses liens d’articles')),
         statusDot(s, src.id, src.enabled), rowControls(list, src))),
-      h('form', { class: 'line', novalidate: true, onSubmit: submit }, input, h('button', { class: 'btn', type: 'submit', disabled: finder.busy }, finder.busy ? h('span', { class: 'spinner' }) : icon('plus'), 'Ajouter')),
+      h('form', { class: 'line', novalidate: true, onSubmit: submit }, input, h('button', { class: 'btn', type: 'submit', disabled: finder.busy || full(list, LIMITS.feeds) }, finder.busy ? h('span', { class: 'spinner' }) : icon('plus'), 'Ajouter')),
+      full(list, LIMITS.feeds) && h('div', { class: 'line' }, fullNote(list, LIMITS.feeds)),
       (note || extra) && h('div', { class: 'line wrap' }, h('div', { class: 'grow' }, note), extra),
       h('div', { class: 'line wrap' },
         // Catalogue en deux temps : la catégorie, puis ses fils (dans la langue de l'interface d'abord).
@@ -359,10 +372,10 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
             // Une suggestion qui en amène une autre (TVA Nouvelles et sa liste en continu) reste offerte tant qu'il en manque une.
             ...[...c.feeds].sort((x, y) => (y[2] === lang) - (x[2] === lang)).map((feed) => {
               const missing = catalogSources(feed).filter((source) => !list.some((x) => x.url === source.url));
-              return { label: feed[0], disabled: !missing.length, action: () => { list.push(...missing); commit(); render(); } };
+              return { label: feed[0], disabled: !missing.length || list.length + missing.length > LIMITS.feeds, action: () => { list.push(...missing); commit(); render(); } };
             })]) }))]);
         } }, 'Suggestions', icon('down')),
-        h('button', { class: 'btn', onClick: () => opml.click() }, icon('upload'), 'Importer un OPML…'), opml),
+        h('button', { class: 'btn', disabled: full(list, LIMITS.feeds), onClick: () => opml.click() }, icon('upload'), 'Importer un OPML…'), opml),
     ], "Collez l'adresse d'un site : Lookout trouve son fil. Celle d'un fil RSS, Atom ou JSON, d'un compte Mastodon ou Bluesky, d'un dépôt GitHub ou d'un balado convient aussi. Quelques mots (« Canadiens de Montréal ») donnent un fil d'actualité sur ce sujet. L'ordre des sources sert à alterner les articles.");
   }
 
@@ -471,7 +484,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
               : [text(r, 'from', { placeholder: 'Adresse de départ' }), text(r, 'to', { placeholder: 'Adresse de destination' }),
                 h('div', {}, seg(r, 'mode', modes))]),
           rowControls(o.routes, r))),
-        h('div', { class: 'line' }, h('button', { class: 'btn', onClick: () => { o.routes.push(commuteRoute()); commit(); render(); } }, icon('plus'), 'Ajouter un trajet')),
+        h('div', { class: 'line wrap' }, h('button', { class: 'btn', disabled: full(o.routes, LIMITS.routes), onClick: () => { if (full(o.routes, LIMITS.routes)) return; o.routes.push(commuteRoute()); commit(); render(); } }, icon('plus'), 'Ajouter un trajet'), fullNote(o.routes, LIMITS.routes)),
       ], hass ? "Chaque trajet lit un capteur de temps de trajet de Home Assistant (intégration Waze Travel Time ou Google Maps)."
         : 'Entrez des adresses complètes ou des noms de lieux. Le temps de parcours est calculé pour un départ immédiat.'),
       group('Calcul', [
@@ -544,6 +557,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
           await app.saveNow();
           const found = await api(`/api/apisports/leagues?section=${encodeURIComponent(s.id)}&sport=${sport.value}&q=${encodeURIComponent(q)}`);
           results.replaceChildren(...(found.length ? found.map((l) => h('button', { class: 'pick', onClick: () => {
+            if (full(s.sports.leagues, LIMITS.leagues)) { note.textContent = fullText(LIMITS.leagues); return; }
             s.sports.leagues.push(newLeague(l.name, `${sport.value}/${l.id}`, 'apisports', l.season));
             commit(); render();
             note.textContent = t('« {0} » ajoutée.', l.name);
@@ -561,7 +575,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   function sportsEditor(s) {
     const o = s.sports, list = o.leagues, hasKey = Boolean(o.apiSportsKey.trim()) || Boolean(app.sharedKeys?.apiSportsKey);
     const has = (provider, path) => list.some((l) => l.provider === provider && l.path === path);
-    const add = (lg) => { list.push(lg); commit(); render(); };
+    const add = (lg) => { if (full(list, LIMITS.leagues)) return; list.push(lg); commit(); render(); };
     return [
       group('Ligues et équipes', [
         list.map((lg) => h('div', { class: 'item league' },
@@ -571,7 +585,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
               (lg.provider ?? 'espn') === 'espn' && [h('span', {}, '·'), h('input', { class: 'sub mono', value: lg.path, placeholder: 'sport/ligue', 'aria-label': 'Chemin ESPN',
                 autocapitalize: 'off', spellcheck: 'false', onInput: (e) => { lg.path = e.target.value; commit(); } })])),
           teamButton(s, lg), statusDot(s, lg.id, lg.enabled), rowControls(list, lg))),
-        h('div', { class: 'line' }, h('button', { class: 'btn', onClick: (e) => openMenu(e.currentTarget, [
+        h('div', { class: 'line wrap' }, h('button', { class: 'btn', disabled: full(list, LIMITS.leagues), onClick: (e) => openMenu(e.currentTarget, [
           { heading: 'ESPN' },
           ...LEAGUES.espn.map(([name, path]) => ({ label: name, disabled: has('espn', path), action: () => add(newLeague(t(name), path)) })),
           { label: 'Autre ligue ESPN…', action: () => add(newLeague('', '')) },
@@ -581,7 +595,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
           ...LEAGUES.hockeytech.map(([name, code, key]) => ({ label: name, disabled: has('hockeytech', code), action: () => add(newLeague(t(name), code, 'hockeytech', key)) })),
           { heading: 'API-Sports' },
           { label: hasKey ? 'Rechercher une ligue…' : 'Rechercher une ligue… (clé requise ci-dessous)', disabled: !hasKey, action: () => apiSportsSearch(s) },
-        ]) }, icon('plus'), 'Ajouter une ligue')),
+        ]) }, icon('plus'), 'Ajouter une ligue'), fullNote(list, LIMITS.leagues)),
       ], 'Pour chaque ligue, choisissez « Toutes les équipes » ou seulement celles que vous suivez. Chemin ESPN : sport/ligue (ex. hockey/nhl, soccer/ita.1).'),
       group('API-Sports', [
         line('Clé API-Sports', secret(o, 'apiSportsKey', { placeholder: app.sharedKeys?.apiSportsKey ? "Fournie par l'administrateur" : 'Facultatif', label: 'Clé API-Sports' })),
@@ -730,7 +744,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   function standingsEditor(s) {
     const o = s.standings, list = o.leagues;
     const has = (provider, path) => list.some((l) => l.provider === provider && l.path === path);
-    const add = (lg) => { list.push(lg); commit(); render(); };
+    const add = (lg) => { if (full(list, LIMITS.leagues)) return; list.push(lg); commit(); render(); };
     return [
       group('Ligues', [
         list.map((lg) => h('div', { class: 'item league' },
@@ -740,7 +754,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
               (lg.provider ?? 'espn') === 'espn' && [h('span', {}, '·'), h('input', { class: 'sub mono', value: lg.path, placeholder: 'sport/ligue', 'aria-label': 'Chemin ESPN',
                 autocapitalize: 'off', spellcheck: 'false', onInput: (e) => { lg.path = e.target.value; commit(); } })])),
           teamButton(s, lg), statusDot(s, lg.id, lg.enabled), rowControls(list, lg))),
-        h('div', { class: 'line' }, h('button', { class: 'btn', onClick: (e) => openMenu(e.currentTarget, [
+        h('div', { class: 'line wrap' }, h('button', { class: 'btn', disabled: full(list, LIMITS.leagues), onClick: (e) => openMenu(e.currentTarget, [
           { heading: 'ESPN' },
           ...LEAGUES.espn.map(([name, path]) => ({ label: name, disabled: has('espn', path), action: () => add(newLeague(t(name), path)) })),
           { label: 'Autre ligue ESPN…', action: () => add(newLeague('', '')) },
@@ -748,7 +762,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
           ...LEAGUES.cfl.map(([name, code]) => ({ label: name, disabled: has('cfl', code), action: () => add(newLeague(t(name), code, 'cfl')) })),
           { heading: 'HockeyTech — hockey junior, féminin et LAH' },
           ...LEAGUES.hockeytech.map(([name, code, key]) => ({ label: name, disabled: has('hockeytech', code), action: () => add(newLeague(t(name), code, 'hockeytech', key)) })),
-        ]) }, icon('plus'), 'Ajouter une ligue')),
+        ]) }, icon('plus'), 'Ajouter une ligue'), fullNote(list, LIMITS.leagues)),
       ], "Pour chaque ligue, choisissez vos équipes : elles sont mises en évidence dans le classement et chez les meneurs. Avec plusieurs ligues, la carte offre un onglet par ligue."),
       group('Classement', [
         line('Afficher le classement', toggle(o, 'showStandings', { label: 'Afficher le classement', rerender: true })),
@@ -1074,6 +1088,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     if (!target) return;
     let page = target.page;
     if (page === '+') {
+      if (pagesFull()) return;
       const created = newPage(t('Nouvelle page'));
       config().pages.push(created);
       page = created.id;
@@ -1155,8 +1170,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       group.dataset.page = p.id;   // sur l'en-tête, ou dans le vide de la page : la section se range à la fin
       return group;
     });
-    const add = h('li', { class: 's-group' }, h('button', { class: 's-page add', title: 'Ajouter une page',
-      onClick: () => { const page = newPage(t('Nouvelle page')); config().pages.push(page); commit(); renamingPage = page.id; refreshList();
+    const add = h('li', { class: 's-group' }, h('button', { class: 's-page add', title: pagesFull() || 'Ajouter une page', disabled: Boolean(pagesFull()),
+      onClick: () => { if (pagesFull()) return; const page = newPage(t('Nouvelle page')); config().pages.push(page); commit(); renamingPage = page.id; refreshList();
         setTimeout(() => listEl?.querySelector('.s-page-name')?.scrollIntoView({ block: 'nearest' })); } }, icon('plus'), h('span', { class: 'grow' }, 'Nouvelle page')));
     add.dataset.page = '+';
     return [...groups, add];
@@ -1186,6 +1201,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     render();
   }
   function duplicateSection(s) {
+    if (sectionsFull()) return;
     const list = config().sections, copy = JSON.parse(JSON.stringify(s));
     copy.id = uuid();
     copy.title += t(' (copie)');
@@ -1193,14 +1209,15 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     // Les clés et jetons sont masqués ici : le serveur les reprend de la section d'origine (voir lib/secrets.js).
     copy.copyOf = s.id;
     for (const item of [...copy.calendar.calendars, ...copy.mail?.accounts ?? [], ...copy.image?.items ?? []]) item.copyOf = item.id;
-    for (const x of [...copy.feed.sources, ...copy.commute.routes, ...copy.sports.leagues, ...copy.calendar.calendars, ...copy.standings.leagues, ...copy.links?.items ?? [], ...copy.image?.items ?? [], ...copy.notes?.items ?? [], ...copy.mail?.accounts ?? [], ...copy.hass.entities, ...copy.stocks.symbols]) x.id = uuid();
+    for (const x of [...copy.feed.sources, ...copy.commute.routes, ...copy.sports.leagues, ...copy.calendar.calendars, ...copy.standings.leagues, ...copy.links?.items ?? [], ...copy.image?.items ?? [], ...copy.notes?.items ?? [], ...copy.mail?.accounts ?? [], ...copy.hass.entities, ...copy.stocks.symbols, ...copy.watch?.pages ?? []]) x.id = uuid();
     list.splice(list.indexOf(s) + 1, 0, copy);
     ui.selected = copy.id;
     commit(); render();
   }
   /** Bas de la fiche d'une section : ce qu'on peut faire de la section entière. */
   const sectionActions = (s) => group('Cette section', [
-    line('Dupliquer', h('button', { class: 'btn', onClick: () => duplicateSection(s) }, icon('copy'), 'Dupliquer')),
+    line('Dupliquer', h('button', { class: 'btn', disabled: Boolean(sectionsFull()), title: sectionsFull() || null, onClick: () => duplicateSection(s) }, icon('copy'), 'Dupliquer')),
+    sectionsFull() && h('div', { class: 'line' }, h('small', {}, sectionsFull())),
     line('Supprimer', h('button', { class: 'btn danger', onClick: () => deleteSection(s) }, icon('trash'), 'Supprimer…')),
   ], "Pour retirer une section du tableau de bord sans perdre ses réglages, désactivez plutôt « Afficher dans le tableau de bord ».");
 
@@ -1209,7 +1226,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     listEl = h('ul', { class: 's-tree', role: 'list', 'aria-label': 'Sections' }, sectionItems());   // rôle redit : sans puces, VoiceOver n'y voit plus une liste
     const foot = h('div', { class: 's-list-foot' },
       // La nouvelle section rejoint la page de celle qui est sélectionnée, sinon la page affichée.
-      h('button', { class: 'btn small', title: 'Ajouter une section', onClick: (e) => addSectionMenu(e.currentTarget, (s) => {
+      h('button', { class: 'btn small', title: sectionsFull() || 'Ajouter une section', disabled: Boolean(sectionsFull()), onClick: (e) => addSectionMenu(e.currentTarget, (s) => {
+        if (sectionsFull()) return;
         s.page = selected?.page ?? app.currentPage(); list.push(seedSection(s, config())); ui.selected = s.id; ui.detail = true; commit(); render(); }) }, icon('plus'), 'Section'),
       h('span', { style: { flex: '1' } }),
       h('button', { class: 'icon-btn', title: 'Monter la section', 'aria-label': 'Monter la section', disabled: !selected, onClick: () => moveSelected(-1) }, icon('up')),
@@ -1615,18 +1633,22 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     };
     /** Fils d'un fichier OPML : une section par dossier, ou une seule, sur la page voulue. */
     const importFolders = (folders) => openDialog((close) => {
-      const choice = { per: folders.length > 1 ? 'folder' : 'one', page: '+' }, total = folders.reduce((n, f) => n + f.feeds.length, 0);
+      const choice = { per: folders.length > 1 ? 'folder' : 'one', page: pagesFull() ? config().pages[0].id : '+' }, total = folders.reduce((n, f) => n + f.feeds.length, 0);
       return [h('h3', {}, 'Importer ces fils ?'), h('p', {}, raw(t('{0} fils, {1} dossiers : {2}', total, folders.length, folders.map((f) => f.name || t('sans dossier')).slice(0, 8).join(', ')))),
         folders.length > 1 && h('label', { class: 'line' }, h('span', { class: 'lbl' }, 'Créer'), h('div', { class: 'ctl' }, select(choice, 'per', [['folder', 'Une section par dossier'], ['one', 'Une seule section']], { label: 'Créer', quiet: true }))),
-        h('label', { class: 'line' }, h('span', { class: 'lbl' }, 'Sur la page'), h('div', { class: 'ctl' }, select(choice, 'page', [['+', t('Nouvelle page « {0} »', t('Mes fils'))], ...config().pages.map((p) => [p.id, p.name || t('Sans titre')])], { label: 'Sur la page', quiet: true }))),
+        h('label', { class: 'line' }, h('span', { class: 'lbl' }, 'Sur la page'), h('div', { class: 'ctl' }, select(choice, 'page', [...(pagesFull() ? [] : [['+', t('Nouvelle page « {0} »', t('Mes fils'))]]), ...config().pages.map((p) => [p.id, p.name || t('Sans titre')])], { label: 'Sur la page', quiet: true }))),
         h('div', { class: 'actions' }, h('button', { class: 'btn', onClick: close }, 'Annuler'), h('button', { class: 'btn primary', onClick: () => {
+          // Ce qui dépasse les limites (sections du profil, sources d'une section) n'est pas importé, et on le dit.
+          if (sectionsFull()) { close(); return say(sectionsFull()); }
           let page = choice.page;
           if (page === '+') { const created = newPage(t('Mes fils')); config().pages.push(created); page = created.id; }
-          const groups = choice.per === 'folder' ? folders : [{ name: t('Mes fils'), feeds: folders.flatMap((f) => f.feeds) }];
+          const all = choice.per === 'folder' ? folders : [{ name: t('Mes fils'), feeds: folders.flatMap((f) => f.feeds) }];
+          const groups = all.slice(0, LIMITS.sections - config().sections.length).map((g) => ({ ...g, feeds: g.feeds.slice(0, LIMITS.feeds) }));
           for (const g of groups) config().sections.push(sectionFromFeeds(g.name || t('Mes fils'), g.feeds, page));
           commit();
           close();
-          say(t('{0} fils importés.', total), true);
+          const imported = groups.reduce((n, g) => n + g.feeds.length, 0);
+          say([t('{0} fils importés.', imported), groups.length < all.length ? sectionsFull() : imported < total && fullList()].filter(Boolean).join(' '), true);
         } }, 'Importer'))];
     });
     const opml = pickFile('.opml,.xml,text/xml,text/x-opml', (text) => {
@@ -2001,6 +2023,22 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       report.previous.length > 0 && line(t('Total de {0}', monthName(report.previousMonth)), detail({ calls: calls(report.previous), cost: total(report.previous) })),
     ], "Estimation en dollars américains, d'après les tarifs publics et les jetons réellement consommés par chaque résumé. Seuls les résumés faits avec la clé partagée sont comptés ; la facture d'Anthropic fait foi.");
   }
+  /** Ce que les voix Google du balado ont coûté ce mois-ci et le mois dernier, par profil. */
+  function speechGroup() {
+    const report = app.sharedKeys?.usage;
+    if (!report?.speech) return null;
+    const money = (value) => new Intl.NumberFormat(document.documentElement.lang, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+    const monthName = (month) => new Intl.DateTimeFormat(document.documentElement.lang, { month: 'long', year: 'numeric' }).format(new Date(`${month}-15T12:00:00`));
+    const sum = (rows, key) => rows.reduce((total, row) => total + row[key], 0);
+    const detail = (row) => h('span', { class: 'usage' }, h('span', { class: 'sub-line' }, t('{0} caractères', new Intl.NumberFormat(document.documentElement.lang).format(row.characters))), h('b', {}, money(row.cost)));
+    const total = (rows) => ({ characters: sum(rows, 'characters'), cost: sum(rows, 'cost') });
+    return group('Dépense des voix Google du balado', [
+      !report.speech.length && h('div', { class: 'line' }, h('span', { class: 'lbl sub-line' }, t('Aucun balado enregistré en {0}.', monthName(report.month)))),
+      report.speech.map((row) => line(row.name ?? t('Profil supprimé'), detail(row))),
+      report.speech.length > 1 && line(t('Total de {0}', monthName(report.month)), detail(total(report.speech))),
+      report.previousSpeech?.length > 0 && line(t('Total de {0}', monthName(report.previousMonth)), detail(total(report.previousSpeech))),
+    ], 'Estimation en dollars américains au tarif public des voix Chirp 3 HD (30 $ US le million de caractères), essais de voix compris. Google offre le premier million de caractères chaque mois : tant que le total reste en dessous, rien n’est facturé. La facture de Google fait foi.');
+  }
 
   let policyDraft = null, keysFresh = false;   // qui a droit à la clé Anthropic partagée, tant que ce n'est pas enregistré
   let mailSecurity = null;   // choix en cours dans le formulaire, avant enregistrement
@@ -2053,6 +2091,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         line('Modèle le plus coûteux permis', select(policyDraft, 'anthropicMaxModel', SUMMARY_MODELS, { label: 'Modèle le plus coûteux permis' })),
       ], "Les clés Anthropic et Google Text-to-Speech sont les seules facturées à l'usage : chaque résumé et chaque balado vous sont comptés. Les autres profils n'y ont droit que si vous les cochez ici, et jamais au-delà du modèle choisi. Un profil qui saisit sa propre clé Anthropic n'est pas concerné."),
       usageGroup(),
+      speechGroup(),
       group('Connexion Google (application)', [
         ...rows(GOOGLE_KEYS),
         h('div', { class: 'line' }, h('span', { class: 'lbl' }, 'Marche à suivre et adresse de redirection'),

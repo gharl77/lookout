@@ -128,7 +128,9 @@ retirer une clé.
 - les autres profils n'y ont droit que si vous les cochez, un par un (la même liste pour les deux) ;
 - vous fixez le **modèle le plus coûteux permis** : un profil qui demande plus reçoit ce modèle ;
 - le bloc **Dépense de la clé Anthropic partagée** montre, par profil, le nombre de résumés et le coût estimé
-  du mois en cours, ainsi que le total du mois précédent.
+  du mois en cours, ainsi que le total du mois précédent ;
+- le bloc **Dépense des voix Google du balado** fait de même pour les caractères envoyés à Google (épisodes et essais de
+  voix), au tarif public de 30 $ US le million ; Google offre le premier million chaque mois.
 
 Le coût est une estimation, en dollars américains, d'après les tarifs publics et les jetons réellement
 consommés. La facture d'Anthropic fait foi.
@@ -257,7 +259,7 @@ si vous êtes en train de faire quelque chose.
 | Étiquette d'image | Contenu |
 |---|---|
 | `latest` | Dernière version officielle |
-| `2026.12.12` | Une version précise |
+| `2026.12.13` | Une version précise |
 | `test` | Branche de développement, pour essayer avant une version |
 
 ## Ce que contient le dossier de données
@@ -337,7 +339,9 @@ Les trois derniers ne sont jamais nettoyés automatiquement : supprimez-les quan
 - **Lecteur d'article** : il n'ouvre jamais une adresse du réseau local, même atteinte par une redirection.
 - **Notifications** : les adresses d'envoi sont limitées aux services d'Apple, Google, Mozilla et Microsoft.
   Un abonnement est lié à la session de l'appareil et disparaît avec elle.
-- **Barrière supplémentaire** : `LOOKOUT_PASSWORD` ajoute une authentification HTTP Basic devant tout le reste.
+- **Barrière supplémentaire** : `LOOKOUT_PASSWORD` ajoute une authentification HTTP Basic devant tout le reste. Après
+  vingt mauvais essais, une adresse (ou un bloc IPv6 /64) attend cinq minutes. Le fil privé du balado est derrière elle
+  aussi : donnez ce nom et ce mot de passe à l'app de balados.
 
 Ne publiez pas Lookout directement sur Internet sans HTTPS.
 

@@ -2,6 +2,69 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.13
+
+### Français
+
+**Sécurité et fiabilité (audit complet)**
+
+- Les réglages ne peuvent plus être gonflés à l'extrême : chaque section ne compte qu'une fois, et un profil compte au plus 200
+  sections et 100 pages (des limites aussi sur les fils, les trajets et les ligues). L'interface le dit quand une limite est atteinte.
+- Mot de passe global (`LOOKOUT_PASSWORD`) : vingt essais par adresse, puis cinq minutes d'attente ; un en-tête mal formé ne fait
+  plus d'erreur 500. En IPv6, les limites d'essais comptent par bloc /64.
+- Le blocage d'un nom après trop d'essais ne peut plus être effacé en noyant le compteur ; un calendrier piégé ne peut plus remplir
+  la mémoire ; le nettoyage des pages en double ne bloque plus le serveur.
+- Le mot de passe d'un fil ne fuit plus dans les liens de ses articles ; les mots de passe des pages surveillées, liens, Home
+  Assistant, médias et mesures sont masqués comme ceux des fils.
+- Un mot de passe redonné par un administrateur renouvelle aussi l'adresse du fil privé du balado. Le téléchargement GTFS vérifie
+  chaque redirection. Un profil ne peut plus fausser les liens directs Google Actualités des autres.
+- Bogues corrigés : un profil supprimé ne revient plus par une tâche en attente ; le serveur s'arrête en erreur si son port est pris ;
+  une synchronisation YouTube ne fait plus perdre les réglages en cours ; Échap, O et H se comportent comme prévu ; heures des
+  chantiers Québec 511 à l'heure du Québec ; adresses introuvables plus géocodées sans cesse ; liens vérifiés sans connexions
+  laissées ouvertes ; copie d'une section surveillée avec sa propre mémoire ; valeur des jauges lue correctement.
+- Actions GitHub épinglées par empreinte, mises à jour chaque semaine par Dependabot ; un test démarre maintenant le vrai serveur.
+
+**Balado**
+
+- Chapitres, un par article, dans le fichier MP3 (Apple Podcasts, Overcast…) et dans Lookout, avec les touches piste suivante et
+  précédente.
+- Vitesse de lecture (1× à 2×) gardée, et reprise de l'écoute là où on l'avait laissée.
+- Notification quand un épisode est prêt ; un toucher ouvre la fenêtre du balado.
+- Le balado du jour s'ouvre sur la météo, les rendez-vous, les choses à faire et l'éventuel événement de pointe.
+- Dépense des voix Google par profil dans *Réglages → Clés partagées*, à côté de celle de Claude.
+- Messages clairs quand Google refuse la clé (API non activée, facturation, clé restreinte ou invalide, quota) ; un épisode
+  qui échoue cesse aussitôt d'appeler Google, et le balado du jour ne repaie plus Claude lors d'un nouvel essai.
+
+### English
+
+**Security and reliability (full audit)**
+
+- Settings can no longer be blown up: each section counts once, and a profile holds at most 200 sections and 100 pages (with
+  limits on feeds, routes and leagues too). The interface says so when a limit is reached.
+- Global password (`LOOKOUT_PASSWORD`): twenty tries per address, then a five-minute wait; a malformed header no longer gives a
+  500 error. Over IPv6, attempt limits count per /64 block.
+- A name's lockout after too many tries can no longer be cleared by flooding the counter; a hostile calendar can no longer fill
+  memory; cleaning up duplicate pages no longer blocks the server.
+- A feed's password no longer leaks into its article links; passwords of watched pages, links, Home Assistant, media and metrics
+  are masked like those of feeds.
+- A password reset by an administrator also renews the podcast's private feed address. The GTFS download checks every redirect.
+  One profile can no longer skew the direct Google News links of others.
+- Bugs fixed: a deleted profile no longer comes back through a pending task; the server exits with an error when its port is
+  taken; a YouTube sync no longer loses settings being edited; Escape, O and H behave as intended; Québec 511 roadwork times in
+  Québec time; unknown addresses no longer geocoded over and over; link checks no longer leave connections open; a copied
+  watch section gets its own memory; gauge values read correctly.
+- GitHub actions pinned by hash, updated weekly by Dependabot; a test now boots the real server.
+
+**Podcast**
+
+- Chapters, one per article, in the MP3 file (Apple Podcasts, Overcast…) and in Lookout, with the next and previous track keys.
+- Playback speed (1× to 2×) remembered, and playback resumes where you left off.
+- A notification when an episode is ready; tapping it opens the podcast window.
+- The daily podcast opens with the weather, appointments, to-dos and any peak event.
+- Google voice spending per profile in *Settings → Shared keys*, next to Claude's.
+- Clear messages when Google refuses the key (API not enabled, billing, restricted or invalid key, quota); a failing episode
+  stops calling Google right away, and the daily podcast no longer pays Claude again on a retry.
+
 ## 2026.12.12
 
 ### Français

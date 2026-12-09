@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { redact, restoreSecrets, addressedSecrets, Removed } from '../lib/secrets.js';
 import { withoutTyped } from '../public/pending.js';
-import { newSection, normalize, feedSource, calendarSource, SECRET_MASK } from '../public/shared.js';
+import { newSection, normalize, feedSource, calendarSource, linkItem, mediaService, metricSource, watchedPage, SECRET_MASK } from '../public/shared.js';
 
 const config = (sections) => normalize({ sections });
 const feeds = (...urls) => { const s = newSection('feed'); s.feed.sources = urls.map((url) => feedSource('x', url)); return s; };
@@ -22,6 +22,25 @@ test('mot de passe dans l’adresse d’un fil ou d’une API : masqué, remis s
   moved.sections[1].api.url = `https://moi:${SECRET_MASK}@malin.test/v1`;
   const got = restoreSecrets(moved, stored);
   assert.deepEqual([got.sections[0].feed.sources[0].url, got.sections[1].api.url], ['https://alex:secret@prive.test/autre.xml', 'https://moi@malin.test/v1']);
+});
+
+test('mot de passe dans les autres adresses que le serveur lit : page suivie, lien vérifié, services, Home Assistant, souvenirs', () => {
+  const sections = ['watch', 'links', 'media', 'metrics', 'hass', 'commute', 'photos'].map((kind) => newSection(kind));
+  const [watch, links, media, metrics, hass, commute, photos] = sections;
+  watch.watch.pages = [watchedPage('Intranet', 'https://bob:hunter2@intranet.test/status'), watchedPage('Autre', 'https://bob:autre@intranet.test/b')];
+  links.links.items = [{ ...linkItem('NAS', 'https://moi:lien@nas.test/'), checkURL: 'https://moi:verif@nas.test/sante' }];
+  media.media.services = [{ ...mediaService(), url: 'https://u:media@sonarr.test', key: 'k' }];
+  metrics.metrics.sources = [{ ...metricSource(), url: 'https://u:mesure@prom.test' }];
+  hass.hass.url = 'https://u:maison@ha.test';
+  Object.assign(commute.commute, { provider: 'hass', hassURL: 'https://u:trajet@ha2.test' });
+  photos.photos.url = 'https://u:photo@immich.test';
+  const stored = config(sections), page = redact(stored), text = JSON.stringify(page);
+  for (const word of ['hunter2', 'autre@', 'lien@', 'verif@', 'media@', 'mesure@', 'maison@', 'trajet@', 'photo@']) assert.ok(!text.includes(word), word);
+  assert.equal(page.sections[0].watch.pages[0].url, `https://bob:${SECRET_MASK}@intranet.test/status`);
+  assert.equal(page.sections[1].links.items[0].checkURL, `https://moi:${SECRET_MASK}@nas.test/sante`);
+  // Renvoyés tels quels : chaque adresse retrouve son propre mot de passe, même quand le nom et le serveur sont les mêmes.
+  const back = restoreSecrets(structuredClone(page), stored);
+  assert.deepEqual(back, stored);
 });
 
 test('agenda : l’adresse d’un calendrier, le mot de passe d’un compte, et jamais l’un pour l’autre', () => {

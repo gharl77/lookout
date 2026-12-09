@@ -223,3 +223,20 @@ test('une ligne piégée se lit d’un trait, et les paramètres entre guillemet
   assert.equal(property('X;A:v'), null);
   assert.equal(property(':v'), null);
 });
+
+test('fuseau écrit de mille façons : lu sous son nom habituel ; plus de fuseaux que la mémoire n’en garde restent justes', () => {
+  const spell = (i) => [...'America/Toronto'].map((c, k) => ((i >> (k % 12)) & 1 ? c.toUpperCase() : c.toLowerCase())).join('');
+  const zones = Intl.supportedValuesOf('timeZone');
+  assert.ok(zones.length > 300);
+  const body = [...Array.from({ length: 50 }, (_, i) => `BEGIN:VEVENT\nUID:c${i}\nDTSTART;TZID=${spell(i)}:20261125T100000\nSUMMARY:Casse\nEND:VEVENT`),
+    ...zones.map((z, i) => `BEGIN:VEVENT\nUID:z${i}\nDTSTART;TZID=${z}:20261125T100000\nSUMMARY:${z}\nEND:VEVENT`)].join('\n');
+  const { events } = eventsBetween(ics(body), from - 2 * 86400e3, to, ZONE);
+  const cased = events.filter((e) => e.title === 'Casse');
+  assert.equal(cased.length, 50);
+  for (const e of cased) assert.equal(new Date(e.start).toISOString(), '2026-11-25T15:00:00.000Z');
+  // Après que la mémoire des formateurs a été vidée, chaque heure reste 10 h dans son propre fuseau.
+  const hour = (ms, zone) => new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
+  const zoned = events.filter((e) => zones.includes(e.title));
+  assert.equal(zoned.length, zones.length);
+  for (const e of zoned) assert.equal(hour(e.start, e.title), '10:00', e.title);
+});

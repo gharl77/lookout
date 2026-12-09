@@ -1,14 +1,22 @@
-# Une fois par mois, GitHub propose les nouvelles versions de l'image de base et des actions de construction.
+# Chaque semaine, GitHub propose en une seule demande de fusion par écosystème
+# les nouvelles versions des actions (épinglées par SHA) et de l'image de base.
 version: 2
 updates:
-  - package-ecosystem: docker
-    directory: /
-    schedule:
-      interval: monthly
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: monthly
+      interval: weekly
+    commit-message:
+      prefix: CI
     groups:
       actions:
+        patterns: ['*']
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: Docker
+    groups:
+      docker:
         patterns: ['*']

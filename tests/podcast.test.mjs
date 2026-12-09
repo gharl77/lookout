@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { mp3Part, byteRange, feedXML, hostsFor, speakAll, speakLine, Podcasts, MAX_EPISODES, MAX_ARTICLES } from '../lib/podcast.js';
+import { mp3Part, byteRange, feedXML, hostsFor, speakAll, speakLine, googleRefusal, Podcasts, MAX_EPISODES, MAX_ARTICLES } from '../lib/podcast.js';
 import { writePodcastScript } from '../lib/summary.js';
 
 const realFetch = globalThis.fetch;
@@ -102,6 +102,20 @@ test('Google qui refuse la clé, ou qui hoquette', async () => {
   assert.equal(calls, 2);
 });
 
+test('une réplique refusée arrête les autres : Google n’est plus appelé pour un épisode perdu', async () => {
+  let calls = 0;
+  const fetchImpl = async (url, init) => {
+    calls++;
+    await new Promise((r) => setTimeout(r, 2));
+    if (JSON.parse(init.body).input.text === 'n3') return new Response(JSON.stringify({ error: { message: 'API disabled' } }), { status: 403 });
+    return new Response(JSON.stringify({ audioContent: sound(1).toString('base64') }));
+  };
+  const lines = Array.from({ length: 100 }, (_, i) => ({ who: 0, text: `n${i}` }));
+  await assert.rejects(speakAll(lines, hostsFor('fr'), 'fr', 'k', { fetchImpl }), /Text-to-Speech est-elle activée/);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.ok(calls <= 8, `${calls} appels`);
+});
+
 test('les épisodes sont gardés par profil, les plus anciens partent, et le jeton du fil retrouve son profil', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'balado-'));
   try {
@@ -122,6 +136,8 @@ test('les épisodes sont gardés par profil, les plus anciens partent, et le jet
     // Un redémarrage : ce qui était en préparation ne finira jamais.
     const again = new Podcasts(dir);
     assert.ok(again.list('alice').every((e) => e.status === 'error'));
+    // L'erreur a la forme { key, args } des autres, pour que la page la traduise.
+    assert.ok(again.list('alice').filter((e) => e.title !== 'Premier').every((e) => e.error?.key === 'Création interrompue par un redémarrage du serveur'));
     assert.equal(again.userOfToken(renewed), 'alice');
     again.forget('alice');
     assert.equal(again.userOfToken(renewed), null);
@@ -164,4 +180,59 @@ test('Claude écrit un dialogue à deux voix, rangé par article', async () => {
   assert.match(sent.system, /material to retell/);
   assert.match(sent.messages[0].content, /<article n="1" outlet="Le Soleil">/);
   await assert.rejects(writePodcastScript([], hosts, 5, 'claude-sonnet-5-5', 'k'), /au moins un article/);
+});
+
+test('les refus de Google disent quoi corriger', async () => {
+  const info = (reason) => ({ details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason }] });
+  assert.match(googleRefusal(403, { message: 'Cloud Text-to-Speech API has not been used in project 1 before or it is disabled.', ...info('SERVICE_DISABLED') }).message, /n’est pas activée/);
+  assert.match(googleRefusal(400, { message: 'API key not valid. Please pass a valid API key.', ...info('API_KEY_INVALID') }).message, /invalide ou expirée/);
+  assert.match(googleRefusal(403, { message: 'Requests from referer <empty> are blocked.', ...info('API_KEY_HTTP_REFERRER_BLOCKED') }).message, /sites web/);
+  assert.match(googleRefusal(403, { message: 'Requests to this API texttospeech.googleapis.com method are blocked.', ...info('API_KEY_SERVICE_BLOCKED') }).message, /limitée à d’autres API/);
+  assert.match(googleRefusal(403, { message: 'This API method requires billing to be enabled.', ...info('BILLING_DISABLED') }).message, /facturation/);
+  assert.match(googleRefusal(401, { message: 'API keys are not supported by this API.' }).message, /refuse les clés d’API/);
+  assert.match(googleRefusal(429, { message: 'Quota exceeded' }).message, /Quota/);
+  assert.equal(googleRefusal(500, { message: 'Internal error' }), null);
+  // Le message arrive jusqu'à l'épisode, sans nouvel essai inutile.
+  let calls = 0;
+  const fetchImpl = async () => { calls++; return new Response(JSON.stringify({ error: { code: 403, message: 'disabled', ...info('SERVICE_DISABLED') } }), { status: 403 }); };
+  await assert.rejects(speakLine('Bonjour', 'Aoede', 'fr', 'k', { fetchImpl }), /n’est pas activée/);
+  assert.equal(calls, 1);
+});
+
+test('chapitres : un par article, écrits dans une étiquette ID3 lisible', async () => {
+  const { chaptersOf, chapterTag } = await import('../lib/podcast.js');
+  const segments = [{ article: null, lines: [{ at: 0 }] }, { article: 0, lines: [{ at: 4.2 }, { at: 9 }] }, { article: 1, lines: [{ at: 20.5 }] }, { article: null, lines: [{ at: 40 }] }];
+  const chapters = chaptersOf(segments, [{ title: 'Tempête' }, { title: 'Hockey' }]);
+  assert.deepEqual(chapters, [{ start: 0, title: 'Introduction' }, { start: 4.2, title: 'Tempête' }, { start: 20.5, title: 'Hockey' }]);
+  const tag = chapterTag(chapters, 50, 'Épisode');
+  assert.equal(tag.subarray(0, 3).toString('latin1'), 'ID3');
+  assert.equal(tag[3], 3);
+  const size = (tag[6] << 21) | (tag[7] << 14) | (tag[8] << 7) | tag[9];
+  assert.equal(size, tag.length - 10);
+  // Les trames, une par une : TIT2, CTOC, puis un CHAP par chapitre, avec ses bornes en millisecondes.
+  const frames = [];
+  for (let at = 10; at < tag.length;) { const id = tag.subarray(at, at + 4).toString('latin1'), length = tag.readUInt32BE(at + 4); frames.push({ id, data: tag.subarray(at + 10, at + 10 + length) }); at += 10 + length; }
+  assert.deepEqual(frames.map((f) => f.id), ['TIT2', 'CTOC', 'CHAP', 'CHAP', 'CHAP']);
+  const second = frames[3].data, id = second.subarray(0, second.indexOf(0)).toString('latin1'), times = second.subarray(id.length + 1);
+  assert.equal(id, 'ch1');
+  assert.deepEqual([times.readUInt32BE(0), times.readUInt32BE(4)], [4200, 20500]);
+  assert.ok(second.includes(Buffer.from('Tempête', 'utf16le')));
+  assert.equal(chapterTag(chapters.slice(0, 1), 50).length, 0);
+});
+
+test('balado du jour : la météo et la journée ouvrent l’émission', async () => {
+  let sent;
+  globalThis.fetch = async (url, init) => {
+    sent = JSON.parse(init.body);
+    const script = { title: 'Ce matin', segments: [{ article: 0, lines: [{ host: 'Camille', text: 'Bonjour, il fait -3 ce matin.' }, { host: 'Mathieu', text: 'Et un rendez-vous à 10 h.' }] }] };
+    return new Response(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(script) }], usage: { input_tokens: 10, output_tokens: 5 } }));
+  };
+  const page = { source: 'Le Soleil', title: 'Neige', text: 'Il neige.' };
+  await writePodcastScript([page], hostsFor('fr'), 5, 'claude-sonnet-5-5', 'k', null, { day: 'Montréal : -3°, neige\n1 rendez-vous : 10 h Dentiste' });
+  const user = sent.messages[0].content, system = JSON.stringify(sent.system);
+  assert.match(typeof user === 'string' ? user : JSON.stringify(user), /<day>\nMontréal : -3°, neige\n1 rendez-vous : 10 h Dentiste\n<\/day>/);
+  assert.match(system, /today's weather/);
+  // Sans journée : ni bloc ni consigne.
+  await writePodcastScript([page], hostsFor('fr'), 5, 'claude-sonnet-5-5', 'k');
+  assert.doesNotMatch(JSON.stringify(sent), /<day>|today's weather/);
 });

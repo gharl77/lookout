@@ -760,7 +760,10 @@ Le texte est vivant, mais il s'en tient à ce que disent les articles et nomme l
 raconté en français (et l'inverse, si l'interface est en anglais).
 
 Chaque épisode s'écoute dans la fenêtre, se télécharge, et montre sa **transcription** : un clic sur l'heure d'une
-réplique y fait sauter l'écoute.
+réplique y fait sauter l'écoute. Il a aussi des **chapitres**, un par article : le bouton *Chapitres* les liste, et les
+touches piste suivante et précédente (casque, écran verrouillé) passent de l'un à l'autre. Les apps de balados les
+montrent aussi. La **vitesse** (1× à 2×) est gardée d'un épisode à l'autre, et l'écoute **reprend** là où vous l'aviez
+laissée. Une notification annonce chaque épisode prêt (*Réglages → Notifications*, « Épisodes de balado prêts »).
 
 **Réglages → Balado** regroupe le reste :
 
@@ -771,7 +774,8 @@ réplique y fait sauter l'écoute.
 - **Balado du résumé du jour** : chaque jour coché du [résumé par courriel](#résumé-par-courriel), à son heure, un épisode
   raconte les articles derrière les points du jour, avec les sections du résumé et vos préférences de balado. Il se fait
   même si le courriel est désactivé ; si le courriel part aussi, le balado reprend son contenu au lieu de le payer deux
-  fois.
+  fois. L'émission s'ouvre sur la météo du jour, vos rendez-vous, vos choses à faire et un éventuel événement de pointe,
+  pris dans vos sections.
 - **Dans une app de balados** : *Créer l'adresse du fil* copie l'adresse d'un fil privé ; ajoutez-la dans Apple Podcasts
   (*Bibliothèque → ⋯ → Suivre une émission par URL*), Overcast ou une autre app. Chaque nouvel épisode y arrive, et
   s'écoute écran verrouillé ou en auto. Cette adresse suffit pour écouter vos épisodes : gardez-la pour vous, ou

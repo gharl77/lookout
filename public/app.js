@@ -4,7 +4,7 @@ import { showAuth, showPasswordChange, signOut } from './auth.js';
 import { runOnboarding } from './onboarding.js';
 import { setLangProvider, resolveLang, getLang } from './i18n.js';
 import { cardBody, refreshImages, refreshNotes, shownArticles, setRankProvider, setTopicProvider, setCoverageProvider, weatherShown, WMO } from './cards.js';
-import { KINDS, LOCAL_KINDS, TEXT_SIZES, FEED_CATALOG, articleSection, template, youtubeSection, categorySection, newPage, fetchSignature, youtubeVideoID, articleFilter, articleKeys, topicClusters, outletsOf, searcher, fold, uuid, movePageIn, removePageFrom, seedSection, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES, webSearch } from './shared.js';
+import { KINDS, LOCAL_KINDS, TEXT_SIZES, FEED_CATALOG, articleSection, template, youtubeSection, categorySection, newPage, fetchSignature, youtubeVideoID, articleFilter, articleKeys, topicClusters, outletsOf, searcher, fold, uuid, movePageIn, removePageFrom, seedSection, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES, webSearch, LIMITS } from './shared.js';
 import { openSettings, refreshSettings } from './settings.js';
 import { openRadar } from './radar.js';
 import { openBulletin } from './bulletin.js';
@@ -745,8 +745,9 @@ function notifiedArticle(a, id) {
     ...(web(a.audio) ? { audio: web(a.audio), image: web(a.image), ...(Number.isFinite(a.duration) ? { duration: a.duration } : {}) } : {}) };
 }
 /** Article ouvert par une notification : comme le ferait sa carte ; s'il doit s'ouvrir sur son site, on le propose (un lien ne s'ouvre que d'un geste). */
-function openNotified({ article: asked, section: id }) {
+function openNotified({ article: asked, section: id, podcast }) {
   if (app.viewing || !state.config) return;
+  if (podcast === true) return closeOverlays(), podcastDialog();   // un épisode de balado prêt
   if (!asked) return closeOverlays(), goToCard(id);   // une alerte, un match : sa carte
   const article = notifiedArticle(asked, id), from = section(id) ?? null;
   if (!article) return;
@@ -783,6 +784,7 @@ async function historyDialog() {
   if (hasOverlay()) return;
   let list;
   try { list = await api('/api/history'); } catch (error) { return showNotice(error.message); }
+  if (hasOverlay()) return;   // une autre fenêtre s'est ouverte pendant la demande (H pressé deux fois, L…)
   openDialog((close) => {
     const STEP = 200;
     let limit = STEP;
@@ -859,7 +861,7 @@ async function googleFollowUp() {
     try {
       await saveNow();
       const done = await api('/api/youtube/sync', { method: 'POST', body: { section: s.id } });
-      await app.replaceConfig(done.config);
+      reconcile(done.config);   // réunit sans remplacer les objets : une fenêtre de réglages ouverte reste liée à ceux de la page
     } catch { /* compte délié ou Google injoignable : la liste actuelle reste en place, l'erreur est visible dans les réglages */ }
   }
 }
@@ -1427,8 +1429,13 @@ function paletteItems() {
   };
 }
 
+/** Limites du profil (voir LIMITS) : le message à montrer quand on les atteint, sinon false. */
+const sectionsFull = () => state.config.sections.length >= LIMITS.sections && t('Un profil compte au plus {0} sections.', LIMITS.sections);
+const pagesFull = () => pages().length >= LIMITS.tabs && t('Un profil compte au plus {0} pages.', LIMITS.tabs);
+
 /** Ajoute une section à la page affichée : à l'endroit visé (`target`, voir dropTargetAt) ou dans la colonne la moins remplie. */
 function addSection(item, target = null) {
+  if (sectionsFull()) return showNotice(sectionsFull());
   const s = seedSection(item.make(), state.config);
   s.title = t(s.title);
   s.page = currentPage();
@@ -1475,7 +1482,7 @@ function renderPages() {
     enableTabDrag(tab, p.id);
     return p.id === current ? [tab, h('button', { class: 'page-more', title: 'Options de la page', 'aria-label': t('Options de la page {0}', pageName(p)), 'aria-haspopup': 'menu',
       onClick: (e) => pageMenu(e.currentTarget, p) }, icon('more'))] : [tab];
-  }), editing && h('button', { class: 'page-tab add', title: 'Ajouter une page', 'aria-label': 'Ajouter une page', 'aria-haspopup': 'menu', onClick: (e) => addPageMenu(e.currentTarget) }, icon('plus'), h('span', {}, 'Page'))].filter(Boolean));
+  }), editing && h('button', { class: 'page-tab add', title: pagesFull() || 'Ajouter une page', 'aria-label': 'Ajouter une page', 'aria-haspopup': 'menu', disabled: Boolean(pagesFull()), onClick: (e) => addPageMenu(e.currentTarget) }, icon('plus'), h('span', {}, 'Page'))].filter(Boolean));
   paintCounts();
   updatePageCounts();
   placeTabs(true);
@@ -1602,12 +1609,15 @@ function addPageMenu(anchor) {
   openMenu(anchor, [
     { label: 'Page vide', icon: icon('plus'), action: () => addPage() },
     '-', { heading: 'Page déjà garnie' },
-    ...PAGE_TEMPLATES.map((tpl) => ({ label: tpl.name, detail: tpl.detail, icon: sfIcon(tpl.icon), action: () => addPage(null, tpl) })),
+    // Un modèle qui ferait dépasser le nombre de sections du profil n'est pas offert.
+    ...PAGE_TEMPLATES.map((tpl) => ({ label: tpl.name, detail: tpl.detail, icon: sfIcon(tpl.icon), disabled: state.config.sections.length + templateSections(tpl).length > LIMITS.sections, action: () => addPage(null, tpl) })),
   ]);
 }
 
 /** Crée une page et l'affiche. Vide : propose aussitôt de la nommer. `sectionID` : une section à y emporter. `tpl` : un modèle. */
 function addPage(sectionID = null, tpl = null) {
+  if (pagesFull()) return showNotice(pagesFull());
+  if (tpl && state.config.sections.length + templateSections(tpl).length > LIMITS.sections) return showNotice(t('Un profil compte au plus {0} sections.', LIMITS.sections));
   const page = newPage(t(tpl ? tpl.name : 'Nouvelle page'));
   withUndo(sectionID ? 'Section déplacée vers une nouvelle page' : tpl ? t('Page « {0} » ajoutée', page.name) : 'Page ajoutée', () => {
     pages().push(page);
@@ -1703,18 +1713,18 @@ function renderBanner() {
   document.documentElement.style.setProperty('--topbar-h', `${$('topbar').offsetHeight}px`);
   const { kinds, categories } = paletteItems();
   const tile = (item) => {
-    const el = h('button', { class: 'pal', title: item.detail ?? null }, badge({ icon: item.icon, colorHex: item.color }, true), h('span', {}, item.label));
+    const el = h('button', { class: 'pal', title: item.detail ?? null, disabled: Boolean(sectionsFull()) }, badge({ icon: item.icon, colorHex: item.color }, true), h('span', {}, item.label));
     enableTileDrag(el, item);
     return el;
   };
   banner.replaceChildren(...[
     h('div', { class: 'edit-top' },
       h('strong', {}, 'Ajouter une section'),
-      h('span', { class: 'grow' }, 'Cliquez sur un type, ou glissez-le à l’endroit voulu sur la page.'),
+      h('span', { class: 'grow' }, sectionsFull() || 'Cliquez sur un type, ou glissez-le à l’endroit voulu sur la page.'),
       h('button', { class: 'btn', title: 'Replace toutes les cartes de cette page dans les colonnes les moins remplies',
         onClick: () => withUndo('Disposition réorganisée', () => { for (const s of visible()) s.column = -1; }) }, icon('grid'), 'Réorganiser automatiquement'),
       h('button', { class: 'btn primary', onClick: () => setEditing(false) }, 'Terminé')),
-    h('div', { class: 'palette' }, h('button', { class: 'pal', title: 'L’adresse d’un site suffit : Lookout trouve son fil', onClick: () => followDialog((s) => addSection({ make: () => s })) }, icon('search'), h('span', {}, 'Site ou sujet…')), kinds.map(tile),
+    h('div', { class: 'palette' }, h('button', { class: 'pal', title: 'L’adresse d’un site suffit : Lookout trouve son fil', disabled: Boolean(sectionsFull()), onClick: () => followDialog((s) => addSection({ make: () => s })) }, icon('search'), h('span', {}, 'Site ou sujet…')), kinds.map(tile),
       h('button', { class: 'pal toggle', 'aria-expanded': String(showCategories), onClick: () => { showCategories = !showCategories; renderBanner(); } },
         h('span', {}, 'Fils par catégorie'), icon(showCategories ? 'up' : 'down'))),
     showCategories && h('div', { class: 'palette categories' }, categories.map(tile)),
@@ -2482,7 +2492,8 @@ $('btn-search').append(icon('search'));
 $('btn-search').addEventListener('click', searchDialog);
 $('display-exit').addEventListener('click', stopDisplay);
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && app.display && !hasOverlay() && !document.fullscreenElement) return stopDisplay();
+  // defaultPrevented : cet Échap vient de fermer une fenêtre (ui.js), il ne quitte pas aussi le mode affichage
+  if (e.key === 'Escape' && app.display && !e.defaultPrevented && !hasOverlay() && !document.fullscreenElement) return stopDisplay();
   if (hasOverlay() || e.target.matches?.('input, textarea, select')) return;
   if (!state.config) return;
   const chord = e.metaKey || e.ctrlKey, single = !chord && !e.altKey && general().singleKeys !== false;
@@ -2510,7 +2521,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'j' || e.key === 'k') { e.preventDefault(); stepArticle(e.key === 'j' ? 1 : -1); }
   const here = ['b', 'c', 'o', 's', 'u', 'v'].includes(e.key) && !app.viewing && focusedArticle();
   if (here && e.key === 'c' && (here.article.story || coverage(here.article, here.section))) storyDialog(here.article, here.section);
-  if (here && e.key === 'o') document.activeElement.click();
+  if (here && e.key === 'o') document.activeElement.closest('.article-row')?.querySelector('.row-link')?.click();   // le titre, pas le bouton qui a le focus
   if (here && e.key === 'v' && readable(here.article)) readArticle(here.article, here.section);
   if (here && e.key === 's' && here.article.link) toggleSaved(here.article, here.section);
   if (here && e.key === 'b' && here.article.link) togglePodcast(here.article, here.section);
