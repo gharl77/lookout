@@ -7,7 +7,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setLangProvider, t } from './public/i18n.js';
-import { defaultConfig, normalize, fetchSignature, youtubeFeedURL, youtubeChannelID, youtubeVideoID, articleAddress, fold, YOUTUBE_REFRESH, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES, LOCAL_KINDS } from './public/shared.js';
+import { defaultConfig, normalize, articleSection, fetchSignature, youtubeFeedURL, youtubeChannelID, youtubeVideoID, articleAddress, fold, YOUTUBE_REFRESH, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES, LOCAL_KINDS } from './public/shared.js';
 import { UserError, checkURL, fetchFile, fetchJSON, isPrivateAddress } from './lib/util.js';
 import { readJSON, writeJSON, writeText, inaccessible, restrict, UnreadableFile, DamagedFile } from './lib/files.js';
 import { fetchFeeds, fetchJSONAPI, parseFeed } from './lib/feeds.js';
@@ -48,7 +48,9 @@ import { initTransit, fetchTransit, searchStops, pruneTransit } from './lib/tran
 import { MCP_VERSIONS, answerMCP, parseFailure, runTool } from './lib/mcp.js';
 import { fetchTop, topSections, coverageOf } from './lib/top.js';
 import { readArticle } from './lib/reader.js';
-import { summarizeArticle, translateArticle, fetchEdition, compareCoverage, writePodcastScript } from './lib/summary.js';
+import { summarizeArticle, translateArticle, fetchEdition, compareCoverage, writePodcastScript, answerQuestion } from './lib/summary.js';
+import { WeekJournal } from './lib/week.js';
+import { relevantArticles } from './lib/ask.js';
 import { Podcasts, VOICES, MAX_ARTICLES, hostsFor, speakAll, speakLine, mp3Part, feedXML, byteRange, chaptersOf, chapterTag } from './lib/podcast.js';
 import { collectEdition, renderEmail, dayKey, LOGO_CID } from './lib/edition.js';
 import { sendMail, checkAddress } from './lib/mail.js';
@@ -192,6 +194,7 @@ setInterval(() => { try { flushCache(); } catch (error) { console.error('Derniè
 const seen = new Seen(path.join(DATA, 'seen.json'));
 const bindings = new Bindings(path.join(DATA, 'bindings.json'));
 const podcasts = new Podcasts(path.join(DATA, 'podcasts'));
+const journal = new WeekJournal(path.join(DATA, 'week'));   // sujets notés au fil des jours, pour la semaine en revue
 const usual = new Usual(path.join(DATA, 'usual.json'));   // durée habituelle des trajets
 const addressed = (sections) => sections.flatMap(addressedSecrets);
 /** Jetons de tous les profils, à l'adresse où ils se trouvent : première mise en service de ce contrôle, ou restauration. */
@@ -352,6 +355,7 @@ const unsent = new Map();   // profil -> dernier résumé produit et pas encore 
 async function produceEdition(owner, config) {
   const digest = config.digest;
   const draft = await collectEdition(digest, config, (section) => loadSection(section, config));
+  if (digest.weekly !== 'off') { journal.record(owner.id, dayKey(), draft.pages); journalAt.set(owner.id, Date.now()); }
   let points = draft.pages.map(() => []), model = digest.model, basedOn = 0;
   if (draft.pages.some((page) => page.topics.length)) {
     const access = anthropicAccess(digest, owner);
@@ -539,6 +543,149 @@ const dailyReady = (podcast, digest) => Boolean(podcast?.daily && digest?.sectio
 function holdDailyPodcast(userID, before, after, previous, digest) {
   if (!dailyReady(after, digest) || (dailyReady(before, previous) && previous.time === digest.time)) return;
   if (minutesNow() >= digestMinutes(digest)) podcasts.dailyDay(userID, dayKey());
+}
+
+// --- Semaine en revue ---
+// Les fils ne gardent qu'une journée d'articles : toutes les trois heures, les sujets du moment (sans appel au modèle) sont notés
+// dans le journal. Le jour choisi, à l'heure du résumé, Claude retient les plus marquants des sept derniers jours.
+const JOURNAL_EVERY = 3 * 3600e3;
+const journalAt = new Map();   // profil -> dernier relevé
+let journalBusy = false;
+async function journalTick() {
+  if (journalBusy) return;
+  journalBusy = true;
+  try {
+    for (const listed of accounts.list()) {
+      const owner = accounts.user(listed.id);
+      if (!owner) continue;
+      const config = accounts.profile(listed.id).config, digest = config.digest;
+      if (digest.weekly === 'off' || !digest.sections.length || Date.now() - (journalAt.get(owner.id) ?? 0) < JOURNAL_EVERY) continue;
+      journalAt.set(owner.id, Date.now());
+      try {
+        await requestLang.run(accounts.languageOf(owner, config), async () => {
+          const draft = await collectEdition(digest, config, (section) => loadSection(section, config));
+          if (accounts.user(owner.id)) journal.record(owner.id, dayKey(), draft.pages);   // supprimé pendant la lecture : rien à noter
+        });
+      } catch (error) { console.warn(`Semaine en revue, relevé de « ${owner.name} » : ${error.message}`); }
+    }
+  } finally { journalBusy = false; }
+}
+setTimeout(() => { journalTick().catch(() => {}); setInterval(() => { journalTick().catch((error) => console.error('Semaine en revue :', error)); }, 10 * 60e3).unref(); }, 90e3).unref();
+
+/** Le contenu de la semaine en revue : les sujets des sept derniers jours, choisis et résumés par Claude. */
+async function produceWeek(owner, config) {
+  const digest = config.digest;
+  if (!digest.sections.length) throw new UserError('Aucune section cochée : le résumé serait vide.');
+  // Rien encore noté aujourd'hui (activation récente) : un relevé tout de suite.
+  if (!journal.days(owner.id).includes(dayKey())) {
+    const draft = await collectEdition(digest, config, (section) => loadSection(section, config));
+    journal.record(owner.id, dayKey(), draft.pages);
+    journalAt.set(owner.id, Date.now());
+  }
+  const pages = journal.week(owner.id, dayKey(), { pageOrder: config.pages.map((p) => t(p.name || 'Sans titre')) }).filter((page) => page.topics.length);
+  if (!pages.length) throw new UserError('Rien à résumer pour le moment dans les sections cochées');
+  const access = anthropicAccess(digest, owner);
+  if (!access.key) throw new UserError('Clé Anthropic manquante : saisissez-la dans Réglages → Résumé par courriel, ou demandez-la à un administrateur');
+  const result = await fetchEdition({ model: access.model, points: digest.points, focus: digest.focus, week: true }, access.key, pages, access.payer ? (spent) => recordUsage(access.payer, spent) : null);
+  const kept = result.pages.map((points, i) => ({ name: pages[i].name, points, videos: [] })).filter((page) => page.points.length);
+  return { glance: [], pages: kept, model: result.model, basedOn: result.basedOn, days: journal.days(owner.id).length };
+}
+const weeklyMail = (digest) => ['email', 'both'].includes(digest.weekly);
+const weeklyCast = (digest) => ['podcast', 'both'].includes(digest.weekly);
+/** Envoie la semaine en revue par courriel et/ou lance son épisode, selon le réglage. Renvoie ce qui est parti. */
+async function deliverWeek(owner, profile, edition, { mail: wantMail = true, cast: wantCast = true } = {}) {
+  const digest = profile.config.digest, done = { to: null, podcast: false };
+  if (wantMail && weeklyMail(digest)) {
+    const mail = mailConfig(), to = checkAddress(digest.emailTo);
+    if (!mail) throw new UserError("L'envoi de courriels n'est pas configuré sur ce serveur");
+    await sendMail(mail, { to, ...renderEmail(edition, t('La semaine en revue'), new Date(), { logo: Boolean(MAIL_LOGO), url: accounts.address }), inline: MAIL_LOGO ? [{ cid: LOGO_CID, type: 'image/png', data: MAIL_LOGO }] : [] });
+    done.to = to;
+  }
+  if (wantCast && weeklyCast(digest)) {
+    const points = edition.pages.flatMap((page) => page.points).filter((point) => point.sources?.[0]?.link).slice(0, 15);
+    if (!points.length) throw new UserError('Rien à raconter dans la semaine en revue');
+    const articles = points.map((point) => ({ id: point.sources[0].link, title: point.sources[0].title || point.text.slice(0, 120), link: point.sources[0].link, source: point.sources.map((x) => x.name).join(', ') }));
+    startEpisode(owner, profile, { kind: 'weekly', title: t('La semaine en revue'), articles, gather: () => Promise.all(points.map((point, i) => podcastPage(profile, articles[i], point.text))) });
+    done.podcast = true;
+  }
+  return done;
+}
+/** Horloge de la semaine en revue : le jour choisi, à l'heure du résumé ; trois essais au plus. Courriel et épisode se suivent à part. */
+const weeklyTries = new Map(), weeklyEditions = new Map();   // « profil|jour » -> essais ; profil -> { day, edition } déjà payée
+let weeklyBusy = false;
+async function weeklyTick() {
+  if (weeklyBusy) return;
+  weeklyBusy = true;
+  try {
+    const now = new Date(), today = dayKey(now), minutes = minutesNow(now);
+    for (const key of weeklyTries.keys()) if (!key.endsWith(today)) weeklyTries.delete(key);
+    for (const listed of accounts.list()) {
+      const owner = accounts.user(listed.id);
+      if (!owner) continue;
+      const profile = accounts.profile(listed.id), digest = profile.config.digest;
+      if (digest.weekly === 'off' || now.getDay() !== digest.weekDay || minutes < digestMinutes(digest) || !digest.sections.length) continue;
+      const state = digestState(owner.id);
+      const mailDue = weeklyMail(digest) && state.weeklyMailDay !== today && String(digest.emailTo).trim() && mailConfig();
+      const castDue = weeklyCast(digest) && state.weeklyCastDay !== today && voiceKey(owner);
+      const tryKey = `${owner.id}|${today}`;
+      if ((!mailDue && !castDue) || (weeklyTries.get(tryKey) ?? 0) >= 3) continue;
+      if (!mailDue && podcasts.busy(owner.id)) continue;   // l'épisode attend que le précédent soit fait
+      weeklyTries.set(tryKey, (weeklyTries.get(tryKey) ?? 0) + 1);
+      try {
+        await requestLang.run(accounts.languageOf(owner, profile.config), async () => {
+          const kept = weeklyEditions.get(owner.id), edition = kept?.day === today ? kept.edition : await produceWeek(owner, profile.config);
+          weeklyEditions.set(owner.id, { day: today, edition });
+          if (mailDue) {
+            await deliverWeek(owner, profile, edition, { cast: false });
+            saveDigestState(owner.id, { ...digestState(owner.id), weeklyMailDay: today, lastWeeklyAt: Date.now() });
+            console.log(`Semaine en revue envoyée à « ${owner.name} ».`);
+          }
+          if (castDue && !podcasts.busy(owner.id)) {
+            await deliverWeek(owner, profile, edition, { mail: false });
+            saveDigestState(owner.id, { ...digestState(owner.id), weeklyCastDay: today, lastWeeklyAt: Date.now() });
+            console.log(`Balado de la semaine en revue lancé pour « ${owner.name} ».`);
+          }
+        });
+      } catch (error) {
+        if (error.billed || (weeklyTries.get(tryKey) ?? 0) >= 3) saveDigestState(owner.id, { ...digestState(owner.id), weeklyMailDay: today, weeklyCastDay: today, lastError: String(error.message).slice(0, 200), lastErrorAt: Date.now() });
+        console.warn(`Semaine en revue de « ${owner.name} » : ${error.message}`);
+      }
+    }
+  } finally { weeklyBusy = false; }
+}
+setInterval(() => { weeklyTick().catch((error) => console.error('Semaine en revue :', error)); }, 60e3).unref();
+/** Réglage changé le jour même, après l'heure : la semaine en revue attend la semaine suivante, comme le résumé du jour. */
+function holdWeekly(userID, previous, digest) {
+  if (digest.weekly === 'off' || new Date().getDay() !== digest.weekDay || minutesNow() < digestMinutes(digest)) return;
+  if (previous.weekly === digest.weekly && previous.weekDay === digest.weekDay && previous.time === digest.time) return;
+  const today = dayKey();
+  saveDigestState(userID, { ...digestState(userID), weeklyMailDay: today, weeklyCastDay: today });
+}
+
+// --- Demander à Lookout ---
+// Une question en langage courant, répondue par Claude à partir des articles de la personne seulement, avec ses sources.
+const askLimits = new Limiter({ window: 3600e3, lock: 3600e3 });   // trente questions par heure
+const askBusy = new Set();
+async function askLookout(owner, profile, question) {
+  const config = profile.config;
+  const access = anthropicAccess(config.digest, owner);
+  if (!access.key) throw new UserError('Clé Anthropic manquante : saisissez-la dans Réglages → Résumé par courriel, ou demandez-la à un administrateur');
+  if (askBusy.has(owner.id)) throw new UserError('Une question est déjà en cours');
+  if (!askLimits.take([[`ask:${owner.id}`, 30]])) throw new UserError('Trop de questions cette heure-ci : réessayez plus tard');
+  askBusy.add(owner.id);
+  try {
+    const all = [];
+    const sections = config.sections.filter((s) => s.enabled !== false && articleSection(s));
+    const loaded = await Promise.all(sections.map((s) => loadSection(s, config, false, true).then((payload) => [s, payload]).catch(() => [s, null])));
+    for (const [s, payload] of loaded) for (const a of payload?.articles ?? []) all.push({ title: a.title, summary: a.summary, source: a.source ?? t(s.title), date: a.date, link: a.link });
+    // Ce que le journal de la semaine a noté : des nouvelles que les fils n'ont plus.
+    for (const page of journal.week(owner.id, dayKey())) for (const topic of page.topics) all.push({ title: topic.title, summary: topic.summary, source: topic.sources.map((x) => x.name).slice(0, 3).join(', '), date: topic.date, link: topic.sources[0]?.link });
+    for (const a of profile.saved ?? []) all.push({ title: a.title, summary: a.summary, source: a.source, date: a.date ?? a.savedAt, link: a.link });
+    const chosen = relevantArticles(question, all.filter((a) => a.link && a.title), { limit: 60 });
+    if (!chosen.length) return { text: t('Aucun article de vos fils ne parle de ça pour le moment.'), sources: [], model: null, considered: 0 };
+    const answer = await answerQuestion(question, chosen, access.model, access.key, access.payer ? (spent) => recordUsage(access.payer, spent) : null);
+    return { ...answer, considered: chosen.length };
+  } finally { askBusy.delete(owner.id); }
 }
 
 /** Court extrait d'une voix, pour la choisir. Gardé sur le disque : chaque voix n'est payée qu'une fois par langue. */
@@ -1391,6 +1538,7 @@ async function api(req, res, url) {
   if (route === 'GET /api/digest') {
     const state = digestState(user.id), digest = profile.config.digest;
     return send(res, 200, { lastSentAt: state.lastSentAt ?? null, nextAt: nextDigest(digest, state), lastError: state.lastError ?? null, lastErrorAt: state.lastErrorAt ?? null,
+      weekDays: journal.days(user.id).length, lastWeeklyAt: state.lastWeeklyAt ?? null,
       spent: spentBy(user.id, Boolean(String(digest.anthropicKey ?? '').trim())), mailReady: Boolean(mailConfig()), keyReady: Boolean(String(digest.anthropicKey ?? '').trim()) || accounts.sharedAllowed(user.id, 'anthropicKey') });
   }
   if (route === 'POST /api/digest/send') {
@@ -1407,6 +1555,27 @@ async function api(req, res, url) {
       if (error instanceof UserError) saveDigestState(user.id, { ...digestState(user.id), lastError: String(error.message).slice(0, 200), lastErrorAt: Date.now() });
       throw error;
     }
+  }
+  // Semaine en revue à la demande : produite tout de suite, envoyée et/ou racontée selon le réglage.
+  if (route === 'POST /api/digest/weekly') {
+    const state = digestState(user.id), digest = profile.config.digest;
+    if (digest.weekly === 'off') throw new UserError('Choisissez d’abord comment recevoir la semaine en revue');
+    if (state.weeklyManualAt && Date.now() - state.weeklyManualAt < 60e3) throw new UserError('Un résumé vient de partir : attendez une minute avant le suivant');
+    if (weeklyMail(digest) && !mailConfig()) throw new UserError("L'envoi de courriels n'est pas configuré sur ce serveur");
+    if (weeklyMail(digest)) checkAddress(digest.emailTo);
+    if (weeklyCast(digest) && !voiceKey(user)) throw new UserError('Clé Google Text-to-Speech manquante : un administrateur la saisit dans Réglages → Clés partagées');
+    saveDigestState(user.id, { ...state, weeklyManualAt: Date.now() });
+    const edition = await produceWeek(user, profile.config);
+    const done = await deliverWeek(user, profile, edition);
+    saveDigestState(user.id, { ...digestState(user.id), lastWeeklyAt: Date.now() });
+    return send(res, 200, { ok: true, ...done, points: edition.pages.reduce((n, page) => n + page.points.length, 0), days: edition.days });
+  }
+  // Demander à Lookout : une question, une réponse tirée des articles de la personne, avec ses sources.
+  if (route === 'POST /api/ask') {
+    const body = await readBody(req, 4e3);
+    const question = String(body?.question ?? '').trim();
+    if (!question) throw new UserError('Posez une question');
+    return send(res, 200, await askLookout(user, profile, question.slice(0, 500)));
   }
   // Courriel d'essai : vérifie le serveur d'envoi avec l'adresse donnée (administrateur).
   if (route === 'POST /api/mail/test') {
@@ -1454,7 +1623,7 @@ async function api(req, res, url) {
       accounts.copyProfile(body?.from, id);
       return send(res, 200, { ok: true });
     }
-    if (req.method === 'DELETE' && !userRoute[2]) { accounts.remove(id, user.id); notices.forget(id); podcasts.forget(id); return send(res, 200, { ok: true }); }
+    if (req.method === 'DELETE' && !userRoute[2]) { accounts.remove(id, user.id); notices.forget(id); podcasts.forget(id); journal.forget(id); journalAt.delete(id); return send(res, 200, { ok: true }); }
   }
   // Déconnecter un appareil d'un profil (`session`), ou tous (le sien compris, sauf l'appareil qui fait la demande).
   const signOutRoute = /^\/api\/users\/([^/]+)\/signout$/.exec(url.pathname);
@@ -1490,6 +1659,7 @@ async function api(req, res, url) {
     if (retyped) for (const [key, entry] of cache) if (hasErrors(entry.payload) && received.has(key.split('|')[0])) cache.delete(key);
     holdDigest(user.id, current.digest, next.digest);
     holdDailyPodcast(user.id, current.podcast, next.podcast, current.digest, next.digest);
+    holdWeekly(user.id, current.digest, next.digest);
     removed.note(user.id, current, next);
     const before = q.get('replace') === '1' ? accounts.keepVersion(user.id, 'importation') : null, saved = accounts.saveConfig(user.id, next);
     if (typeof body.ticket === 'string' && body.ticket) tickets.set(user.id, [...tickets.get(user.id) ?? [], body.ticket.slice(0, 60)].slice(-40));
@@ -1507,6 +1677,7 @@ async function api(req, res, url) {
     const current = profile.config, next = normalize(version.config), before = accounts.keepVersion(user.id, 'retour');
     holdDigest(user.id, current.digest, next.digest);
     holdDailyPodcast(user.id, current.podcast, next.podcast, current.digest, next.digest);
+    holdWeekly(user.id, current.digest, next.digest);
     bindings.trust(addressed(next.sections));   // un jeton encore inconnu est inscrit à son adresse (voir lib/bindings.js)
     return send(res, 200, { ...publicConfig(accounts.saveConfig(user.id, next)), ...(before ? { before } : {}) });
   }

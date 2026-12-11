@@ -130,6 +130,10 @@ Saved keys are no longer shown to anyone, not even an administrator. Clear a fie
 The cost is an estimate, in US dollars, from public prices and the tokens actually used. Anthropic's invoice
 is authoritative.
 
+**What is sent to Anthropic.** The summary and the weekly review send the titles and leads of the ticked sections. *Ask
+Lookout* sends the question and the titles and leads of the chosen articles (60 at most), never the settings or the keys. The
+cost of these questions counts in the spending shown above.
+
 **Getting the Google Text-to-Speech key.** The **i** button next to the field opens these steps, with links to the right pages. In the [Google Cloud console](https://console.cloud.google.com/), with a
 project that has billing enabled:
 
@@ -249,7 +253,7 @@ something.
 | Image tag | Content |
 |---|---|
 | `latest` | Latest official release |
-| `2026.12.13` | A specific release |
+| `2026.12.14` | A specific release |
 | `test` | Development branch, to try things before a release |
 
 ## What the data folder holds
@@ -271,6 +275,7 @@ something.
 | `seen.json` | When each article was received (*New* label) |
 | `bindings.json` | Servers each token was used with (hashes only) |
 | `podcasts/<id>/` | The profile's podcasts: episodes (MP3 and transcript, kept as long as the profile chose), the queue of articles for the next one and the private feed token |
+| `week/` | Weekly review: one JSON file per profile, with the topics noted over the last eight days. Deleted with the profile; rebuilds itself if lost |
 | `podcast-samples/` | The voice samples heard in *Settings → Podcast*, made once per voice |
 | `pages.json` | Watched pages: the text of each one's last reading (60,000 characters at most) and its last change; forgotten thirty days after its last reading |
 | `rules.json` | When each profile's automatic rules last ran |

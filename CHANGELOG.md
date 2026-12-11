@@ -2,6 +2,66 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.14
+
+### Français
+
+**Semaine en revue**
+
+- Nouveau groupe *Semaine en revue* dans *Réglages → Résumé par courriel*, après *Envoi* : *Recevoir* (Non, Par courriel, En balado,
+  Par courriel et en balado) et *Jour* (dimanche par défaut).
+- Le jour choisi, à l'heure du résumé quotidien, Claude retient les grandes nouvelles des sept derniers jours dans les sections
+  cochées : celles dont le plus de médias ont parlé et celles qui ont duré plusieurs jours. Un point par nouvelle, au plus le
+  nombre de *Points par page*, par page.
+- Les fils ne gardent qu'environ une journée d'articles : dès l'activation, Lookout note toutes les trois heures les sujets du
+  moment, sans appel à Claude (donc sans frais), dans un journal par profil gardé huit jours. La première semaine complète arrive
+  sept jours après l'activation ; le groupe affiche combien de jours sont notés.
+- Le courriel s'intitule « La semaine en revue » et part à l'adresse du résumé (le résumé quotidien n'a pas besoin d'être
+  activé). L'épisode de balado se fait comme celui du résumé du jour, paraît dans la fenêtre du balado avec l'étiquette
+  « La semaine en revue » et dans le fil privé.
+- Bouton *Préparer maintenant* (au plus un par minute). Coût : un appel à Claude par semaine, plus l'épisode.
+- Nouveau dossier `/data/week/` : un fichier par profil, supprimé avec le profil et refait de lui-même s'il est perdu.
+
+**Demander à Lookout**
+
+- Dans la fenêtre de recherche (touche `/`), avec au moins deux mots et une clé Anthropic (la sienne ou celle partagée), une ligne
+  « Demander à Lookout » apparaît en tête des résultats. Une question finie par « ? » se pose aussi avec Entrée ; sinon Entrée
+  cherche sur le web, comme avant.
+- Claude répond en 150 mots au plus, seulement à partir de vos articles : fils (toutes pages), sujets notés de la semaine en revue
+  et *À lire plus tard*. Les 60 articles les plus proches de la question (mots du titre et du chapeau) sont choisis d'abord ; seuls
+  ceux-là partent chez Anthropic. Si aucun ne touche la question, Lookout le dit sans appeler Claude.
+- Renvois numérotés [1], [2]… cliquables et liste des sources ; Claude dit franchement quand les articles ne répondent pas.
+- Une question à la fois, 30 par heure et par profil. Le coût compte dans la dépense Claude de *Réglages → Résumé par courriel*.
+
+### English
+
+**Weekly review**
+
+- New *Weekly review* group in *Settings → Email summary*, after *Delivery*: *Receive* (No, By email, As a podcast, By email and
+  as a podcast) and *Day* (Sunday by default).
+- On the chosen day, at the daily summary's time, Claude picks out the big stories of the last seven days in the ticked sections:
+  the ones the most outlets covered and the ones that lasted several days. One point per story, at most the number of *Points per
+  page*, per page.
+- Feeds only keep about a day of articles: as soon as it is turned on, Lookout notes the topics of the moment every three hours,
+  with no call to Claude (so no cost), in a per-profile journal kept for eight days. The first full week arrives seven days after
+  it is turned on; the group shows how many days are noted.
+- The email is titled “The weekly review” and goes to the summary's address (the daily summary need not be on). The podcast
+  episode is made like the daily summary's, shows up in the podcast window with the “The weekly review” label and in the private
+  feed.
+- *Prepare now* button (one per minute at most). Cost: one call to Claude per week, plus the episode.
+- New `/data/week/` folder: one file per profile, deleted with the profile and rebuilt by itself if lost.
+
+**Ask Lookout**
+
+- In the search window (`/` key), with at least two words and an Anthropic key (your own or the shared one), an “Ask Lookout” row
+  appears at the top of the results. A question ending in “?” can also be asked with Enter; otherwise Enter searches the web, as
+  before.
+- Claude answers in 150 words at most, only from your articles: feeds (all pages), the weekly review's noted topics and *Read
+  later*. The 60 articles closest to the question (words of the title and lead) are picked first; only those are sent to
+  Anthropic. If none touches the question, Lookout says so without calling Claude.
+- Clickable numbered references [1], [2]… and a list of sources; Claude says plainly when the articles do not answer.
+- One question at a time, 30 per hour per profile. The cost counts in the Claude spending of *Settings → Email summary*.
+
 ## 2026.12.13
 
 ### Français

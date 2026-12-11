@@ -135,6 +135,10 @@ retirer une clé.
 Le coût est une estimation, en dollars américains, d'après les tarifs publics et les jetons réellement
 consommés. La facture d'Anthropic fait foi.
 
+**Ce qui part chez Anthropic.** Le résumé et la semaine en revue envoient les titres et les chapeaux des sections cochées.
+*Demander à Lookout* envoie la question et les titres et chapeaux des articles choisis (60 au plus), jamais les réglages ni
+les clés. Le coût de ces questions compte dans la dépense affichée ci-dessus.
+
 **Obtenir la clé Google Text-to-Speech.** Le bouton **i** à côté du champ ouvre cette marche à suivre, avec les liens vers les bonnes pages. Dans la [console Google Cloud](https://console.cloud.google.com/), avec un
 projet dont la facturation est activée :
 
@@ -259,7 +263,7 @@ si vous êtes en train de faire quelque chose.
 | Étiquette d'image | Contenu |
 |---|---|
 | `latest` | Dernière version officielle |
-| `2026.12.13` | Une version précise |
+| `2026.12.14` | Une version précise |
 | `test` | Branche de développement, pour essayer avant une version |
 
 ## Ce que contient le dossier de données
@@ -281,6 +285,7 @@ si vous êtes en train de faire quelque chose.
 | `seen.json` | Moment où chaque article a été reçu (étiquette *Nouveau*) |
 | `bindings.json` | Serveurs à qui chaque jeton a servi (empreintes seulement) |
 | `podcasts/<id>/` | Balados du profil : épisodes (MP3 et transcription, gardés aussi longtemps que le profil l'a choisi), file d'articles du prochain épisode et jeton du fil privé |
+| `week/` | Semaine en revue : un fichier JSON par profil, avec les sujets notés des huit derniers jours. Supprimé avec le profil ; se refait de lui-même s'il est perdu |
 | `podcast-samples/` | Extraits de voix entendus dans *Réglages → Balado*, faits une fois par voix |
 | `pages.json` | Pages suivies : le texte de la dernière lecture de chacune (60 000 caractères au plus) et son dernier changement ; oubliée trente jours après sa dernière lecture |
 | `rules.json` | Moment du dernier passage des règles automatiques de chaque profil |

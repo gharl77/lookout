@@ -1068,7 +1068,9 @@ export const SUMMARY_MODELS = [['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-
  * Résumé par courriel : un résumé quotidien des sections choisies, envoyé à l'heure dite. Il se règle dans les
  * réglages (rubrique « Résumé par courriel ») et n'a pas de carte sur le tableau de bord.
  */
-const DIGEST = { enabled: false, time: '05:30', days: [0, 1, 2, 3, 4, 5, 6], emailTo: '', sections: [], model: 'claude-opus-5-5', anthropicKey: '', focus: '', points: 5 };
+const DIGEST = { enabled: false, time: '05:30', days: [0, 1, 2, 3, 4, 5, 6], emailTo: '', sections: [], model: 'claude-opus-5-5', anthropicKey: '', focus: '', points: 5, weekly: 'off', weekDay: 0 };
+/** Semaine en revue : par courriel, en balado, les deux, ou pas du tout ; le jour (0 : dimanche), à l'heure du résumé. */
+export const WEEKLY_MODES = ['off', 'email', 'podcast', 'both'];
 /** Balado : voix Google Chirp 3 HD offertes ([nom, genre]), durées (minutes), conservation (jours ; 0 : toujours). */
 export const PODCAST_VOICES = [['Aoede', 'f'], ['Achernar', 'f'], ['Kore', 'f'], ['Leda', 'f'], ['Charon', 'm'], ['Puck', 'm'], ['Orus', 'm'], ['Fenrir', 'm']];
 export const PODCAST_LENGTHS = [5, 10, 20];
@@ -1372,6 +1374,8 @@ export function normalize(input) {
   digest.points = Math.min(10, Math.max(3, Math.round(Number(digest.points)) || DIGEST.points));
   for (const key of ['emailTo', 'anthropicKey', 'focus']) digest[key] = String(digest[key] ?? '').slice(0, 300);
   digest.enabled = Boolean(digest.enabled);
+  if (!WEEKLY_MODES.includes(digest.weekly)) digest.weekly = DIGEST.weekly;
+  digest.weekDay = Number.isInteger(digest.weekDay) && digest.weekDay >= 0 && digest.weekDay <= 6 ? digest.weekDay : DIGEST.weekDay;
   config.digest = digest;
   const podcast = { ...PODCAST, ...(input.podcast && typeof input.podcast === 'object' ? input.podcast : {}) }, voices = PODCAST_VOICES.map(([name]) => name);
   podcast.voices = [0, 1].map((i) => (voices.includes(podcast.voices?.[i]) ? podcast.voices[i] : PODCAST.voices[i]));

@@ -169,7 +169,7 @@ export function openPodcast({ queue, setQueue, link, settings }) {
 
     const episodeRow = (e) => {
       const who = e.hosts?.length === 2 ? t('{0} et {1}', e.hosts[0].name, e.hosts[1].name) : e.hosts?.[0]?.name;
-      const meta = [fmt.ago(e.createdAt), e.kind === 'daily' && t('Résumé du jour'), e.status === 'ready' && t('{0} min', Math.max(1, Math.round((e.seconds ?? 0) / 60))), who].filter(Boolean).join(' · ');
+      const meta = [fmt.ago(e.createdAt), e.kind === 'daily' && t('Résumé du jour'), e.kind === 'weekly' && t('La semaine en revue'), e.status === 'ready' && t('{0} min', Math.max(1, Math.round((e.seconds ?? 0) / 60))), who].filter(Boolean).join(' · ');
       const remove = h('button', { class: 'icon-btn', type: 'button', title: 'Supprimer l’épisode', 'aria-label': t('Supprimer {0}', e.title), hidden: e.status === 'working', onClick: async () => {
         if (!await confirmDialog(t('Supprimer l’épisode ?'), e.title, t('Supprimer'))) return;
         try { info.episodes = await api('/api/podcast/remove', { method: 'POST', body: { id: e.id } }); forgetPlace(e.id); fulls.delete(e.id); drawEpisodes(); } catch (error) { say(error.message); }

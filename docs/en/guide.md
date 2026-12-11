@@ -695,6 +695,21 @@ with your engine; a shortcut like “!yt” works there too (see [Web search](#w
 
 ![Search](../images/en/recherche.jpg)
 
+### Ask Lookout
+
+When you type at least two words and an Anthropic key is available (yours, or one shared by an administrator), an **Ask
+Lookout: “…”** row appears at the top of the results. Click it to ask your question. A question ending in “?” can also be
+asked with `Enter`; otherwise `Enter` searches the web, as before.
+
+- **Where the answer comes from**: only your own articles: your feeds (all pages), the topics noted for the
+  [weekly review](#weekly-review) and *Read later*. Lookout first picks the 60 articles closest to the question (by the
+  words of the title and the lead); only those are sent to Anthropic. If no article touches the question, Lookout says so
+  without calling Claude.
+- **The answer**: 150 words at most, with numbered references [1], [2]… you can click, and the list of sources below. When
+  the articles do not answer, Claude says so plainly, without guessing.
+- **Limits**: one question at a time, 30 per hour per profile. Each question is a billed call; its cost counts in the Claude
+  spending shown in *Settings → Email summary*.
+
 ## Read later
 
 The bookmark on an article keeps it in a personal list. It appears on hover with a mouse and is always visible
@@ -749,6 +764,8 @@ episode to the next, and playback **resumes** where you left off. A notification
   screen locked or in the car. This address is enough to listen to your episodes: keep it to yourself, or replace it
   with *New address*, which makes the old one useless. Your podcast app must be able to reach your Lookout server
   (through its public address or your network).
+
+The [weekly review](#weekly-review) can also become an episode, with the same voices and format.
 
 It needs an Anthropic key (your own, or the one an administrator shares) and the **Google Text-to-Speech** key an
 administrator enters under *Settings → Shared keys*. Both are billed per use.
@@ -805,7 +822,23 @@ has no card: it takes no room on the dashboard.
   retried twice, then reported in this pane. A summary already produced, and therefore paid for, is delivered as is
   rather than written again; an unusable answer from Claude is not requested again.
 
-An older *Daily summary* card is converted into these settings by itself, then removed from the dashboard.
+
+### Weekly review
+
+The **Weekly review** group, after *Delivery*, adds the big stories of the past seven days every week.
+
+- **Settings**: *Receive* (No, By email, As a podcast, By email and as a podcast) and *Day* (Sunday by default).
+- **Content**: on the chosen day, at the daily summary's time, Claude picks out the big stories of the last seven days in the
+  summary's ticked sections: the ones the most outlets covered and the ones that lasted several days. There is one point per
+  story, at most the number of *Points per page*, per page.
+- **The topic journal**: feeds only keep about a day of articles. As soon as you turn it on, Lookout therefore notes the topics
+  of the moment every three hours, with no call to Claude (so no cost), in a per-profile journal kept for eight days. The
+  first full week arrives seven days after you turn it on. The group shows how many days are noted.
+- **Email**: it is titled “The weekly review” and goes to the summary's address; the daily summary need not be on.
+- **Podcast**: the episode is made like the daily summary's (voices and format from *Settings → Podcast*). It shows up in the
+  podcast window with the “The weekly review” label and in the private feed.
+- **Prepare now** produces the week right away; one per minute at most.
+- **Cost**: one call to Claude per week, plus the episode (Claude and Google voices, like any episode).
 
 ## Notifications
 

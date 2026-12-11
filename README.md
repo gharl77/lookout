@@ -1,7 +1,7 @@
 # Lookout
 
 [![Docker image](https://github.com/gharl77/lookout/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/lookout/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.12.13-blue)
+![Version](https://img.shields.io/badge/version-2026.12.14-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platforms](https://img.shields.io/badge/platforms-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
@@ -24,8 +24,8 @@ without editing a single file.
 - Follow a site or a topic by pasting its address or a few words; import and export your feeds (OPML); listen to your podcasts
 - Biggest stories: the ones the most outlets are covering, drawn from your own feeds, with no artificial intelligence; the full coverage of each, outlet by outlet (and, with an Anthropic key, what each one adds); to listen to one after another, in the device's voice
 - Newsletters read as articles, without tracking pixels; watched pages, to be told when a price or availability changes; sites without a feed followed through the article list they publish for Google News, or through their links; automatic rules that keep, mark as read or announce the articles containing your words
-- Built-in article reader (text, images, listening, translation and summary), search across every article and calendar, a “Read later” list that can be read offline (a page from any site can be saved to it, even from an iPhone), a reading history, filters and followed keywords
-- Podcast: articles added to its queue are told by two hosts or one (Claude writes the script, Google voices), also every morning from the daily summary if you wish, to play in Lookout or in a podcast app through a private feed
+- Built-in article reader (text, images, listening, translation and summary), search across every article and calendar, “Ask Lookout” (one question, a short answer drawn from your own articles, with its sources), a “Read later” list that can be read offline (a page from any site can be saved to it, even from an iPhone), a reading history, filters and followed keywords
+- Podcast: articles added to its queue are told by two hosts or one (Claude writes the script, Google voices), also every morning from the daily summary if you wish, to play in Lookout or in a podcast app through a private feed; the weekly review (the big stories of the past seven days) can also arrive by email or as a podcast
 - Calendar (iCal, CalDAV, Home Assistant) with a month view, reminders, online meetings, adding events and when to leave; live Home Assistant (states, controls, lists, cameras, curves), stocks and currencies, standings and leaders of your leagues, Hydro-Québec outages and peak demand events
 - Public transit: the next departures at your stops, in real time when the agency publishes it (STM, OC Transpo, TransLink…); Wikipedia today; web search with shortcuts like “!yt” or “!w”
 - Links and the status of your services, metrics (Prometheus, Pi-hole, Portainer, MySpeed), media (Sonarr, Radarr, Bookshelf, Emby, Jellyfin, Seerr), memories (Immich), images and cameras, notes and lists with due dates, unread mail
@@ -69,7 +69,7 @@ without editing a single file.
 | Images and cameras | Any self-updating image: webcam, camera on the local network, map | No |
 | Notes and lists | A free note or a checklist you can reorder, with due dates and reminders, on all your devices | No |
 | Unread mail | Your IMAP or JMAP mailboxes, read-only; a newsletter folder is read like a feed, in the reader | App password |
-| Email summary | The essentials of your pages and sections every morning, by Claude (Anthropic API); set up in Settings, no card | Yes, billed per use |
+| Email summary | The essentials of your pages and sections every morning, plus a weekly review each week, by Claude (Anthropic API); set up in Settings, no card | Yes, billed per use |
 
 ## Quick start
 
@@ -173,7 +173,7 @@ The container runs as UID/GID `1000:1000` and must be able to write to `/data`.
 | Tag | Description |
 |---|---|
 | `latest` | Latest build of the `main` branch |
-| `2026.12.13` | A specific release |
+| `2026.12.14` | A specific release |
 | `test` | Development branch, to try things before a release |
 
 Images are built for `linux/amd64` and `linux/arm64`.

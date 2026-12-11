@@ -883,8 +883,36 @@ function searchDialog() {
     const asked = general().webSearch !== false && !app.display ? 'Rechercher dans les articles ou sur le web' : 'Rechercher dans les articles';
     const input = h('input', { class: 'field search-input', type: 'search', placeholder: t(asked), 'aria-label': asked, autofocus: true,
       enterkeyhint: 'search', autocomplete: 'off', spellcheck: 'false', onInput: () => draw(),
-      onKeydown: (e) => { const web = e.key === 'Enter' && !e.isComposing && onWeb(); if (web) { e.preventDefault(); goWeb(web); } } });
+      onKeydown: (e) => {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        // Une question (finie par « ? ») va à Claude ; le reste, au web.
+        if (askable() && /\?\s*$/.test(input.value)) { e.preventDefault(); askLookout(); return; }
+        const web = onWeb();
+        if (web) { e.preventDefault(); goWeb(web); }
+      } });
     const results = h('div', { class: 'saved-list search-results' }), status = h('p', { class: 'a-meta' }), hays = new WeakMap();   // texte de chaque article, préparé une seule fois
+    // Demander à Lookout : Claude répond à partir des articles de vos fils, avec ses sources numérotées.
+    const answer = h('div', { class: 'ask-answer', hidden: true, 'aria-live': 'polite' });
+    let asking = false;
+    const askable = () => canAskClaude() && !app.display && input.value.trim().split(/\s+/).filter((w) => w.length > 1).length >= 2;
+    const askLookout = async () => {
+      const question = input.value.trim();
+      if (asking || !question) return;
+      asking = true;
+      answer.hidden = false;
+      answer.replaceChildren(h('p', { class: 'ask-question' }, raw(question)), h('p', { class: 'a-meta' }, h('span', { class: 'spinner' }), ' ', t('Claude lit vos articles…')));
+      try {
+        const reply = await api('/api/ask', { method: 'POST', body: { question } });
+        if (!answer.isConnected) return;
+        const cite = (n) => { const x = reply.sources.find((src) => src.n === n); return x ? h('a', { class: 'ask-cite', href: x.link, target: '_blank', rel: 'noopener noreferrer', title: raw(x.title) }, raw(String(n))) : null; };
+        const text = String(reply.text).split(/(\[\d+\])/).map((part) => { const m = /^\[(\d+)\]$/.exec(part); return m ? cite(Number(m[1])) : part ? raw(part) : null; }).filter(Boolean);
+        answer.replaceChildren(h('p', { class: 'ask-question' }, raw(question)), h('p', { class: 'ask-text' }, ...text),
+          reply.sources.length ? h('ol', { class: 'ask-sources' }, ...reply.sources.map((x) => h('li', {}, h('a', { href: x.link, target: '_blank', rel: 'noopener noreferrer', onClick: (e) => follow(e, { link: x.link, title: x.title, source: x.source }) }, raw(x.title)), x.source && h('span', { class: 'a-meta' }, ' · ', raw(x.source))))) : null,
+          h('p', { class: 'a-meta' }, reply.considered ? tn(reply.considered, 'Réponse de Claude, d’après {0} article de vos fils.', 'Réponse de Claude, d’après {0} articles de vos fils.') : t('Réponse de Lookout, sans appel à Claude.')));
+      } catch (error) {
+        if (answer.isConnected) answer.replaceChildren(h('p', { class: 'ask-question' }, raw(question)), h('p', { class: 'form-note error' }, icon('warning'), ' ', raw(error.message)));
+      } finally { asking = false; }
+    };
     const draw = () => {
       const web = onWeb(), has = web?.bang ? null : searcher(input.value);   // un raccourci « !yt » ne cherche que sur le web
       const found = new Map();
@@ -909,7 +937,10 @@ function searchDialog() {
         h('span', { class: 'a-title' }, icon('search'), ' ', raw(!web.bang ? t('Chercher « {0} » sur le web', input.value.trim()) : terms ? t('{0} : « {1} »', t(web.name), terms) : t('Ouvrir {0}', t(web.name)))),
         h('span', { class: 'a-meta' }, raw(web.bang ? t('Entrée : ouvrir {0}', t(web.name)) : t('Entrée : chercher avec {0}', t(web.name)))));
       // Un rendez-vous et une infolettre s'ouvrent dans une fenêtre de Lookout ; un article, sur son site ou dans le lecteur.
-      results.replaceChildren(...(webRow ? [webRow] : []), ...list.map((a) => h(a.event || a.letter ? 'button' : a.link ? 'a' : 'div', { class: 'saved-item search-item', href: a.letter ? null : a.link, ...(a.link && !a.letter ? { target: '_blank', rel: 'noopener noreferrer' } : {}), 'aria-haspopup': a.event || a.letter ? 'dialog' : null,
+      const askRow = askable() && !web?.bang && h('button', { class: 'saved-item search-item search-web search-ask', type: 'button', onClick: askLookout },
+        h('span', { class: 'a-title' }, sfIcon('bolt.fill'), ' ', raw(t('Demander à Lookout : « {0} »', input.value.trim()))),
+        h('span', { class: 'a-meta' }, t('Claude répond à partir de vos articles, avec ses sources. Une question finie par « ? » : Entrée la pose.')));
+      results.replaceChildren(...(askRow ? [askRow] : []), ...(webRow ? [webRow] : []), ...list.map((a) => h(a.event || a.letter ? 'button' : a.link ? 'a' : 'div', { class: 'saved-item search-item', href: a.letter ? null : a.link, ...(a.link && !a.letter ? { target: '_blank', rel: 'noopener noreferrer' } : {}), 'aria-haspopup': a.event || a.letter ? 'dialog' : null,
         onClick: (e) => {
           if (a.event) openEvent(a.event); else if (a.link || a.letter) follow(e, a, a.section);
         }, onAuxclick: (e) => { if (e.button === 1 && !a.event && a.link) setTimeout(() => opened(a, a.section)); } },
@@ -920,14 +951,14 @@ function searchDialog() {
       status.textContent = web?.bang ? t('Raccourci « !{0} » : la recherche se fait sur {1}.', web.bang, t(web.name))
         : !has ? [t('Tapez un ou plusieurs mots. La recherche couvre les articles de toutes vos pages, vos agendas et « À lire plus tard ».'), general().webSearch !== false && !app.display && t('Entrée cherche sur le web ; « !yt », « !w » ou « !gm » devant les mots cherchent sur YouTube, Wikipédia ou Google Maps.')].filter(Boolean).join(' ')
         : pendingCount ? tn(list.length, '{0} résultat — chargement des autres sections…', '{0} résultats — chargement des autres sections…')
-        : list.length ? tn(list.length, '{0} résultat', '{0} résultats') : t('Rien ne contient ces mots.');
+        : list.length ? tn(list.length, '{0} résultat', '{0} résultats') : askRow ? t('Aucun article ne contient tous ces mots, mais Lookout peut y répondre.') : t('Rien ne contient ces mots.');
       // Tant que des sections arrivent, les résultats se complètent d'eux-mêmes.
       clearTimeout(timer);
       if (pendingCount) timer = setTimeout(draw, 600);
     };
     draw();
     ready.then((list) => { past = list; if (input.isConnected && input.value) draw(); });
-    return [input, status, results, h('div', { class: 'actions' }, h('button', { class: 'btn primary', onClick: close }, 'Fermer'))];
+    return [input, status, answer, results, h('div', { class: 'actions' }, h('button', { class: 'btn primary', onClick: close }, 'Fermer'))];
   }, { cls: 'dialog wide', label: 'Rechercher dans les articles', onClose: () => clearTimeout(timer) });
 }
 

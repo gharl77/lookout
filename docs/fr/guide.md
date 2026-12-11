@@ -725,6 +725,21 @@ avec votre moteur ; un raccourci comme « !yt » y fonctionne (voir [Recherche w
 
 ![La recherche](../images/fr/recherche.jpg)
 
+### Demander à Lookout
+
+Quand vous tapez au moins deux mots et qu'une clé Anthropic est disponible (la vôtre, ou celle que partage un administrateur),
+une ligne **Demander à Lookout : « … »** apparaît en tête des résultats. Cliquez-la pour poser votre question. Une question qui
+se termine par « ? » se pose aussi avec `Entrée` ; sinon `Entrée` cherche sur le web, comme avant.
+
+- **D'où vient la réponse** : seulement de vos articles : vos fils (toutes pages), les sujets notés de la
+  [semaine en revue](#semaine-en-revue) et *À lire plus tard*. Lookout choisit d'abord les 60 articles les plus proches de la
+  question (d'après les mots du titre et du chapeau) ; seuls ceux-là partent chez Anthropic. Si aucun article ne touche la
+  question, Lookout le dit sans appeler Claude.
+- **La réponse** : 150 mots au plus, avec des renvois numérotés [1], [2]… sur lesquels on clique, et la liste des sources en
+  dessous. Quand les articles ne répondent pas, Claude le dit franchement, sans deviner.
+- **Limites** : une question à la fois, 30 par heure et par profil. Chaque question est un appel facturé ; son coût compte dans
+  la dépense Claude affichée dans *Réglages → Résumé par courriel*.
+
 ## À lire plus tard
 
 Le signet sur un article le garde dans une liste personnelle. Il apparaît au survol à la souris et reste
@@ -782,6 +797,8 @@ laissée. Une notification annonce chaque épisode prêt (*Réglages → Notific
   remplacez-la par *Nouvelle adresse*, qui rend l'ancienne inutilisable. Votre app de balados doit pouvoir joindre votre
   serveur Lookout (par son adresse publique ou votre réseau).
 
+La [semaine en revue](#semaine-en-revue) peut aussi devenir un épisode, avec les mêmes voix et le même format.
+
 Il faut une clé Anthropic (la vôtre, ou celle partagée par un administrateur) et la clé **Google Text-to-Speech**
 qu'un administrateur saisit dans *Réglages → Clés partagées*. Les deux sont facturées à l'usage.
 
@@ -837,6 +854,25 @@ par courriel. Il n'a pas de carte : il ne prend aucune place sur le tableau de b
 - Un administrateur doit d'abord indiquer le serveur d'envoi (voir le guide d'administration). Un envoi manqué
   est réessayé deux fois, puis signalé dans cette rubrique. Un résumé déjà produit, donc payé, est remis tel quel
   plutôt que refait ; une réponse de Claude inutilisable n'est pas redemandée.
+
+
+### Semaine en revue
+
+Le groupe **Semaine en revue**, après *Envoi*, ajoute chaque semaine les grandes nouvelles des sept derniers jours.
+
+- **Réglages** : *Recevoir* (Non, Par courriel, En balado, Par courriel et en balado) et *Jour* (dimanche par défaut).
+- **Contenu** : le jour choisi, à l'heure du résumé quotidien, Claude retient les grandes nouvelles des sept derniers jours
+  dans les sections cochées du résumé : celles dont le plus de médias ont parlé et celles qui ont duré plusieurs jours. Il y a
+  un point par nouvelle, au plus le nombre de *Points par page*, par page.
+- **Le journal des sujets** : les fils ne gardent qu'environ une journée d'articles. Dès l'activation, Lookout note donc toutes
+  les trois heures les sujets du moment, sans appel à Claude (donc sans frais), dans un journal par profil gardé huit jours.
+  La première semaine complète arrive sept jours après l'activation. Le groupe affiche combien de jours sont notés.
+- **Courriel** : il s'intitule « La semaine en revue » et part à l'adresse du résumé ; le résumé quotidien n'a pas besoin d'être
+  activé.
+- **Balado** : l'épisode se fait comme celui du résumé du jour (voix et format de *Réglages → Balado*). Il paraît dans la
+  fenêtre du balado avec l'étiquette « La semaine en revue » et dans le fil privé.
+- **Préparer maintenant** produit la semaine tout de suite ; au plus un par minute.
+- **Coût** : un appel à Claude par semaine, plus l'épisode (Claude et voix Google, comme tout épisode).
 
 Une ancienne carte *Résumé du jour* est convertie d'elle-même en ces réglages, puis retirée du tableau de bord.
 
