@@ -2,6 +2,23 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.16
+
+### Français
+
+- Lecteur : un site qui refuse ses pages d'article aux lecteurs automatisés (erreur 403 sur deux articles en une heure, comme les
+  journaux de Québecor : *Le Journal de Montréal*, *Le Journal de Québec*, *TVA Nouvelles*, *24 heures*) n'est pas redemandé
+  pendant une heure. Le lecteur montre tout de suite ce que le fil donne de l'article (titre, image, résumé) et le bouton *Ouvrir
+  sur le site* ; le remplissage des images et résumés manquants évite aussi ces sites. Lookout ne se fait pas passer pour un
+  navigateur pour contourner un tel refus.
+
+### English
+
+- Reader: a site that refuses its article pages to automated readers (error 403 on two articles within an hour, like Québecor's
+  newspapers: *Le Journal de Montréal*, *Le Journal de Québec*, *TVA Nouvelles*, *24 heures*) isn't asked again for an hour. The
+  reader shows at once what the feed gives of the article (title, picture, summary) and the *Open on the site* button; the
+  lookup of missing pictures and summaries also skips such sites. Lookout does not pose as a browser to get around such a refusal.
+
 ## 2026.12.15
 
 ### Français

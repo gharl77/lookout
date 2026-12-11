@@ -628,7 +628,10 @@ the mailbox: a message read here is read only in Lookout. Images come from the s
   the device's voice; *Translate* and *Summarize* need an Anthropic key (see below).
 - When the text can't be shown, the reader says why, shows what the feed gives of the article, and a button opens it on the site:
   a site that refuses automated readers, an article for subscribers only, removed (error 404) or a PDF document, a site that
-  doesn't answer, or one that only displays its text with JavaScript.
+  doesn't answer, or one that only displays its text with JavaScript. Québecor's newspapers (*Le Journal de Montréal*, *Le Journal
+  de Québec*, *TVA Nouvelles*, *24 heures*) are the first case: their feeds give the title, picture and a summary, but their pages
+  refuse any reader that isn't a browser, and Lookout doesn't pose as one. A site that refused two articles within an hour isn't
+  asked again for an hour: the reader answers at once.
 - An article that is a video says so, with its length and summary. If it is freely available and the browser can play it, it
   plays in the reader; otherwise, *Watch the video on the site*. An audio clip plays in the bottom bar, and a photo gallery shows
   its pictures. In cards, a ▶ and the length mark the articles the feed announces as videos.

@@ -655,7 +655,10 @@ demander. Une infolettre n'a pas d'autre adresse que le lecteur : *À lire plus 
   fait lire par la voix de l'appareil ; *Traduire* et *Résumer* demandent une clé Anthropic (voir plus bas).
 - Quand le texte ne peut pas s'afficher, le lecteur dit pourquoi, montre ce que le fil donne de l'article, et un bouton l'ouvre sur
   le site : un site qui refuse les lecteurs automatiques, un article réservé aux abonnés, retiré (erreur 404) ou qui est un
-  document PDF, un site qui ne répond pas, ou qui n'affiche son texte qu'avec JavaScript.
+  document PDF, un site qui ne répond pas, ou qui n'affiche son texte qu'avec JavaScript. Les journaux de Québecor (*Le Journal
+  de Montréal*, *Le Journal de Québec*, *TVA Nouvelles*, *24 heures*) sont du premier cas : leurs fils donnent le titre, l'image et
+  un résumé, mais leurs pages refusent tout lecteur qui n'est pas un navigateur, et Lookout ne se fait pas passer pour un
+  navigateur. Un site qui a refusé deux articles en une heure n'est pas redemandé avant une heure : le lecteur répond aussitôt.
 - Un article qui est une vidéo le dit, avec sa durée et son résumé. Si elle est en accès libre et que le navigateur sait la lire,
   elle se regarde dans le lecteur ; sinon, *Voir la vidéo sur le site*. Un extrait audio s'écoute dans la barre du bas, et une
   galerie de photos montre ses images. Dans les cartes, un ▶ et la durée signalent les articles que le fil annonce comme des vidéos.

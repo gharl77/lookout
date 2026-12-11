@@ -1,7 +1,7 @@
 // Lecteur d'article : extraction du texte principal, et refus des adresses du réseau local.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extract } from '../lib/reader.js';
+import { extract, noteRefusal, refusesReaders, readArticle } from '../lib/reader.js';
 import http from 'node:http';
 import zlib from 'node:zlib';
 import { fetchPublic } from '../lib/public-fetch.js';
@@ -139,4 +139,20 @@ test('langue de la page, article réservé aux abonnés, texte donné par un fil
   assert.equal(extract(sheet(`<p>${para(1)}</p>`), 'https://journal.test/a').locked ?? false, false);
   const whole = extract('<p>Court message, <b>tout</b> compte.</p><p>Deuxième.</p>', 'https://social.test/@x/1', { whole: true });
   assert.deepEqual(texts(whole), ['Court message, tout compte.', 'Deuxième.']);
+});
+
+// --- Version 2026.12.16 ---
+test('un site qui a refusé deux articles en une heure est tenu pour fermé : le lecteur répond sans le redemander', async () => {
+  assert.equal(refusesReaders('https://ferme.test/a'), false);
+  noteRefusal('https://ferme.test/a');
+  noteRefusal('https://ferme.test/a');   // le même article refusé deux fois : un seul refus
+  assert.equal(refusesReaders('https://ferme.test/b'), false, 'un seul refus peut ne viser qu’une page');
+  noteRefusal('https://www.ferme.test/b');   // « www. » ou non : le même site
+  assert.equal(refusesReaders('https://ferme.test/c'), true);
+  assert.equal(refusesReaders('https://ouvert.test/c'), false);
+  // Sans toucher au réseau (ferme.test n'existe pas) : le message du refus, et le texte du fil sert quand même.
+  await assert.rejects(readArticle('https://ferme.test/c'), /ferme\.test ne laisse pas Lookout lire ses articles \(erreur 403\)/);
+  const own = await readArticle('https://ferme.test/d', { feedText: `<p>${para(1)}</p>` });
+  assert.equal(own.fromFeed, true);
+  assert.deepEqual(texts(own), [para(1)]);
 });
