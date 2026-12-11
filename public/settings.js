@@ -1366,7 +1366,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
           h('button', { class: 'btn', disabled: digestBusy || !ready, onClick: sendNow }, digestBusy ? h('span', { class: 'spinner' }) : sfIcon('bolt.fill'), 'Envoyer maintenant')),
       ], ready ? "L'heure est celle du serveur. Si elle est déjà passée quand vous activez le résumé, le premier envoi a lieu le jour choisi suivant. « Envoyer maintenant » produit un résumé à jour et l'envoie tout de suite, en plus de l'envoi planifié ; chaque envoi est un appel à Claude, facturé quelques cents."
         : "L'envoi de courriels n'est pas encore configuré sur ce serveur : un administrateur doit indiquer le serveur d'envoi dans Réglages → Clés partagées."),
-      weeklyGroup(d, loadStatus),
+      weeklyGroup(d, 'mail'),
       group('Contenu : pages et sections', [
         tree.length ? tree : h('div', { class: 'line' }, 'Aucune section à résumer pour le moment.'),
       ], "Chaque page cochée a son propre résumé dans le courriel, dans l'ordre de vos onglets. Cocher une page coche toutes ses sections. Les fils d'articles fournissent les points du résumé ; les sections YouTube, la liste des nouvelles vidéos des dernières 24 heures ; la météo, l'agenda, les trajets et les pointages, le coup d'œil en tête du courriel. Une section masquée du tableau de bord peut être cochée. Une section ajoutée plus tard n'est pas cochée d'office."),
@@ -1380,11 +1380,21 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
           'Créer une clé sur platform.claude.com')),
       ], "Chaque résumé envoie à Anthropic les titres et les chapeaux récents des fils cochés (jamais vos réglages, vos clés, votre agenda ni vos données de maison). Un point que Claude ne peut pas rattacher à un article n'est jamais envoyé. Cette clé sert aussi au bouton « Résumer » du lecteur d'article."));
   }
-  // Semaine en revue : le jour choisi, à l'heure du résumé, les grandes nouvelles des sept derniers jours, par courriel ou en balado.
+  // Semaine en revue : le jour choisi, à l'heure du résumé, les grandes nouvelles des sept derniers jours. Comme pour le résumé
+  // du jour, le courriel se règle dans « Résumé par courriel » et l'épisode dans « Balado » ; les deux partagent le jour.
   let weeklyNote = null, weeklyBusy = false;
-  function weeklyGroup(d, loadStatus) {
+  const WEEKLY_MAIL = ['email', 'both'], WEEKLY_CAST = ['podcast', 'both'];
+  function weeklyGroup(d, which) {
+    if (!digestStatus) { digestStatus = {}; api('/api/digest').then((status) => { digestStatus = status; if (['digest', 'podcast'].includes(ui.tab)) refreshSettings(); }).catch(() => {}); }
     const weekday = (day) => new Intl.DateTimeFormat(document.documentElement.lang, { weekday: 'long', timeZone: 'UTC' }).format(Date.UTC(2026, 10, 1 + day));   // le 1er novembre 2026 est un dimanche
-    const on = d.weekly !== 'off', days = digestStatus?.weekDays ?? 0, last = digestStatus?.lastWeeklyAt;
+    const mail = WEEKLY_MAIL.includes(d.weekly), cast = WEEKLY_CAST.includes(d.weekly), on = which === 'mail' ? mail : cast;
+    const set = (wanted) => {
+      const m = which === 'mail' ? wanted : mail, c = which === 'cast' ? wanted : cast;
+      d.weekly = m && c ? 'both' : m ? 'email' : c ? 'podcast' : 'off';
+      commit(); render();
+    };
+    const label = which === 'mail' ? 'Recevoir la semaine en revue par courriel' : 'Créer le balado de la semaine en revue';
+    const days = digestStatus?.weekDays ?? 0, last = digestStatus?.lastWeeklyAt;
     const prepare = async () => {
       if (weeklyBusy) return;
       weeklyBusy = true; weeklyNote = null; render();
@@ -1392,20 +1402,24 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         await app.saveNow();
         const done = await api('/api/digest/weekly', { method: 'POST', body: {} });
         weeklyNote = { ok: true, text: [done.to && t('Semaine en revue envoyée à {0}.', done.to), done.podcast && t('Épisode en préparation : il paraîtra dans la fenêtre du balado.')].filter(Boolean).join(' ') };
-        loadStatus();
+        digestStatus = { ...digestStatus, weekDays: done.days ?? days, lastWeeklyAt: Date.now() };
       } catch (error) { weeklyNote = { ok: false, text: error.message }; }
       weeklyBusy = false;
-      if (ui.tab === 'digest') render();
+      if (['digest', 'podcast'].includes(ui.tab)) render();
     };
     const note = weeklyNote; weeklyNote = null;
-    return group('Semaine en revue', [
-      line('Recevoir', select(d, 'weekly', [['off', 'Non'], ['email', 'Par courriel'], ['podcast', 'En balado'], ['both', 'Par courriel et en balado']], { rerender: true, label: 'Semaine en revue' })),
+    return group(which === 'mail' ? 'Semaine en revue' : 'Balado de la semaine en revue', [
+      line(label, h('input', { class: 'switch', type: 'checkbox', role: 'switch', checked: on, 'aria-label': t(label), onChange: (e) => set(e.target.checked) })),
       on && line('Jour', select(d, 'weekDay', [1, 2, 3, 4, 5, 6, 0].map((day) => [day, raw(weekday(day))]), { label: 'Jour de la semaine en revue' })),
+      on && which === 'cast' && !d.sections.length && h('div', { class: 'line' }, h('span', { class: 'lbl' }, 'Aucune section n’est cochée dans Résumé par courriel : le balado serait vide.')),
+      on && which === 'cast' && h('div', { class: 'line' }, h('span', { class: 'lbl' }, raw(t('À {0}, avec les sections du résumé par courriel', d.time))), h('button', { class: 'btn', type: 'button', onClick: () => { ui.tab = 'digest'; render(); } }, 'Résumé par courriel')),
       on && h('div', { class: 'line' }, h('div', { class: 'grow' }, note ? noteView(note)
         : h('span', { class: 'sub-line' }, [days ? tn(days, '{0} jour de nouvelles noté', '{0} jours de nouvelles notés') : t('Aucun jour noté pour le moment'),
           last && t('dernière : {0}', fmt.ago(last))].filter(Boolean).join(' · '))),
         h('button', { class: 'btn', disabled: weeklyBusy, onClick: prepare }, weeklyBusy ? h('span', { class: 'spinner' }) : sfIcon('bolt.fill'), 'Préparer maintenant')),
-    ], "Le jour choisi, à l'heure du résumé, Claude retient les grandes nouvelles des sept derniers jours dans les sections cochées plus bas : celles dont le plus de médias ont parlé et celles qui ont duré. Lookout note les sujets du moment toutes les trois heures dès l'activation ; la première semaine complète arrive donc sept jours plus tard. Le courriel part à l'adresse ci-dessus ; l'épisode paraît dans la fenêtre du balado et dans son fil.");
+    ], which === 'mail'
+      ? "Le jour choisi, à l'heure du résumé, Claude retient les grandes nouvelles des sept derniers jours dans les sections cochées plus bas : celles dont le plus de médias ont parlé et celles qui ont duré. Lookout note les sujets du moment toutes les trois heures dès l'activation ; la première semaine complète arrive donc sept jours plus tard. Le balado de la semaine se règle dans Balado."
+      : "L'épisode raconte les grandes nouvelles des sept derniers jours, avec vos voix, votre format et votre durée. Lookout note les sujets du moment toutes les trois heures dès l'activation ; la première semaine complète arrive donc sept jours plus tard. Si le courriel de la semaine part aussi, l'épisode reprend son contenu au lieu de le payer deux fois.");
   }
   // --- Balado ---
   // Préférences des épisodes (voix, format, durée), conservation, balado du résumé du jour et fil pour les apps de balados.
@@ -1453,6 +1467,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         p.daily && !d.sections.length && h('div', { class: 'line' }, h('span', { class: 'lbl' }, 'Aucune section n’est cochée dans Résumé par courriel : le balado serait vide.')),
         h('div', { class: 'line' }, h('span', { class: 'lbl' }, raw(t('Chaque jour coché, à {0}, avec les sections du résumé par courriel', d.time))), h('button', { class: 'btn', type: 'button', onClick: () => { ui.tab = 'digest'; render(); } }, 'Résumé par courriel')),
       ], 'Le balado raconte les articles derrière les points du résumé du jour, avec vos voix, votre format et votre durée. Il se fait même si le courriel est désactivé ; s’il part à la même heure, le balado reprend son contenu au lieu de le payer deux fois.'),
+      weeklyGroup(d, 'cast'),
       group('Dans une app de balados', [
         podcastFeed && h('div', { class: 'line' }, h('input', { class: 'field mono', readonly: true, value: podcastFeed, 'aria-label': 'Adresse du fil', onFocus: (e) => e.target.select() })),
         h('div', { class: 'line' }, h('span', { class: 'lbl' }, podcastFeed ? 'Fil privé' : 'Aucun fil pour l’instant'),

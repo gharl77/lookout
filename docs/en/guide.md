@@ -765,7 +765,7 @@ episode to the next, and playback **resumes** where you left off. A notification
   with *New address*, which makes the old one useless. Your podcast app must be able to reach your Lookout server
   (through its public address or your network).
 
-The [weekly review](#weekly-review) can also become an episode, with the same voices and format.
+The [weekly review](#weekly-review) can also become an episode: the *Week in review podcast* group, under *Daily summary podcast*, with the same voices and format.
 
 It needs an Anthropic key (your own, or the one an administrator shares) and the **Google Text-to-Speech** key an
 administrator enters under *Settings → Shared keys*. Both are billed per use.
@@ -825,9 +825,13 @@ has no card: it takes no room on the dashboard.
 
 ### Weekly review
 
-The **Weekly review** group, after *Delivery*, adds the big stories of the past seven days every week.
+Every week, the big stories of the past seven days. As with the daily summary, the email and the podcast are each set in
+their own place:
 
-- **Settings**: *Receive* (No, By email, As a podcast, By email and as a podcast) and *Day* (Sunday by default).
+- **By email**: the **Week in review** group in *Settings → Email summary*, after *Delivery*: *Receive the week in review by
+  email* and *Day* (Sunday by default).
+- **As a podcast**: the **Week in review podcast** group in *Settings → Podcast*, after *Daily summary podcast*: *Create the
+  week in review podcast* and the same *Day*.
 - **Content**: on the chosen day, at the daily summary's time, Claude picks out the big stories of the last seven days in the
   summary's ticked sections: the ones the most outlets covered and the ones that lasted several days. There is one point per
   story, at most the number of *Points per page*, per page.

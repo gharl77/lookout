@@ -797,7 +797,7 @@ laissée. Une notification annonce chaque épisode prêt (*Réglages → Notific
   remplacez-la par *Nouvelle adresse*, qui rend l'ancienne inutilisable. Votre app de balados doit pouvoir joindre votre
   serveur Lookout (par son adresse publique ou votre réseau).
 
-La [semaine en revue](#semaine-en-revue) peut aussi devenir un épisode, avec les mêmes voix et le même format.
+La [semaine en revue](#semaine-en-revue) peut aussi devenir un épisode : groupe *Balado de la semaine en revue*, sous *Balado du résumé du jour*, avec les mêmes voix et le même format.
 
 Il faut une clé Anthropic (la vôtre, ou celle partagée par un administrateur) et la clé **Google Text-to-Speech**
 qu'un administrateur saisit dans *Réglages → Clés partagées*. Les deux sont facturées à l'usage.
@@ -858,9 +858,13 @@ par courriel. Il n'a pas de carte : il ne prend aucune place sur le tableau de b
 
 ### Semaine en revue
 
-Le groupe **Semaine en revue**, après *Envoi*, ajoute chaque semaine les grandes nouvelles des sept derniers jours.
+Chaque semaine, les grandes nouvelles des sept derniers jours. Comme pour le résumé du jour, le courriel et le balado se
+règlent chacun à leur place :
 
-- **Réglages** : *Recevoir* (Non, Par courriel, En balado, Par courriel et en balado) et *Jour* (dimanche par défaut).
+- **Par courriel** : groupe **Semaine en revue** de *Réglages → Résumé par courriel*, après *Envoi* : *Recevoir la semaine en
+  revue par courriel* et *Jour* (dimanche par défaut).
+- **En balado** : groupe **Balado de la semaine en revue** de *Réglages → Balado*, après *Balado du résumé du jour* :
+  *Créer le balado de la semaine en revue* et le même *Jour*.
 - **Contenu** : le jour choisi, à l'heure du résumé quotidien, Claude retient les grandes nouvelles des sept derniers jours
   dans les sections cochées du résumé : celles dont le plus de médias ont parlé et celles qui ont duré plusieurs jours. Il y a
   un point par nouvelle, au plus le nombre de *Points par page*, par page.

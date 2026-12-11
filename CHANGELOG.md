@@ -2,6 +2,20 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.15
+
+### Français
+
+- Semaine en revue : comme pour le résumé du jour, le courriel se règle dans *Réglages → Résumé par courriel* (*Recevoir la
+  semaine en revue par courriel*) et l'épisode dans *Réglages → Balado*, nouveau groupe *Balado de la semaine en revue* sous
+  *Balado du résumé du jour*. Les deux partagent le même jour. Les réglages déjà faits sont gardés.
+
+### English
+
+- Week in review: as with the daily summary, the email is set in *Settings → Email summary* (*Receive the week in review by
+  email*) and the episode in *Settings → Podcast*, in a new *Week in review podcast* group under *Daily summary podcast*. Both
+  share the same day. Existing settings are kept.
+
 ## 2026.12.14
 
 ### Français
