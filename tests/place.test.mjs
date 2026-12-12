@@ -44,6 +44,20 @@ test('une section reconnaît sa rubrique dans l’adresse (la plus précise l’
   assert.equal(sectionFit(section('s', 'Sports'), jdm('Le Journal de Montréal')), 0);
 });
 
+test('les mots passe-partout et les noms de médias ne disent pas une rubrique', () => {
+  const rc = article('r', 'https://ici.radio-canada.ca/nouvelle/2123456/un-match', 'Radio-Canada – Sports');
+  assert.equal(sectionFit(section('n', 'Nouvelles'), rc), 0, '« nouvelle » est dans toutes les adresses de Radio-Canada');
+  assert.equal(sectionFit(section('s', 'Sports'), rc), 2);
+  assert.equal(sectionFit(section('n', 'Nouvelles'), article('t', 'https://exemple.test/2026/a', 'TVA Nouvelles')), 0);
+  const world = (source) => article('w', 'https://exemple.test/2026/a', source);
+  assert.equal(sectionFit(section('c', 'Canada'), world('Radio-Canada – Monde')), 0);
+  assert.equal(sectionFit(section('c', 'Canada'), world('Radio-Canada')), 0);
+  assert.equal(sectionFit(section('i', 'International'), world('Radio-Canada – Monde')), 2);
+  assert.equal(sectionFit(section('i', 'International'), world('BBC World')), 2);
+  assert.equal(sectionFit(section('i', 'Monde'), world('Le Monde')), 0, 'le nom du journal, pas une rubrique');
+  assert.equal(sectionFit(section('m', 'Montréal'), world('Le Journal de Montréal')), 0);
+});
+
 test('une même nouvelle sur plusieurs pages : une seule section l’affiche, la plus logique, sinon la première', () => {
   const une = section('une', 'À la une'), sports = section('sports', 'Sports'), monde = section('monde', 'International');   // dans l'ordre des pages
   const match = 'https://www.lapresse.ca/sports/hockey/2026-12-11/un-match.php', europe = 'https://www.ledevoir.com/monde/europe/123456/slug', plain = 'https://exemple.test/2026/12/11/slug';

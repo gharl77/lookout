@@ -661,7 +661,8 @@ the mailbox: a message read here is read only in Lookout. Images come from the s
 - **Duplicates**: when several sections receive the same story (top stories, world, politics…), on one page or on
   different pages, only one shows it: the one whose title names the article's topic as read from its address
   (*lapresse.ca/sports/…* in *Sports*, *ledevoir.com/monde/…* in *World*; the most specific topic wins, *Politics*
-  over *News*), or whose feed that carried it bears its name (*La Presse – Sports*, *TVA Sports*); otherwise the first
+  over *News*), or whose feed that carried it names the topic (*La Presse – Sports*, *TVA Sports*; an outlet's name, like
+  *Radio-Canada*, does not count, nor do words like *News*); otherwise the first
   one in page order. A full section leaves the story to the next one. The other sections show their next article;
   under the article, *also in…* names them, with their page when it is another one. A story is recognized by its
   address or its title. Turn it off under *Settings → Reading and filters*.

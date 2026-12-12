@@ -691,8 +691,8 @@ demander. Une infolettre n'a pas d'autre adresse que le lecteur : *À lire plus 
 - **Doublons** : quand plusieurs sections reçoivent la même nouvelle (à la une, international, politique…), sur une
   même page ou sur des pages différentes, une seule l'affiche : celle dont le titre dit la rubrique de l'article d'après
   son adresse (*lapresse.ca/sports/…* dans *Sports*, *ledevoir.com/monde/…* dans *International* ; la rubrique la plus
-  précise l'emporte, *Politique* sur *Actualités*), ou dont le fil qui l'a donnée porte le nom (*La Presse – Sports*,
-  *TVA Sports*) ; sinon la première dans l'ordre des pages. Une section pleine laisse la nouvelle à la suivante. Les
+  précise l'emporte, *Politique* sur *Actualités*), ou dont le fil qui l'a donnée dit la rubrique (*La Presse – Sports*,
+  *TVA Sports* ; le nom d'un média, comme *Radio-Canada*, ne compte pas, ni les mots comme *Nouvelles*) ; sinon la première dans l'ordre des pages. Une section pleine laisse la nouvelle à la suivante. Les
   autres sections montrent l'article suivant ; sous l'article, la mention *aussi dans…* les nomme, avec leur page si
   c'est une autre. Une même nouvelle se reconnaît à son adresse ou à son titre. Se désactive dans *Réglages → Lecture
   et filtres*.

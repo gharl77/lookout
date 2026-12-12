@@ -522,8 +522,22 @@ const THEME_FAMILIES = [['international', 'monde', 'world'], ['economie', 'econo
   ['environnement', 'environment', 'climat', 'climate'], ['opinion', 'opinions', 'idees', 'editorial', 'editoriaux', 'chroniques', 'debats'],
   ['musique', 'music'], ['securite', 'security']];
 const FAMILY = new Map(THEME_FAMILIES.flatMap((family, i) => family.map((w) => [w, i])));
+/** Des mots qui nomment le contenant, pas le sujet : Radio-Canada met « nouvelle » dans toutes ses adresses. */
+const GENERIC = new Set(['nouvelle', 'nouvelles', 'actualite', 'actualites', 'actu', 'actus', 'news', 'article', 'articles', 'story', 'stories', 'info', 'infos']);
+/** Les rubriques qu'un nom de fil sans tiret peut dire (« TVA Sports », « BBC World »). */
+const USUAL = new Set([...FAMILY.keys(), 'sport', 'sports', 'hockey', 'football', 'soccer', 'baseball', 'tennis', 'golf', 'science', 'sciences', 'cinema', 'auto', 'voyage', 'voyages', 'travel']);
 /** Les mots d'un titre ou d'un nom qui peuvent dire une rubrique : quatre lettres au moins, sans accents ni majuscules. */
 const themeWords = (text) => fold(text).split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !/^\d+$/.test(w));
+/**
+ * La rubrique que dit le nom d'un fil. « La Presse – Sports » : ce qui suit le tiret. Sans tiret, seulement une rubrique
+ * courante, et jamais dans un nom de média qui commence par un article : « Radio-Canada » ne dit pas *Canada*, ni « Le Monde »
+ * *Monde*.
+ */
+function feedThemes(name) {
+  const parts = String(name ?? '').split(/\s+[–—|-]\s+|\s*:\s+/);
+  if (parts.length > 1) return themeWords(parts.slice(1).join(' '));
+  return /^(le |la |les |l['’]|the )/i.test(parts[0]) ? [] : themeWords(parts[0]).filter((w) => USUAL.has(w));
+}
 /**
  * Deux mots (de quatre lettres au moins) disent-ils la même rubrique ? Le même ; l'un commence l'autre (sport, sports ; tech,
  * techno, technologie) ; ou la même famille (monde, international ; politique, politics).
@@ -561,13 +575,13 @@ export function pathThemes(link) {
  * section, d'autant plus qu'elle est précise (lapresse.ca/actualites/politique/… : *Politique* l'emporte sur *Actualités*).
  */
 export function sectionFit(section, article) {
-  const theme = themeWords(section.title);
+  const theme = themeWords(section.title).filter((w) => !GENERIC.has(w));
   if (!theme.length) return 0;
   const fits = (w) => theme.some((x) => sameTheme(x, w));
   let depth = -1;
   for (const [w, d] of pathThemes(article.link)) if (d > depth && fits(w)) depth = d;
   if (depth >= 0) return 3 + depth;
-  return themeWords(article.source).some(fits) ? 2 : 0;
+  return feedThemes(article.source).some(fits) ? 2 : 0;
 }
 /**
  * Une nouvelle, une section. Quand plusieurs sections reçoivent la même nouvelle, même sur d'autres pages, une seule l'affiche :

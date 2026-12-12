@@ -2,6 +2,21 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.18
+
+### Français
+
+- Doublons : des mots passe-partout ne passent plus pour une rubrique. Une section *Nouvelles* ou *Actualités* n'attire plus les
+  articles de Radio-Canada à cause du « nouvelle » de leurs adresses, et le nom d'un média ne compte plus : *Radio-Canada* ne dit
+  pas *Canada*, *Le Monde* ne dit pas *Monde*. Dans le nom d'un fil, c'est la rubrique après le tiret qui parle, ou une rubrique
+  courante (*TVA Sports*, *BBC World*).
+
+### English
+
+- Duplicates: filler words no longer count as a topic. A *News* section no longer attracts Radio-Canada articles because their
+  addresses contain “nouvelle”, and an outlet's name no longer counts: *Radio-Canada* does not say *Canada*, *Le Monde* does not
+  say *Monde*. In a feed name, the topic after the dash counts, or a usual one (*TVA Sports*, *BBC World*).
+
 ## 2026.12.17
 
 ### Français
