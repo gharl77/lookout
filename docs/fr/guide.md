@@ -688,10 +688,14 @@ demander. Une infolettre n'a pas d'autre adresse que le lecteur : *À lire plus 
   s'il reste des articles non lus.
 - **Tout voir** : le lien au bas d'une carte, le bouton de la barre du haut ou la touche `T` ouvrent tous les articles de la section, ou
   de la page, dans une fenêtre : non lus ou tous, par source, avec une recherche. *Marquer comme lu en défilant* le fait au passage.
-- **Doublons** : quand plusieurs sections d'une même page reçoivent la même nouvelle (à la une, international,
-  politique…), seule la première dans l'ordre de la page l'affiche ; les autres montrent l'article suivant.
-  Sous l'article, la mention *aussi dans…* nomme les sections qui l'ont reçu elles aussi. Se désactive dans
-  *Réglages → Lecture et filtres*.
+- **Doublons** : quand plusieurs sections reçoivent la même nouvelle (à la une, international, politique…), sur une
+  même page ou sur des pages différentes, une seule l'affiche : celle dont le titre dit la rubrique de l'article d'après
+  son adresse (*lapresse.ca/sports/…* dans *Sports*, *ledevoir.com/monde/…* dans *International* ; la rubrique la plus
+  précise l'emporte, *Politique* sur *Actualités*), ou dont le fil qui l'a donnée porte le nom (*La Presse – Sports*,
+  *TVA Sports*) ; sinon la première dans l'ordre des pages. Une section pleine laisse la nouvelle à la suivante. Les
+  autres sections montrent l'article suivant ; sous l'article, la mention *aussi dans…* les nomme, avec leur page si
+  c'est une autre. Une même nouvelle se reconnaît à son adresse ou à son titre. Se désactive dans *Réglages → Lecture
+  et filtres*.
 - **Sujets regroupés** : quand plusieurs sources de la page couvrent le même événement, un seul article est
   affiché, suivi de *aussi : La Presse, CBC* ; un clic sur un nom ouvre son article. Quand au moins deux médias
   en parlent, le nombre (*3 médias*) ouvre la **couverture complète**, comme dans *L'essentiel* : tous les

@@ -164,7 +164,7 @@ export function setRankProvider(fn) { rankProvider = fn; }
 function articleList(section, articles, ctx) {
   const skip = ctx.skipFor?.(section), all = shownArticles(section, articles, ctx.general, skip, Infinity), shown = all.slice(0, Math.max(1, section.maxItems));
   if (!shown.length) return h('div', { class: 'hint' }, section.kind === 'top' ? (articles.length ? 'Aucun article ne correspond aux filtres.' : t('Aucune nouvelle n’est reprise par au moins {0} médias pour le moment.', section.top.min)) : !articles.length ? 'Aucun article pour le moment.'
-    : shownArticles(section, articles, ctx.general).length ? 'Ses articles figurent tous plus haut sur cette page.' : 'Aucun article ne correspond aux filtres.');
+    : shownArticles(section, articles, ctx.general).length ? "Ses articles figurent tous dans d'autres sections." : 'Aucun article ne correspond aux filtres.');
   const layout = section.feed.layout, rest = all.length - shown.length;
   return [h('div', { class: `rows${layout === 'grid' ? ' grid' : ''}` }, shown.map((a, i) => articleRow(a, layout === 'headline' ? (i === 0 ? 'headline' : 'list') : layout, section, ctx))),
     rest > 0 && ctx.browse && h('button', { class: 'see-all', 'data-act': 'all', 'aria-label': t('Tout voir dans la section {0}', t(section.title)), onClick: () => ctx.browse(section) }, h('span', {}, 'Tout voir'), h('small', {}, raw(tn(rest, '{0} autre', '{0} autres'))))];

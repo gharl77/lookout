@@ -658,10 +658,13 @@ the mailbox: a message read here is read only in Lookout. Images come from the s
   remain.
 - **See all**: the link at the bottom of a card, the button in the top bar or the `T` key open every article of the section, or of the
   page, in a window: unread or all, by source, with a search. *Mark as read while scrolling* does so along the way.
-- **Duplicates**: when several sections on the same page receive the same story (top stories, world,
-  politics…), only the first one in page order shows it; the others show their next article. Under the
-  article, *also in…* names the sections that received it too. Turn it off under
-  *Settings → Reading and filters*.
+- **Duplicates**: when several sections receive the same story (top stories, world, politics…), on one page or on
+  different pages, only one shows it: the one whose title names the article's topic as read from its address
+  (*lapresse.ca/sports/…* in *Sports*, *ledevoir.com/monde/…* in *World*; the most specific topic wins, *Politics*
+  over *News*), or whose feed that carried it bears its name (*La Presse – Sports*, *TVA Sports*); otherwise the first
+  one in page order. A full section leaves the story to the next one. The other sections show their next article;
+  under the article, *also in…* names them, with their page when it is another one. A story is recognized by its
+  address or its title. Turn it off under *Settings → Reading and filters*.
 - **Grouped topics**: when several sources on the page cover the same event, a single article is shown,
   followed by *also: La Presse, CBC*; clicking a name opens its article. When at least two outlets cover it,
   the number (*3 outlets*) opens **full coverage**, as in *Biggest stories*: every article by outlet, with its

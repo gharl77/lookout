@@ -512,6 +512,116 @@ export function present(articles, options, sourceOrder, limit, general = {}, ski
   return out;
 }
 
+// --- Une nouvelle, une section ---
+// Quand plusieurs sections reçoivent la même nouvelle, même sur des pages différentes, une seule l'affiche : celle où elle est le
+// plus chez elle. La rubrique d'un article se lit dans son adresse (lapresse.ca/sports/hockey/…, ledevoir.com/politique/…) ; une
+// section la reconnaît par les mots de son titre, et le fil qui a donné l'article par son nom (« La Presse – Sports »).
+/** Rubriques qui se disent de plusieurs façons, d'une langue ou d'un média à l'autre. */
+const THEME_FAMILIES = [['international', 'monde', 'world'], ['economie', 'economy', 'business', 'affaires', 'finance', 'finances', 'argent', 'money'],
+  ['sante', 'health'], ['culture', 'arts'], ['techno', 'technologie', 'technology', 'tech', 'numerique', 'digital'], ['politique', 'politics'],
+  ['environnement', 'environment', 'climat', 'climate'], ['opinion', 'opinions', 'idees', 'editorial', 'editoriaux', 'chroniques', 'debats'],
+  ['musique', 'music'], ['securite', 'security']];
+const FAMILY = new Map(THEME_FAMILIES.flatMap((family, i) => family.map((w) => [w, i])));
+/** Les mots d'un titre ou d'un nom qui peuvent dire une rubrique : quatre lettres au moins, sans accents ni majuscules. */
+const themeWords = (text) => fold(text).split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !/^\d+$/.test(w));
+/**
+ * Deux mots (de quatre lettres au moins) disent-ils la même rubrique ? Le même ; l'un commence l'autre (sport, sports ; tech,
+ * techno, technologie) ; ou la même famille (monde, international ; politique, politics).
+ */
+export function sameTheme(a, b) {
+  if (a === b || a.startsWith(b) || b.startsWith(a)) return true;
+  const family = FAMILY.get(a);
+  return family !== undefined && family === FAMILY.get(b);
+}
+/**
+ * Les mots de l'adresse d'un article qui disent sa rubrique, du plus général au plus précis : [[mot, profondeur]]. Le dernier
+ * segment (le titre en adresse, ou un numéro) et ceux qui contiennent des chiffres (dates, numéros) ne disent rien.
+ */
+const paths = new Map();   // adresse -> ses mots : les mêmes reviennent à chaque dessin des cartes
+export function pathThemes(link) {
+  if (!link) return [];
+  const known = paths.get(link);
+  if (known) return known;
+  const out = [];
+  try {
+    new URL(link).pathname.split('/').filter(Boolean).slice(0, -1).forEach((segment, depth) => {
+      let plain = segment;
+      try { plain = decodeURIComponent(segment); } catch { /* telle quelle */ }
+      if (/\d/.test(plain) || plain.length > 30) return;
+      for (const w of themeWords(plain)) out.push([w, depth]);
+    });
+  } catch { /* adresse invalide : aucun mot */ }
+  if (paths.size >= 5000) paths.clear();
+  paths.set(link, out);
+  return out;
+}
+/**
+ * À quel point une nouvelle est chez elle dans une section : 0 si rien ne le dit ; 2 si le fil qui l'a donnée porte le nom de la
+ * section (« La Presse – Sports », ou « TVA Sports », dans *Sports*) ; 3 et plus si la rubrique de son adresse est celle de la
+ * section, d'autant plus qu'elle est précise (lapresse.ca/actualites/politique/… : *Politique* l'emporte sur *Actualités*).
+ */
+export function sectionFit(section, article) {
+  const theme = themeWords(section.title);
+  if (!theme.length) return 0;
+  const fits = (w) => theme.some((x) => sameTheme(x, w));
+  let depth = -1;
+  for (const [w, d] of pathThemes(article.link)) if (d > depth && fits(w)) depth = d;
+  if (depth >= 0) return 3 + depth;
+  return themeWords(article.source).some(fits) ? 2 : 0;
+}
+/**
+ * Une nouvelle, une section. Quand plusieurs sections reçoivent la même nouvelle, même sur d'autres pages, une seule l'affiche :
+ * celle où elle est le plus chez elle (sectionFit), à égalité la première dans l'ordre des pages. Une section pleine (son nombre
+ * d'articles) la laisse à la suivante dans cet ordre ; si aucune n'a de place, elle reste en réserve dans la première.
+ * `sections` : les sections d'articles, dans l'ordre des pages ; `articlesOf(s)` : ses articles (ceux qui passent ses filtres) ;
+ * `shownOf(s, skip)` : ceux qu'elle affiche quand `skip` écarte les autres ; `keysOf(a, s)` : ce qui identifie la nouvelle.
+ * Renvoie `homeOf(article)` : l'identifiant de la section où sa nouvelle est chez elle, ou null pour un article qu'on ne peut pas reconnaître.
+ */
+export function placeStories(sections, { articlesOf, shownOf, keysOf, fit = sectionFit }) {
+  // Les articles d'une même nouvelle, d'une section à l'autre, sont réunis par leurs clés (adresse, titre, sujet).
+  const parent = [], byKey = new Map(), items = [];
+  const find = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+  for (const s of sections) {
+    for (const a of articlesOf(s)) {
+      const keys = keysOf(a, s);
+      if (!keys.length) continue;
+      const i = parent.length;
+      parent.push(i);
+      for (const k of keys) {
+        const j = byKey.get(k);
+        if (j === undefined) byKey.set(k, i); else { const x = find(j), y = find(i); if (x !== y) parent[y] = x; }
+      }
+      items.push({ s, a, i });
+    }
+  }
+  // Pour chaque nouvelle, ses sections candidates, la plus logique d'abord.
+  const order = new Map(sections.map((s, i) => [s.id, i])), index = new Map(), fits = new Map();   // index : article -> nouvelle ; fits : nouvelle -> Map(section -> fit)
+  for (const { s, a, i } of items) {
+    const n = find(i), f = fit(s, a);
+    index.set(a, n);
+    if (!fits.has(n)) fits.set(n, new Map());
+    const own = fits.get(n);
+    if (!own.has(s.id) || own.get(s.id) < f) own.set(s.id, f);
+  }
+  const prefs = new Map([...fits].map(([n, own]) => [n, [...own].sort(([a, x], [b, y]) => y - x || order.get(a) - order.get(b)).map(([id]) => id)]));
+  // Chaque nouvelle se présente à sa section préférée. Une section n'affiche que ce qui tient : les nouvelles qu'elle refuse se
+  // présentent à la suivante, jusqu'à ce que plus aucune ne soit refusée.
+  const at = new Map(), proposing = new Map(sections.map((s) => [s.id, new Set()]));
+  const propose = (n, k) => { at.set(n, k); const id = prefs.get(n)[k]; if (id !== undefined) proposing.get(id).add(n); };
+  for (const n of prefs.keys()) propose(n, 0);
+  for (let round = 0, moved = true; moved && round < 100; round++) {
+    moved = false;
+    for (const s of sections) {
+      const mine = proposing.get(s.id);
+      if (!mine.size) continue;
+      const kept = new Set();
+      for (const a of shownOf(s, (a) => { const n = index.get(a); return n !== undefined && !mine.has(n); })) kept.add(index.get(a));
+      for (const n of [...mine]) if (!kept.has(n)) { mine.delete(n); propose(n, at.get(n) + 1); moved = true; }
+    }
+  }
+  return (a) => { const n = index.get(a); if (n === undefined) return null; const list = prefs.get(n); return list[at.get(n)] ?? list[0]; };
+}
+
 // --- Sujets regroupés : plusieurs sources, un même événement ---
 // Mots trop courants pour dire de quoi parle un titre (sans accents, comparés après normalisation).
 const STOPWORDS = new Set(('avec pour dans plus sans sous vers chez entre apres avant selon contre cette leur leurs nous vous elle elles sont etre avoir fait faire tout tous toute toutes '

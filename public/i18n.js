@@ -29,7 +29,7 @@ export const EN = {
   // Doublons entre sections
   '{0} articles marqués comme lus': '{0} articles marked as read', 'Article marqué comme lu': 'Article marked as read',
   'Tout marquer comme lu dans la section {0}': 'Mark all as read in the {0} section',
-  'Doublons': 'Duplicates', 'Afficher chaque nouvelle une seule fois par page': 'Show each story only once per page',
+  'Doublons': 'Duplicates', 'Afficher chaque nouvelle une seule fois': 'Show each story only once',
   // Agenda, lecteur d'article, modèles de page
   "Le lecteur n'ouvre pas les adresses du réseau local": 'The reader does not open local network addresses',
   "Google ne trouve pas ce calendrier. Utilisez l'« Adresse secrète au format iCal » : l'adresse publique ne fonctionne que si le calendrier est public.": 'Google cannot find this calendar. Use the “Secret address in iCal format”: the public address only works if the calendar is public.',
@@ -861,7 +861,7 @@ export const EN = {
   "Afficher la fiche de mes équipes": "Show my teams’ sheets",
   "Pour chaque équipe choisie ci-dessus (six au plus par ligue) : ses prochains matchs, ses cinq derniers résultats et ses meilleurs joueurs.": "For each team picked above (six at most per league): its upcoming games, its last five results and its best players.",
   "Regrouper les articles sur le même sujet": "Group articles on the same topic",
-  "Quand plusieurs sections d'une même page reçoivent la même nouvelle, seule la première dans l'ordre de la page l'affiche ; les autres montrent l'article suivant. Avec le regroupement, quand plusieurs sources couvrent le même événement avec des titres proches, un seul article est affiché et il nomme les autres sources ; un clic sur un nom ouvre son article. Le rapprochement se fait sur les mots des titres, dans une même langue : il peut à l'occasion manquer un sujet, ou réunir deux nouvelles voisines.": "When several sections on the same page receive the same story, only the first one in page order shows it; the others show their next article. With grouping, when several sources cover the same event with similar headlines, a single article is shown and it names the other sources; clicking a name opens its article. Matching works on headline words, within one language: it may occasionally miss a topic, or bring together two neighbouring stories.",
+  "Quand plusieurs sections reçoivent la même nouvelle, sur une même page ou sur des pages différentes, une seule l'affiche : celle dont le titre dit la rubrique de l'article d'après son adresse (lapresse.ca/sports/… dans Sports), ou dont le fil qui l'a donnée porte le nom (La Presse – Sports), sinon la première dans l'ordre des pages. Les autres montrent l'article suivant, et la mention « aussi dans… » les nomme. Avec le regroupement, quand plusieurs sources couvrent le même événement avec des titres proches, un seul article est affiché et il nomme les autres sources ; un clic sur un nom ouvre son article. Le rapprochement se fait sur les mots des titres, dans une même langue : il peut à l'occasion manquer un sujet, ou réunir deux nouvelles voisines.": "When several sections receive the same story, on one page or on different pages, only one shows it: the one whose title names the article's topic as read from its address (lapresse.ca/sports/… in Sports), or whose feed that carried it bears its name (La Presse – Sports), otherwise the first one in page order. The others show their next article, and the note “also in…” names them. With grouping, when several sources cover the same event with similar headlines, a single article is shown and it names the other sources; clicking a name opens its article. Matching works on headline words, within one language: it may occasionally miss a topic, or bring together two neighbouring stories.",
   "aussi :": "also:",
   "Rien à afficher pour cette ligue pour le moment.": "Nothing to show for this league right now.",
   "Meneurs par catégorie": "Leaders per category",
@@ -1311,7 +1311,7 @@ export const EN = {
   "La traduction reçue est incomplète": "The translation received is incomplete",
   "Ce site limite les demandes : nouvel essai dans {0} min": "This site limits requests: next try in {0} min",
   "Aucun article pour le moment.": "No articles at the moment.",
-  "Ses articles figurent tous plus haut sur cette page.": "All its articles are already shown higher on this page.",
+  "Ses articles figurent tous dans d'autres sections.": "All its articles are shown in other sections.",
   "Neige dans {0}": "Snow in {0}",
   "Pluie dans {0}": "Rain in {0}",
   "Neige pendant encore {0}": "Snow for another {0}",

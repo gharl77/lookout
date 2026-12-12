@@ -2,6 +2,28 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.17
+
+### Français
+
+- Doublons : une même nouvelle reçue par plusieurs sections n'est plus affichée qu'une fois, même quand elles sont sur des pages
+  différentes (jusqu'ici, par page seulement). Et ce n'est plus la première section dans l'ordre qui la garde, mais la plus
+  logique : celle dont le titre dit la rubrique de l'article d'après son adresse (*lapresse.ca/sports/…* dans *Sports*,
+  *ledevoir.com/monde/…* dans *International* ; la rubrique la plus précise l'emporte), ou dont le fil qui l'a donnée porte le nom
+  (*La Presse – Sports*, *TVA Sports* dans *Sports*) ; sinon la première dans l'ordre des pages, comme avant. Une section pleine
+  laisse la nouvelle à la suivante. La mention *aussi dans…* nomme les autres sections, avec leur page si c'est une autre. Le
+  réglage s'appelle maintenant *Afficher chaque nouvelle une seule fois* (*Réglages → Lecture et filtres*).
+
+### English
+
+- Duplicates: a story received by several sections is now shown only once even when they sit on different pages (until now, per
+  page only). And the section that keeps it is no longer the first in order but the most logical one: the one whose title names
+  the article's topic as read from its address (*lapresse.ca/sports/…* in *Sports*, *ledevoir.com/monde/…* in *World*; the most
+  specific topic wins), or whose feed that carried it bears its name (*La Presse – Sports*, *TVA Sports* in *Sports*); otherwise
+  the first one in page order, as before. A full section leaves the story to the next one. The *also in…* note names the other
+  sections, with their page when it is another one. The setting is now called *Show each story only once* (*Settings → Reading
+  and filters*).
+
 ## 2026.12.16
 
 ### Français

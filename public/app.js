@@ -4,7 +4,7 @@ import { showAuth, showPasswordChange, signOut } from './auth.js';
 import { runOnboarding } from './onboarding.js';
 import { setLangProvider, resolveLang, getLang } from './i18n.js';
 import { cardBody, refreshImages, refreshNotes, shownArticles, setRankProvider, setTopicProvider, setCoverageProvider, weatherShown, WMO } from './cards.js';
-import { KINDS, LOCAL_KINDS, TEXT_SIZES, FEED_CATALOG, articleSection, template, youtubeSection, categorySection, newPage, fetchSignature, youtubeVideoID, articleFilter, articleKeys, topicClusters, outletsOf, searcher, fold, uuid, movePageIn, removePageFrom, seedSection, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES, webSearch, LIMITS } from './shared.js';
+import { KINDS, LOCAL_KINDS, TEXT_SIZES, FEED_CATALOG, articleSection, template, youtubeSection, categorySection, newPage, fetchSignature, youtubeVideoID, articleFilter, articleKeys, placeStories, topicClusters, outletsOf, searcher, fold, uuid, movePageIn, removePageFrom, seedSection, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES, webSearch, LIMITS } from './shared.js';
 import { openSettings, refreshSettings } from './settings.js';
 import { openRadar } from './radar.js';
 import { openBulletin } from './bulletin.js';
@@ -416,6 +416,7 @@ async function loadQuietly(s) {
     dataChanged();
     if (payload.articles && !readAtLoad.has(s.id)) readAtLoad.set(s.id, new Set(state.readIDs));
     if (cards.has(s.id)) renderCard(s.id);   // sa page s'est affichée pendant la demande
+    if (payload.articles && general().dedupeArticles) redrawPlaced();
     updatePageCounts();
     if (inGlance(s)) renderHero();
     // Copie servie pendant que le serveur interroge les sources (au retour d'une absence, souvent) : on revient chercher
@@ -434,6 +435,12 @@ async function loadQuietly(s) {
     } else refreshTries.delete(s.id);
   } catch { /* le compteur attendra la prochaine vérification */ } finally { quiet.delete(s.id); }
 }
+// Une nouvelle de la page affichée peut être chez elle dans la section d'une autre page qui vient d'arriver : elle s'y efface.
+// Les cartes sont redessinées une fois quand plusieurs sections arrivent ensemble (au démarrage).
+let placedTimer = null;
+function redrawPlaced() {
+  placedTimer ??= setTimeout(() => { placedTimer = null; for (const v of visible()) if (state.data.get(v.id)?.articles) renderCard(v.id); }, 100);
+}
 const GLANCED = { weather: ['weather'], calendar: ['event'], sports: ['game'], hydro: ['peak', 'outage'], links: ['service'] };
 /** Cette section, d'une autre page, sert-elle au coup d'œil ? Les trajets n'y sont pris que sur leur page. */
 const inGlance = (s) => general().showGreeting && general().showGlance && Boolean(GLANCED[s.kind]?.some((x) => general().glance.includes(x)))
@@ -441,8 +448,10 @@ const inGlance = (s) => general().showGreeting && general().showGlance && Boolea
 function loadOtherPages() {
   if (app.viewing || pages().length < 2) return;
   const page = currentPage();
+  // En mode affichage, les onglets n'ont pas de compteur ; les sections d'articles des autres pages sont quand même demandées
+  // quand chaque nouvelle ne doit paraître qu'une fois : il faut les connaître pour savoir où elle est chez elle.
   for (const s of state.config.sections) {
-    if (!s.enabled || s.page === page || !(hasArticles(s) && !app.display) && !inGlance(s)) continue;
+    if (!s.enabled || s.page === page || !(hasArticles(s) && (!app.display || general().dedupeArticles)) && !inGlance(s)) continue;
     const payload = state.data.get(s.id);
     if (!payload || payload.refreshing || (payload.nextUpdateAt ?? 0) <= Date.now()) loadQuietly(s);
   }
@@ -1223,7 +1232,7 @@ function keysOf(article, page = currentPage()) {
   const map = topics(page).topics, keys = articleKeys(article);
   for (const a of article.members ?? [article]) {
     const topic = map.get(a.id);
-    if (topic != null) keys.push(`s:${topic}`);
+    if (topic != null) keys.push(`s:${page}:${topic}`);   // les sujets sont regroupés page par page : le même numéro ailleurs est un autre sujet
     if (a.key) keys.push(`k:${a.key}`);
   }
   return keys;
@@ -1256,17 +1265,25 @@ function coverage(article, section) {
   return memo.stories.get(topic);
 }
 
-/** Filtre pour une section : vrai pour un article qu'une section placée avant elle affiche déjà. Nul si l'option est coupée. */
+// Une nouvelle, une section (placeStories) : parmi toutes les sections d'articles, de toutes les pages, dont on a les données et qui
+// s'affichent en ce moment (une carte qui n'est pas là laisse ce qu'elle aurait montré aux autres). Celles d'une autre page dont
+// les données ne sont pas encore arrivées ne comptent pas : on ne peut écarter que ce qu'on connaît.
+const placeable = () => pages().flatMap((p) => onPage(p.id)).filter((s) => articleSection(s) && shownNow(s) && state.data.get(s.id)?.articles);
+let placed = null;   // { version, homeOf } : la place de chaque nouvelle, calculée une fois par dessin
+function placement() {
+  if (placed?.version === dataVersion) return placed.homeOf;
+  const g = general();
+  const homeOf = placeStories(placeable(), { articlesOf: (s) => state.data.get(s.id).articles.filter(articleFilter(s.feed, g)),
+    shownOf: (s, skip) => shownArticles(s, state.data.get(s.id).articles, g, skip), keysOf: (a, s) => keysOf(a, s.page) });
+  placed = { version: dataVersion, homeOf };
+  queueMicrotask(() => { placed = null; });
+  return homeOf;
+}
+/** Filtre pour une section : vrai pour un article dont la nouvelle est chez elle dans une autre section, de cette page ou d'une autre. Nul si l'option est coupée. */
 function skipFor(section) {
   if (!general().dedupeArticles || section.kind === 'top') return null;   // L'essentiel garde son classement
-  const taken = new Set(), skip = (a) => keysOf(a, section.page).some((key) => taken.has(key));
-  for (const s of onPage(section.page)) {
-    if (s.id === section.id) return taken.size ? skip : null;
-    if (!shownNow(s)) continue;   // elle n'est pas là : ce qu'elle aurait montré reste aux suivantes
-    const articles = state.data.get(s.id)?.articles;
-    if (articles) for (const a of shownArticles(s, articles, general(), skip)) for (const key of keysOf(a, section.page)) taken.add(key);
-  }
-  return null;   // section masquée
+  const homeOf = placement();
+  return (a) => { const home = homeOf(a); return home !== null && home !== section.id; };
 }
 
 // Clés des articles qu'une section afficherait sans le tri des doublons (mémorisées tant que ses données et ses filtres ne changent pas).
@@ -1280,12 +1297,14 @@ function sectionKeys(s) {
   keyIndex.set(s.id, { articles, stamp, keys, topics: topics(s.page) });
   return keys;
 }
-/** Titres des sections placées après celle-ci qui reçoivent la même nouvelle (et ne l'affichent donc pas). */
+/** Titres des autres sections, de cette page ou d'une autre (nommée alors entre parenthèses), qui reçoivent la même nouvelle et ne l'affichent donc pas. */
 function alsoIn(article, section) {
   if (!general().dedupeArticles || section.kind === 'top') return [];
-  const list = displayed(), at = list.findIndex((s) => s.id === section.id), keys = keysOf(article, section.page);
-  if (at < 0 || !keys.length) return [];
-  return list.slice(at + 1).filter((s) => { const theirs = sectionKeys(s); return theirs && keys.some((key) => theirs.has(key)); }).map((s) => t(s.title));
+  const keys = keysOf(article, section.page);
+  if (!keys.length) return [];
+  const several = pages().length > 1, receives = (s) => { const theirs = sectionKeys(s); return theirs && keys.some((key) => theirs.has(key)); };
+  return pages().flatMap((p) => onPage(p.id).filter((s) => s.id !== section.id && articleSection(s) && shownNow(s) && receives(s))
+    .map((s) => (several && p.id !== section.page ? `${t(s.title)} (${pageName(p)})` : t(s.title))));
 }
 
 /** Ajoute un rendez-vous ; un bandeau permet de l'enlever, si le calendrier le permet. */
