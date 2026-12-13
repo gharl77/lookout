@@ -51,7 +51,7 @@ import { readArticle } from './lib/reader.js';
 import { summarizeArticle, translateArticle, fetchEdition, compareCoverage, writePodcastScript, answerQuestion } from './lib/summary.js';
 import { WeekJournal } from './lib/week.js';
 import { relevantArticles } from './lib/ask.js';
-import { Podcasts, VOICES, MAX_ARTICLES, hostsFor, speakAll, speakLine, mp3Part, feedXML, byteRange, chaptersOf, chapterTag } from './lib/podcast.js';
+import { Podcasts, VOICES, MAX_ARTICLES, hostsFor, speakAll, speakLine, mp3Part, feedXML, byteRange, chaptersOf, chapterTag, episodeTitle } from './lib/podcast.js';
 import { collectEdition, renderEmail, dayKey, LOGO_CID } from './lib/edition.js';
 import { sendMail, checkAddress } from './lib/mail.js';
 import { fetchHass, searchHass, callHass, cameraImage, hassCalendars, writableCalendars, addHassEvent } from './lib/hass.js';
@@ -298,6 +298,8 @@ const digestFile = (userID) => path.join(DATA, 'profiles', String(userID).replac
 const notices = new Notices((userID) => path.join(path.dirname(digestFile(userID)), 'notices.json'));
 const digestState = (userID) => readJSON(digestFile(userID), { fallback: {} }) ?? {};
 const saveDigestState = (userID, state) => writeJSON(digestFile(userID), state);
+/** Complète l'état sans effacer le reste : le courriel du jour et la semaine en revue y écrivent chacun à leur tour. */
+const noteDigest = (userID, changes) => saveDigestState(userID, { ...digestState(userID), ...changes });
 /** Heure de l'envoi quotidien, en minutes depuis minuit (heure du serveur), et moment présent. */
 const digestMinutes = (digest) => { const [h, m] = digest.time.split(':').map(Number); return h * 60 + m; };
 const minutesNow = (now = new Date()) => now.getHours() * 60 + now.getMinutes();
@@ -389,13 +391,13 @@ async function digestTick() {
       digestTries.set(tryKey, (digestTries.get(tryKey) ?? 0) + 1);
       try {
         const sent = await requestLang.run(accounts.languageOf(owner, config), () => sendDigest(owner, config));
-        if (accounts.user(owner.id)) saveDigestState(owner.id, { scheduledDay: today, lastSentAt: Date.now(), lastError: null, lastPoints: sent.points });
+        if (accounts.user(owner.id)) noteDigest(owner.id, { scheduledDay: today, lastSentAt: Date.now(), lastError: null, lastPoints: sent.points });
         console.log(`Résumé par courriel envoyé pour « ${owner.name} » (${sent.pages} pages, ${sent.points} points, ${sent.videos} vidéos).`);
       } catch (error) {
         // Au troisième échec, on abandonne pour aujourd'hui : l'erreur reste visible dans les réglages. Si le modèle a
         // répondu (donc facturé) sans qu'on puisse s'en servir, on n'insiste pas : chaque essai coûterait autant.
         const over = error.billed || (digestTries.get(tryKey) ?? 0) >= 3;
-        if (accounts.user(owner.id)) saveDigestState(owner.id, { ...state, lastError: String(error.message).slice(0, 200), lastErrorAt: Date.now(), ...(over ? { scheduledDay: today } : {}) });
+        if (accounts.user(owner.id)) noteDigest(owner.id, { lastError: String(error.message).slice(0, 200), lastErrorAt: Date.now(), ...(over ? { scheduledDay: today } : {}) });
         console.warn(`Résumé par courriel de « ${owner.name} » : ${error.message}`);
       }
     }
@@ -425,11 +427,13 @@ function anthropicAccess(summary, owner) {
 /** La clé des voix Google : fournie par l'administrateur, aux mêmes profils que la clé Anthropic partagée. */
 const voiceKey = (user) => (accounts.sharedAllowed(user.id, 'googleTtsKey') ? accounts.sharedKey('googleTtsKey') : '');
 const claudeReady = (user, profile) => Boolean(String(profile.config.digest?.anthropicKey ?? '').trim()) || accounts.sharedAllowed(user.id, 'anthropicKey');
+/** Le titre d'un épisode, annoncé dans la langue où il est raconté. */
+const titleOf = (e) => requestLang.run(e.lang ?? requestLang.getStore(), () => episodeTitle(e));
 /** Un épisode tel que la page le voit : l'erreur dans sa langue, sans la transcription (demandée à part). */
 function episodeView(e, full = false) {
   const { segments, error, ...rest } = e;
   // Une erreur peut être un simple texte (épisode interrompu par un redémarrage) ou { key, args }.
-  return { ...rest, ...(error ? { error: typeof error === 'string' ? t(error) : t(error.key, ...(error.args ?? [])) } : {}), ...(full && segments ? { segments } : {}) };
+  return { ...rest, title: titleOf(e), ...(error ? { error: typeof error === 'string' ? t(error) : t(error.key, ...(error.args ?? [])) } : {}), ...(full && segments ? { segments } : {}) };
 }
 /** Un article reçu de la page pour la file du balado : seulement ce qu'il faut pour le relire, et une adresse web. */
 function queuedArticle(a) {
@@ -467,13 +471,14 @@ async function makeEpisode(user, profile, episode, gather, hosts, minutes, lang,
     const today = day ? await day().catch(() => '') : '';
     const script = await writePodcastScript(pages, hosts, minutes, access.model, access.key, access.payer ? (spent) => recordUsage(access.payer, spent) : null, { day: today });
     podcasts.update(user.id, episode.id, { title: script.title, progress: 0.15 });
+    const title = titleOf({ ...episode, title: script.title, progress: 1 });
     const lines = script.segments.flatMap((s) => s.lines);
     const spoken = await speakAll(lines, hosts, lang, voiceKey(user), { onProgress: (done, all) => podcasts.update(user.id, episode.id, { progress: 0.15 + 0.85 * done / all }) });
     let i = 0;
     for (const s of script.segments) for (const line of s.lines) line.at = spoken.starts[i++];
     // Chapitres dans le fichier même : les apps de balados sautent d'un article à l'autre.
     const chapters = chaptersOf(script.segments, episode.articles, t('Introduction'));
-    const audio = Buffer.concat([chapterTag(chapters, spoken.seconds, script.title), spoken.audio]);
+    const audio = Buffer.concat([chapterTag(chapters, spoken.seconds, title), spoken.audio]);
     recordSpeech(user.id, lines.reduce((sum, l) => sum + l.text.length, 0));
     podcasts.update(user.id, episode.id, { status: 'ready', progress: 1, segments: script.segments, chapters, seconds: spoken.seconds, bytes: audio.length,
       characters: lines.reduce((sum, l) => sum + l.text.length, 0), model: script.model }, audio);
@@ -481,7 +486,7 @@ async function makeEpisode(user, profile, episode, gather, hosts, minutes, lang,
     if (episode.queued?.length) podcasts.dequeue(user.id, episode.queued);
     // Un toucher sur la notification ouvre la fenêtre du balado. Heures calmes : seulement dans le journal.
     const general = accounts.profile(user.id).config.general;
-    notify(user.id, { title: t('Épisode de balado prêt'), kind: 'podcast', body: script.title, tag: `balado-${episode.id}`, podcast: true }, { quiet: isQuiet(general) })
+    notify(user.id, { title: t('Épisode de balado prêt'), kind: 'podcast', body: title, tag: `balado-${episode.id}`, podcast: true }, { quiet: isQuiet(general) })
       .catch((error) => console.warn(`Balado, notification : ${error.message}`));
   } catch (error) {
     if (!(error instanceof UserError)) console.error('Balado :', error);
@@ -637,17 +642,17 @@ async function weeklyTick() {
           weeklyEditions.set(owner.id, { day: today, edition });
           if (mailDue) {
             await deliverWeek(owner, profile, edition, { cast: false });
-            saveDigestState(owner.id, { ...digestState(owner.id), weeklyMailDay: today, lastWeeklyAt: Date.now() });
+            noteDigest(owner.id, { weeklyMailDay: today, lastWeeklyAt: Date.now() });
             console.log(`Semaine en revue envoyée à « ${owner.name} ».`);
           }
           if (castDue && !podcasts.busy(owner.id)) {
             await deliverWeek(owner, profile, edition, { mail: false });
-            saveDigestState(owner.id, { ...digestState(owner.id), weeklyCastDay: today, lastWeeklyAt: Date.now() });
+            noteDigest(owner.id, { weeklyCastDay: today, lastWeeklyAt: Date.now() });
             console.log(`Balado de la semaine en revue lancé pour « ${owner.name} ».`);
           }
         });
       } catch (error) {
-        if (error.billed || (weeklyTries.get(tryKey) ?? 0) >= 3) saveDigestState(owner.id, { ...digestState(owner.id), weeklyMailDay: today, weeklyCastDay: today, lastError: String(error.message).slice(0, 200), lastErrorAt: Date.now() });
+        if (error.billed || (weeklyTries.get(tryKey) ?? 0) >= 3) noteDigest(owner.id, { weeklyMailDay: today, weeklyCastDay: today, lastError: String(error.message).slice(0, 200), lastErrorAt: Date.now() });
         console.warn(`Semaine en revue de « ${owner.name} » : ${error.message}`);
       }
     }
@@ -659,7 +664,7 @@ function holdWeekly(userID, previous, digest) {
   if (digest.weekly === 'off' || new Date().getDay() !== digest.weekDay || minutesNow() < digestMinutes(digest)) return;
   if (previous.weekly === digest.weekly && previous.weekDay === digest.weekDay && previous.time === digest.time) return;
   const today = dayKey();
-  saveDigestState(userID, { ...digestState(userID), weeklyMailDay: today, weeklyCastDay: today });
+  noteDigest(userID, { weeklyMailDay: today, weeklyCastDay: today });
 }
 
 // --- Demander à Lookout ---
@@ -724,7 +729,7 @@ function servePodcastFeed(req, res, url) {
   if (file === 'flux.xml') {
     podcasts.prune(userID, accounts.profile(userID).config.podcast.keepDays);
     const lang = accounts.languageOf(user, accounts.profile(userID).config), base = `${publicOrigin(req)}/balado/${token}`;
-    return send(res, 200, requestLang.run(lang, () => feedXML(podcasts.list(userID), base, { title: t('Balado Lookout de {0}', user.name), lang, image: `${publicOrigin(req)}/lookout-512.png` })), { 'Content-Type': 'application/rss+xml; charset=utf-8' });
+    return send(res, 200, requestLang.run(lang, () => feedXML(podcasts.list(userID).map((e) => ({ ...e, title: titleOf(e) })), base, { title: t('Balado Lookout de {0}', user.name), lang, image: `${publicOrigin(req)}/lookout-512.png` })), { 'Content-Type': 'application/rss+xml; charset=utf-8' });
   }
   const id = /^([\w-]+)\.mp3$/.exec(file)?.[1], episode = id && podcasts.get(userID, id);
   if (!episode || episode.status !== 'ready') return send(res, 404, 'Introuvable');
@@ -1548,11 +1553,11 @@ async function api(req, res, url) {
     saveDigestState(user.id, { ...state, manualAt: Date.now() });
     try {
       const sent = await sendDigest(user, profile.config);
-      saveDigestState(user.id, { ...digestState(user.id), lastSentAt: Date.now(), lastError: null, lastPoints: sent.points });
+      noteDigest(user.id, { lastSentAt: Date.now(), lastError: null, lastPoints: sent.points });
       console.log(`Résumé par courriel envoyé à la demande de « ${user.name} ».`);
       return send(res, 200, { ok: true, ...sent, lastSentAt: Date.now() });
     } catch (error) {
-      if (error instanceof UserError) saveDigestState(user.id, { ...digestState(user.id), lastError: String(error.message).slice(0, 200), lastErrorAt: Date.now() });
+      if (error instanceof UserError) noteDigest(user.id, { lastError: String(error.message).slice(0, 200), lastErrorAt: Date.now() });
       throw error;
     }
   }
@@ -1567,7 +1572,7 @@ async function api(req, res, url) {
     saveDigestState(user.id, { ...state, weeklyManualAt: Date.now() });
     const edition = await produceWeek(user, profile.config);
     const done = await deliverWeek(user, profile, edition);
-    saveDigestState(user.id, { ...digestState(user.id), lastWeeklyAt: Date.now() });
+    noteDigest(user.id, { lastWeeklyAt: Date.now() });
     return send(res, 200, { ok: true, ...done, points: edition.pages.reduce((n, page) => n + page.points.length, 0), days: edition.days });
   }
   // Demander à Lookout : une question, une réponse tirée des articles de la personne, avec ses sources.

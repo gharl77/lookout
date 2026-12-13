@@ -797,7 +797,7 @@ laissée. Une notification annonce chaque épisode prêt (*Réglages → Notific
   raconte les articles derrière les points du jour, avec les sections du résumé et vos préférences de balado. Il se fait
   même si le courriel est désactivé ; si le courriel part aussi, le balado reprend son contenu au lieu de le payer deux
   fois. L'émission s'ouvre sur la météo du jour, vos rendez-vous, vos choses à faire et un éventuel événement de pointe,
-  pris dans vos sections.
+  pris dans vos sections. Son titre commence par « Résumé du jour : ».
 - **Dans une app de balados** : *Créer l'adresse du fil* copie l'adresse d'un fil privé ; ajoutez-la dans Apple Podcasts
   (*Bibliothèque → ⋯ → Suivre une émission par URL*), Overcast ou une autre app. Chaque nouvel épisode y arrive, et
   s'écoute écran verrouillé ou en auto. Cette adresse suffit pour écouter vos épisodes : gardez-la pour vous, ou
@@ -881,7 +881,7 @@ règlent chacun à leur place :
 - **Courriel** : il s'intitule « La semaine en revue » et part à l'adresse du résumé ; le résumé quotidien n'a pas besoin d'être
   activé.
 - **Balado** : l'épisode se fait comme celui du résumé du jour (voix et format de *Réglages → Balado*). Il paraît dans la
-  fenêtre du balado avec l'étiquette « La semaine en revue » et dans le fil privé.
+  fenêtre du balado et dans le fil privé, avec un titre qui commence par « Semaine en revue : ».
 - **Préparer maintenant** produit la semaine tout de suite ; au plus un par minute.
 - **Coût** : un appel à Claude par semaine, plus l'épisode (Claude et voix Google, comme tout épisode).
 

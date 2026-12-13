@@ -2,6 +2,22 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.19
+
+### Français
+
+- Semaine en revue : elle ne part plus deux fois. Le courriel du résumé du jour, envoyé à la même heure, effaçait la note
+  « semaine déjà faite » ; le courriel et l'épisode de la semaine repartaient alors une minute plus tard.
+- Balado : le titre d'un épisode planifié commence par « Résumé du jour : » ou « Semaine en revue : », dans la fenêtre du
+  balado, les notifications et le fil privé. Les épisodes déjà créés le montrent aussi.
+
+### English
+
+- Week in review: it no longer goes out twice. The daily summary email, sent at the same time, erased the "week already done"
+  note, so the weekly email and episode were sent again a minute later.
+- Podcast: the title of a scheduled episode starts with "Daily summary:" or "Week in review:", in the podcast window, in
+  notifications and in the private feed. Episodes already made show it too.
+
 ## 2026.12.18
 
 ### Français

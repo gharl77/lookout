@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { mp3Part, byteRange, feedXML, hostsFor, speakAll, speakLine, googleRefusal, Podcasts, MAX_EPISODES, MAX_ARTICLES } from '../lib/podcast.js';
+import { mp3Part, byteRange, feedXML, hostsFor, speakAll, speakLine, googleRefusal, Podcasts, MAX_EPISODES, MAX_ARTICLES, episodeTitle } from '../lib/podcast.js';
 import { writePodcastScript } from '../lib/summary.js';
 
 const realFetch = globalThis.fetch;
@@ -235,4 +235,13 @@ test('balado du jour : la météo et la journée ouvrent l’émission', async (
   // Sans journée : ni bloc ni consigne.
   await writePodcastScript([page], hostsFor('fr'), 5, 'claude-sonnet-5-5', 'k');
   assert.doesNotMatch(JSON.stringify(sent), /<day>|today's weather/);
+});
+
+test('le titre d’un épisode planifié dit s’il est du jour ou de la semaine, une fois le texte écrit', () => {
+  const made = { title: 'Neige et budget', progress: 1 };
+  assert.equal(episodeTitle({ ...made, kind: 'daily' }), 'Résumé du jour : Neige et budget');
+  assert.equal(episodeTitle({ ...made, kind: 'weekly' }), 'Semaine en revue : Neige et budget');
+  assert.equal(episodeTitle({ ...made, kind: 'queue' }), 'Neige et budget');
+  // Avant le texte, le titre est déjà le nom de l'émission : rien à répéter.
+  assert.equal(episodeTitle({ kind: 'daily', title: 'Résumé du jour', progress: 0 }), 'Résumé du jour');
 });

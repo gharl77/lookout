@@ -765,7 +765,7 @@ episode to the next, and playback **resumes** where you left off. A notification
 - **Daily summary podcast**: on each day ticked in the [email summary](#email-summary), at its time, an episode tells
   the articles behind the day's points, with the summary's sections and your podcast preferences. It is made even when
   the email is off; when the email goes out too, the podcast reuses its content instead of paying for it twice. The show
-  opens with today's weather, your appointments, your to-dos and any peak event, taken from your sections.
+  opens with today's weather, your appointments, your to-dos and any peak event, taken from your sections. Its title starts with “Daily summary:”.
 - **In a podcast app**: *Create the feed address* copies the address of a private feed; add it to Apple Podcasts
   (*Library → ⋯ → Follow a Show by URL*), Overcast or another app. Each new episode shows up there and plays with the
   screen locked or in the car. This address is enough to listen to your episodes: keep it to yourself, or replace it
@@ -847,7 +847,7 @@ their own place:
   first full week arrives seven days after you turn it on. The group shows how many days are noted.
 - **Email**: it is titled “The weekly review” and goes to the summary's address; the daily summary need not be on.
 - **Podcast**: the episode is made like the daily summary's (voices and format from *Settings → Podcast*). It shows up in the
-  podcast window with the “The weekly review” label and in the private feed.
+  podcast window and in the private feed, with a title that starts with “Week in review:”.
 - **Prepare now** produces the week right away; one per minute at most.
 - **Cost**: one call to Claude per week, plus the episode (Claude and Google voices, like any episode).
 
