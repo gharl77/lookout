@@ -691,6 +691,13 @@ article; *Translate*, for its text in Lookout's language, if the article is in a
 Anthropic key (under *Settings → Email summary*, or shared by an administrator). Each request is billed per use, a few cents at most;
 the same article is neither summarized nor translated twice.
 
+**Titles and summaries in your language.** *Settings → General → Translate titles and summaries* puts into Lookout's language those
+of articles written in another, on cards, in *Biggest stories* and in notifications. Claude Haiku translates them, with the same
+Anthropic key. The language is recognized at no cost: only articles in another language are sent to Claude, and each is paid for
+once, around US$1 a month. A small icon marks a translated title and shows the original on hover. Search and keywords look in both.
+An article shows in its own language first, then translated a few seconds later. The setting is off at first and applies to your
+profile.
+
 ## Search
 
 The magnifying glass, or the `/` key, searches the articles of **all** your sections, across every page, the

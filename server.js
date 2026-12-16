@@ -20,6 +20,7 @@ import { fetchCommute, initGeocodeCache } from './lib/commute.js';
 import { installDnsCache, dnsStats } from './lib/dns-cache.js';
 import { redact, restoreSecrets, addressedSecrets, Removed } from './lib/secrets.js';
 import { Bindings } from './lib/bindings.js';
+import { TitleTranslations } from './lib/titles.js';
 import { Seen } from './lib/seen.js';
 import { Usual } from './lib/usual.js';
 import { dayNumber } from './lib/read-state.js';
@@ -48,7 +49,7 @@ import { initTransit, fetchTransit, searchStops, pruneTransit } from './lib/tran
 import { MCP_VERSIONS, answerMCP, parseFailure, runTool } from './lib/mcp.js';
 import { fetchTop, topSections, coverageOf } from './lib/top.js';
 import { readArticle } from './lib/reader.js';
-import { summarizeArticle, translateArticle, fetchEdition, compareCoverage, writePodcastScript, answerQuestion } from './lib/summary.js';
+import { summarizeArticle, translateHeadlines, translateArticle, fetchEdition, compareCoverage, writePodcastScript, answerQuestion } from './lib/summary.js';
 import { WeekJournal } from './lib/week.js';
 import { relevantArticles } from './lib/ask.js';
 import { Podcasts, VOICES, MAX_ARTICLES, hostsFor, speakAll, speakLine, mp3Part, feedXML, byteRange, chaptersOf, chapterTag, episodeTitle } from './lib/podcast.js';
@@ -192,6 +193,7 @@ function flushCache() {
 setInterval(() => { try { flushCache(); } catch (error) { console.error('Dernières données non gardées :', error.message); } }, 5 * 60e3).unref();
 // Moment où chaque article a été reçu pour la première fois (étiquette « Nouveau »), et serveurs à qui chaque jeton a servi.
 const seen = new Seen(path.join(DATA, 'seen.json'));
+const titles = new TitleTranslations(path.join(DATA, 'titles.json'));
 const bindings = new Bindings(path.join(DATA, 'bindings.json'));
 const podcasts = new Podcasts(path.join(DATA, 'podcasts'));
 const journal = new WeekJournal(path.join(DATA, 'week'));   // sujets notés au fil des jours, pour la semaine en revue
@@ -206,7 +208,7 @@ const pruneSchedules = () => {
 setInterval(pruneSchedules, 6 * 3600e3).unref();
 setTimeout(pruneSchedules, 5 * 60e3).unref();
 if (bindings.fresh) trustAll();
-setInterval(() => { for (const store of [seen, usual]) try { store.flush(); } catch (error) { console.error('Données non enregistrées :', error.message); } }, 5 * 60e3).unref();
+setInterval(() => { for (const store of [seen, usual, titles]) try { store.flush(); } catch (error) { console.error('Données non enregistrées :', error.message); } }, 5 * 60e3).unref();
 
 // --- Versions des réglages ---
 // Derniers envois reçus de chaque profil : une page fermée avant la réponse demande, en se rouvrant, s'ils sont arrivés.
@@ -886,7 +888,8 @@ function healthReport() {
  * Envoie une notification à tous les appareils abonnés d'un profil qui veulent de cette sorte-là ; oublie ceux qui n'existent plus.
  * `only` : un seul appareil ; `quiet` : heures calmes, elle n'entre que dans le journal ; `log: false` : elle n'y entre pas (essai).
  */
-async function notify(userID, message, { only = null, quiet = false, log = true } = {}) {
+async function notify(userID, given, { only = null, quiet = false, log = true } = {}) {
+  let message = await noticeInMyLanguage(userID, given);
   const result = { devices: 0, delivered: 0, muted: 0, error: null, expired: false, quiet }, whole = message;
   if (accounts.profile(userID).config.general.showBadge === false) message = { ...message, badge: false };
   if (message.article && JSON.stringify(message).length > 2800) message = { ...message, article: undefined, here: false };   // un message chiffré ne dépasse pas 4 ko
@@ -945,13 +948,51 @@ function forPage(payload, section, profile, ownerID, viewed, all = false) {
   // La page ne reçoit que les articles qui peuvent lui servir (voir lib/trim.js) ; le cache garde tout.
   return { ...payload, articles: (all ? [...payload.articles].sort((a, b) => (b.date ?? 0) - (a.date ?? 0)).slice(0, 1500) : trimArticles(payload.articles, section, profile.config.general)).map((a) => ({ ...a, legacy: undefined, read: read.has(a) })) };
 }
+// --- Titres et résumés des autres langues (lib/titles.js) ---
+const TITLE_MODEL = 'claude-haiku-5-5';   // le moins cher : il s'agit de titres et de quelques lignes
+/** Ce qu'il faut pour traduire au nom de ce profil, ou null : réglage éteint, ou pas de clé Claude à sa disposition. */
+function translator(user, config) {
+  if (!config.general.translateTitles) return null;
+  let access;
+  try { access = anthropicAccess(config.digest, user); } catch { return null; }
+  if (!access.key) return null;
+  const target = accounts.languageOf(user, config);
+  const translate = (items) => requestLang.run(target, () => translateHeadlines(items, TITLE_MODEL, access.key, access.payer ? (spent) => recordUsage(access.payer, spent) : null));
+  return { target, payer: `${access.payer?.id}|${access.payer?.own}`, translate };
+}
+/**
+ * Les articles d'une réponse, traduits avec ce qu'on a déjà. Ce qui manque est demandé sans faire attendre la page, à qui
+ * l'on dit de revenir sous peu, comme pour une source en cours d'actualisation.
+ */
+function inMyLanguage(payload, section, user, config) {
+  const mine = payload.articles && ['feed', 'api', 'top'].includes(section.kind) && translator(user, config);
+  if (!mine) return payload;
+  const { articles, missing } = titles.apply(payload.articles, mine.target);
+  const job = missing.length ? titles.request(missing, mine.payer, mine.translate) : null;
+  return { ...payload, articles, ...(job ? { refreshing: true, nextUpdateAt: Math.min(payload.nextUpdateAt ?? Infinity, Date.now() + REFRESHING_MS) } : {}) };
+}
+/** Une notification qui cite un article : son titre traduit, si le profil le demande. Sans réponse à temps, l'original. */
+async function noticeInMyLanguage(userID, { headline, ...message }) {
+  const user = headline && accounts.user(userID), mine = user && translator(user, accounts.profile(userID).config);
+  if (!mine) return message;
+  // Un titre seul dit mal sa langue : dans le doute, Claude tranche (il répond qu'il n'y a rien à traduire).
+  const read = () => titles.apply([{ title: headline }], mine.target, { doubt: true });
+  let found = read();
+  const job = found.missing.length && titles.request(found.missing, mine.payer, mine.translate);
+  if (job) {
+    await Promise.race([job, new Promise((resolve) => setTimeout(resolve, 20e3).unref())]);
+    found = read();
+  }
+  return { ...message, body: String(message.body ?? '').replace(headline, () => found.articles[0].title) };
+}
+
 /** Ce qu'on sait déjà des sections d'une page, sans rien attendre : de quoi l'afficher aussitôt. */
 async function atHand(profile, ownerID, pageID) {
   const { config } = profile, page = config.pages.some((p) => p.id === pageID) ? pageID : config.pages[0]?.id, out = {};
   for (const section of config.sections.filter((s) => s.enabled && s.page === page && !LOCAL_KINDS.has(s.kind))) {
     const known = cache.get(keyOf(section, config));
     if (!known?.payload.updatedAt || (section.kind === 'hass' && nextUpdate(known, section, config) <= Date.now())) continue;
-    out[section.id] = forPage(await loadSection(section, config, false, section.kind !== 'hass'), section, profile, ownerID, false);
+    out[section.id] = inMyLanguage(forPage(await loadSection(section, config, false, section.kind !== 'hass'), section, profile, ownerID, false), section, accounts.user(ownerID), config);
   }
   return out;
 }
@@ -1722,7 +1763,9 @@ async function api(req, res, url) {
     // Home Assistant répond vite, et l'on veut l'état présent : pas celui d'avant en attendant.
     const payload = await loadSection(section, profile.config, q.get('force') === '1', section.kind !== 'hass');
     // Les courriels et l'état de la maison ne restent pas dans la copie hors connexion d'un appareil.
-    return send(res, 200, forPage(payload, section, profile, owner.id, Boolean(viewedID), q.get('all') === '1'), UNKEPT.has(section.kind) ? { 'X-Lookout-Copie': 'non' } : {});
+    const page = forPage(payload, section, profile, owner.id, Boolean(viewedID), q.get('all') === '1');
+    // Chez un autre profil, on lit ses articles tels quels : ses traductions, et leur prix, sont à lui.
+    return send(res, 200, viewedID ? page : inMyLanguage(page, section, owner, profile.config), UNKEPT.has(section.kind) ? { 'X-Lookout-Copie': 'non' } : {});
   }
   if (route === 'GET /api/read') return send(res, 200, profile.read.ids());
   if (route === 'POST /api/read') {
@@ -2105,7 +2148,7 @@ server.listen(PORT, () => console.log(`Lookout ${VERSION} à l'écoute sur le po
 
 // Arrêt propre (docker stop, Ctrl-C) : on termine les requêtes en cours et on écrit ce qui attendait de l'être.
 function flushAll() {
-  for (const write of [() => accounts.flush(), () => seen.flush(), () => usual.flush(), flushCache, () => healthDirty && writeJSON(HEALTH_FILE, Object.fromEntries(health))]) {
+  for (const write of [() => accounts.flush(), () => seen.flush(), () => usual.flush(), () => titles.flush(), flushCache, () => healthDirty && writeJSON(HEALTH_FILE, Object.fromEntries(health))]) {
     try { write(); } catch (error) { console.error('Écriture impossible à l’arrêt :', error.message); }
   }
 }
@@ -2165,10 +2208,10 @@ async function applyRules(userID, config, taken) {
     if (read.length) accounts.touchRead(userID);
     const quiet = isQuiet(config.general);
     // Une rafale (une source ajoutée, un mot très courant) : une seule notification, qui ouvre Lookout.
-    if (told.length > 3) return void await notify(userID, { title: t('Règles automatiques'), kind: 'keyword', body: `${t('{0} nouveaux articles', told.length)} — ${told[0].article.title}`, tag: 'regles', count: told.length }, { quiet });
+    if (told.length > 3) return void await notify(userID, { title: t('Règles automatiques'), kind: 'keyword', body: `${t('{0} nouveaux articles', told.length)} — ${told[0].article.title}`, headline: told[0].article.title, tag: 'regles', count: told.length }, { quiet });
     for (const { article, word } of told) {
       const section = sectionOf.get(article.id);
-      await notify(userID, { title: `${word} · ${t(section.title)}`, kind: 'keyword', body: article.title, tag: `article-${article.link ?? article.id}`.slice(0, 200), ...openingOf(section, article, config.general) }, { quiet });
+      await notify(userID, { title: `${word} · ${t(section.title)}`, kind: 'keyword', body: article.title, headline: article.title, tag: `article-${article.link ?? article.id}`.slice(0, 200), ...openingOf(section, article, config.general) }, { quiet });
     }
   });
 }

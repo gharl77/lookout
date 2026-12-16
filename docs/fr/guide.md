@@ -721,6 +721,13 @@ marque lu ou non lu.
 Anthropic (dans *Réglages → Résumé par courriel*, ou partagée par un administrateur). Chaque demande est facturée à l'usage, quelques
 cents au plus ; le même article n'est ni résumé ni traduit deux fois.
 
+**Titres et résumés dans votre langue.** *Réglages → Général → Traduire les titres et les résumés* met dans la langue de Lookout
+ceux des articles écrits dans une autre, sur les cartes, dans *L'essentiel* et dans les notifications. Claude Haiku les traduit, avec
+la même clé Anthropic. La langue est reconnue sans frais : seuls les articles d'une autre langue partent chez Claude, et chacun
+n'est payé qu'une fois, de l'ordre de 1 $ US par mois. Une petite icône marque un titre traduit, et montre l'original au survol. La
+recherche et les mots-clés cherchent dans les deux. Un article apparaît d'abord dans sa langue, puis traduit quelques secondes
+après. Le réglage est éteint au départ, et vaut pour votre profil.
+
 ## Recherche
 
 La loupe, ou la touche `/`, cherche dans les articles de **toutes** vos sections, toutes pages confondues, dans

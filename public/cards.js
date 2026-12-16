@@ -60,7 +60,9 @@ export function articleRow(article, style, section, ctx) {
   // Un article qui est une vidéo le dit, avec sa durée si le fil la donne.
   const length = article.video ? h('span', { class: 'a-video', title: t('Vidéo') }, icon('play'), raw(article.duration ? clock(article.duration) : t('Vidéo')))
     : article.duration && raw(begun ? t('reste {0}', clock(article.duration - begun)) : clock(article.duration));
-  const parts = [showSource && article.source && raw(article.source), o.showTime && article.date && ago(article.date), length].filter(Boolean);
+  // Titre traduit : on le dit, avec l'original au survol.
+  const translated = article.original && h('span', { class: 'a-translated', role: 'img', 'aria-label': t('Titre traduit'), title: raw(t('Titre traduit. Original : {0}', article.original.title)) }, icon('translate'));
+  const parts = [showSource && article.source && raw(article.source), o.showTime && article.date && ago(article.date), length, translated].filter(Boolean);
   const meta = parts.length > 0 && parts.flatMap((part, i) => (i ? [' · ', part] : [part]));
   // Nouvelle que d'autres sections de la page auraient affichée aussi (doublons écartés) : on dit lesquelles.
   const also = ctx.alsoIn?.(article, section) ?? [];

@@ -88,7 +88,7 @@ export function openBrowse({ title, sections, general, ctx, load, known, read })
     };
     /** Refait la liste. Ce qui vient d'être lu n'en sort pas tant qu'on n'y touche pas. */
     const reset = () => {
-      const has = searcher(view.query), match = (e) => !has || has.folded(e.hay ??= fold(`${e.article.title} ${e.article.summary ?? ''} ${e.article.source ?? ''}`));
+      const has = searcher(view.query), match = (e) => !has || has.folded(e.hay ??= fold(`${e.article.title} ${e.article.summary ?? ''} ${e.article.original?.title ?? ''} ${e.article.original?.summary ?? ''} ${e.article.source ?? ''}`));
       list = entries.filter((e) => (!view.unread || !isRead(e)) && (!view.source || e.article.source === view.source) && match(e));
       for (const { row } of rows.values()) watcher.unobserve(row);
       rows.clear();

@@ -217,7 +217,7 @@ function saveNow({ leaving = false } = {}) {
 }
 /** Réglages enregistrés par un autre appareil : repris ici, réunis à ce qui n'est pas encore enregistré. */
 function reconcile(answer, { quiet = false } = {}) {
-  const { revision, config: theirs } = split(answer), clean = !isDirty(), before = new Map(state.config.sections.map((s) => [s.id, fetchSignature(s, general().units)]));
+  const { revision, config: theirs } = split(answer), clean = !isDirty(), before = new Map(state.config.sections.map((s) => [s.id, signatureOf(s)]));
   adopt(state.config, structuredClone(clean ? theirs : merge(state.base, state.config, theirs)));
   Object.assign(state, { base: theirs, revision });
   lastSaved = clean ? JSON.stringify(state.config) : JSON.stringify(theirs);
@@ -228,7 +228,7 @@ function reconcile(answer, { quiet = false } = {}) {
   renderAll();
   refreshNotes(section);
   refreshSettings();
-  for (const s of visible()) if (before.get(s.id) !== fetchSignature(s, general().units) || !state.data.has(s.id)) loadSection(s.id);
+  for (const s of visible()) if (before.get(s.id) !== signatureOf(s) || !state.data.has(s.id)) loadSection(s.id);
   loadOtherPages();
 }
 
@@ -300,12 +300,14 @@ function commit() {
   syncTimer = setTimeout(async () => {
     await (saveTimer ? saveNow() : savePromise);
     for (const s of visible()) {
-      if (state.signatures.get(s.id) !== fetchSignature(s, general().units)) loadSection(s.id);
+      if (state.signatures.get(s.id) !== signatureOf(s)) loadSection(s.id);
     }
   }, 900);
 }
 
 // --- Données ---
+/** Ce qui oblige à redemander une section : ses sources, et, pour des articles, la langue où on veut leurs titres. */
+const signatureOf = (s) => fetchSignature(s, general().units) + (general().translateTitles && ['feed', 'api', 'top'].includes(s.kind) ? `|${language}` : '');
 const readAtLoad = new Map();     // id de section -> articles déjà lus quand ses données sont arrivées
 const refreshTries = new Map();   // id de section -> nombre de retours pendant une mise à jour en arrière-plan
 const askedAt = new Map();        // id de section -> moment de sa dernière demande
@@ -315,7 +317,7 @@ const isLoading = (id) => state.loading.has(id) && Date.now() - (askedAt.get(id)
 async function loadSection(id, force = false, { silent = false } = {}) {
   const s = section(id);
   if (!s) return;
-  const signature = fetchSignature(s, general().units);
+  const signature = signatureOf(s);
   state.signatures.set(id, signature);
   // Notes, images : rien à demander au serveur.
   if (LOCAL_KINDS.has(s.kind)) {
@@ -404,12 +406,12 @@ const isFolded = (s) => foldedCards.has(s.id) && !state.editing;
 const hasArticles = (s) => articleSection(s) || s.kind === 'top';
 async function loadQuietly(s) {
   if (quiet.has(s.id) || state.loading.has(s.id)) return;
-  const signature = fetchSignature(s, general().units);
+  const signature = signatureOf(s);
   quiet.add(s.id);
   try {
     const payload = await api(`/api/section/${encodeURIComponent(s.id)}`);
     // La page a pu être ouverte entre-temps : le chargement normal a alors pris le relais.
-    if (state.loading.has(s.id) || fetchSignature(s, general().units) !== signature) return;
+    if (state.loading.has(s.id) || signatureOf(s) !== signature) return;
     state.signatures.set(s.id, signature);
     noteRead(payload.articles);
     state.data.set(s.id, payload);
@@ -469,7 +471,7 @@ function catchUp() {
   for (const s of visible()) {
     const payload = state.data.get(s.id);
     if (isLoading(s.id) || asleep(s)) continue;
-    if (!payload || payload.error || (payload.nextUpdateAt ?? 0) <= now || state.signatures.get(s.id) !== fetchSignature(s, general().units)) loadSection(s.id);
+    if (!payload || payload.error || (payload.nextUpdateAt ?? 0) <= now || state.signatures.get(s.id) !== signatureOf(s)) loadSection(s.id);
   }
   updateToolbar();
   loadOtherPages();
@@ -926,7 +928,7 @@ function searchDialog() {
       const web = onWeb(), has = web?.bang ? null : searcher(input.value);   // un raccourci « !yt » ne cherche que sur le web
       const found = new Map();
       if (has) {
-        const match = (a) => { let hay = hays.get(a); if (hay === undefined) hays.set(a, hay = fold(`${a.title} ${a.summary ?? ''} ${a.source ?? ''}`)); return has.folded(hay); };
+        const match = (a) => { let hay = hays.get(a); if (hay === undefined) hays.set(a, hay = fold(`${a.title} ${a.summary ?? ''} ${a.original?.title ?? ''} ${a.original?.summary ?? ''} ${a.source ?? ''}`)); return has.folded(hay); };
         for (const s of feeds) {
           const keep = articleFilter({ ...s.feed, maxAgeHours: 0 }, general());   // les mots masqués le restent ; l'âge ne compte pas
           for (const a of state.data.get(s.id)?.articles ?? []) if (keep(a) && match(a) && !found.has(a.link ?? a.id)) found.set(a.link ?? a.id, { ...a, where: t(s.title), section: s });
@@ -2586,7 +2588,7 @@ function plainTheme() { Object.assign(document.documentElement.dataset, { theme:
 function takeSection(id, payload) {
   const s = section(id);
   if (!s) return;
-  state.signatures.set(id, fetchSignature(s, general().units));
+  state.signatures.set(id, signatureOf(s));
   noteRead(payload.articles);
   state.data.set(id, payload);
   if (payload.articles) readAtLoad.set(id, new Set(state.readIDs));

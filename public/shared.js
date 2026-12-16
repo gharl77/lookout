@@ -310,6 +310,7 @@ const GENERAL = { displayName: '', showGreeting: true, showGlance: true, appeara
   singleKeys: true,       // raccourcis à une seule touche (R, E, M…) ; on les désactive quand ils gênent la saisie vocale
   unreadFirst: true,      // les articles nouveaux, puis non lus, passent devant ceux déjà lus
   dedupeArticles: true,   // une même nouvelle n'apparaît qu'une fois par page
+  translateTitles: false, // titres et résumés des articles d'une autre langue traduits dans celle du profil (payant)
   groupTopics: true,      // les articles de sources différentes sur le même sujet sont réunis sous un seul
   offlineCopy: true,      // une copie des dernières données reste sur l'appareil, pour quand le serveur ne répond pas
   keepHistory: true,      // les articles ouverts sont retenus dans l'historique de lecture
@@ -415,7 +416,11 @@ const finders = new Map();          // réglage -> recherche déjà préparée
 const folded = new WeakMap();       // article -> son texte, sous ses deux formes
 function textsOf(article) {
   let texts = folded.get(article);
-  if (!texts) { const text = `${article.title ?? ''} ${article.summary ?? ''}`; folded.set(article, texts = { plain: fold(text), words: wordsOf(text) }); }
+  if (!texts) {
+    // Un article traduit se cherche aussi avec ses mots d'origine : les mots-clés restent valables.
+    const text = `${article.title ?? ''} ${article.summary ?? ''}${article.original ? ` ${article.original.title} ${article.original.summary}` : ''}`;
+    folded.set(article, texts = { plain: fold(text), words: wordsOf(text) });
+  }
   return texts;
 }
 /**
@@ -1400,6 +1405,7 @@ export function normalize(input) {
   if (!REFRESH_CHOICES.includes(config.general.refreshMinutes)) config.general.refreshMinutes = 30;
   if (!TEXT_SIZES[config.general.textSize]) config.general.textSize = 'normal';
   if (!['bottom', 'top'].includes(config.general.phoneTabs)) config.general.phoneTabs = 'bottom';
+  config.general.translateTitles = config.general.translateTitles === true;
   if (!['', 'mine', 'all'].includes(config.general.notifyGoals)) config.general.notifyGoals = '';
   config.general.glance = (Array.isArray(config.general.glance) ? config.general.glance : GENERAL.glance).filter((x, i, all) => GLANCE_ITEMS.some(([id]) => id === x) && all.indexOf(x) === i);
   for (const [key, fallback] of [['quietStart', GENERAL.quietStart], ['quietEnd', GENERAL.quietEnd], ['morningTime', GENERAL.morningTime]]) config.general[key] = clockTime(config.general[key], fallback);

@@ -2,6 +2,22 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.20
+
+### Français
+
+- Traduction des titres et des résumés : *Réglages → Général → Traduire les titres et les résumés* met dans la langue de Lookout
+  ceux des articles écrits dans une autre, sur les cartes, dans *L'essentiel* et dans les notifications. Claude Haiku s'en charge
+  avec votre clé Anthropic, seulement pour ces articles, et une seule fois par article. Une icône marque un titre traduit. La
+  recherche et les mots-clés valent toujours dans la langue d'origine. Le réglage est éteint au départ.
+
+### English
+
+- Translated titles and summaries: *Settings → General → Translate titles and summaries* puts into Lookout's language those of
+  articles written in another, on cards, in *Biggest stories* and in notifications. Claude Haiku does it with your Anthropic key, only
+  for those articles, once per article. An icon marks a translated title. Search and keywords still work in the original language.
+  The setting is off at first.
+
 ## 2026.12.19
 
 ### Français

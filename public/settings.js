@@ -1247,7 +1247,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     return pane("La langue, les unités et le rythme auquel Lookout interroge vos sources.",
       group('Langue', [
         line('Langue', h('span', { onChange: () => { app.renderAll(); render(); } }, select(g, 'language', [['auto', 'Automatique'], ['fr', 'Français'], ['en', 'English']], { label: 'Langue' }))),
-      ], "Automatique suit la langue de l'appareil. Les titres que vous avez choisis et le contenu des sources ne sont pas traduits."),
+        line('Traduire les titres et les résumés', toggle(g, 'translateTitles', { label: 'Traduire les titres et les résumés' })),
+      ], "Automatique suit la langue de l'appareil. La traduction met dans cette langue le titre et le résumé des articles écrits dans une autre, avec Claude Haiku et la clé Anthropic du résumé par courriel, ou la clé partagée. Comptez de l'ordre de 1 $ US par mois. Les titres que vous avez choisis ne sont pas traduits."),
       group('Unités', [
         line('Unités', select(g, 'units', [['metric', 'Métrique (°C, km)'], ['imperial', 'Impérial (°F, mi)']], { label: 'Unités' })),
       ]),

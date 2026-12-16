@@ -439,6 +439,8 @@ button.m-day:hover { background: var(--hover); }
 .compact .a-outlets { margin-right: 0; }
 .a-video { display: inline-flex; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
 .a-video svg { width: 0.9em; height: 0.9em; }
+.a-translated { display: inline-flex; vertical-align: -0.1em; }
+.a-translated svg { width: 0.95em; height: 0.95em; }
 /* Le nombre de médias ouvre la couverture complète : au-dessus du lien de la rangée, qui la couvre toute. */
 button.a-outlets { position: relative; z-index: 1; border: 0; font-family: inherit; cursor: pointer; }
 button.a-outlets:hover { background: color-mix(in srgb, var(--accent) 22%, var(--fill)); color: var(--accent-text); }
