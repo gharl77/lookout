@@ -2,6 +2,17 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.21
+
+### Français
+
+- Traduction des titres : les clés du cache des traductions passent à SHA-256, à la demande de l'analyse de sécurité. Rien ne
+  change à l'usage.
+
+### English
+
+- Translated titles: the keys of the translation cache now use SHA-256, as asked by the security scan. Nothing changes in use.
+
 ## 2026.12.20
 
 ### Français
