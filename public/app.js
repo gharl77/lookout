@@ -612,7 +612,7 @@ function podcastDialog() {
 function savedDialog() {
   if (hasOverlay()) return;
   api('/api/saved').then((list) => { if (offlineSince === null) applySaved(withGestes(list)); }).catch(() => {});   // une page a pu être gardée d'ailleurs
-  openSaved({ list: () => state.saved, link: articleLink, read: (a) => (readable(a) ? () => readArticle(a) : null), add: keepPage, label: (id, labels) => noteGeste({ label: { id, labels } }),
+  openSaved({ book: app.viewing ? null : epubBook, list: () => state.saved, link: articleLink, read: (a) => (readable(a) ? () => readArticle(a) : null), add: keepPage, label: (id, labels) => noteGeste({ label: { id, labels } }),
     remove: (ids) => {
       for (const id of ids) waitingGestes.push({ remove: id, at: Date.now() });
       storeGestes();
@@ -620,6 +620,22 @@ function savedDialog() {
       sendGestes();
     } });
 }
+/**
+ * Livre EPUB pour une liseuse : `book(articles, send)` le télécharge, ou l'envoie à l'adresse de la liseuse (réglage Général) ; la
+ * promesse rend le message à montrer. `reader()` : y a-t-il une adresse de liseuse.
+ */
+const epubBook = Object.assign(async (items, send) => {
+  if (!Array.isArray(items)) items = [items];
+  const result = await api('/api/epub', { method: 'POST', body: { items, send: send === true }, asViewed: false });
+  const left = result.skipped?.length ? ` ${tn(result.skipped.length, '{0} article n’a pas de texte et a été laissé de côté.', '{0} articles n’ont pas de texte et ont été laissés de côté.')}` : '';
+  if (result.sent) return t('Livre envoyé à {0} ({1}).', result.to, tn(result.count, '{0} article', '{0} articles')) + left;
+  const link = h('a', { href: URL.createObjectURL(new Blob([Uint8Array.from(atob(result.data), (c) => c.charCodeAt(0))], { type: 'application/epub+zip' })), download: result.name });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  return t('Livre téléchargé ({0}).', tn(result.count, '{0} article', '{0} articles')) + left;
+}, { reader: () => !app.viewing && Boolean(general().readerEmail) });
 /** Garde une page par son adresse : le serveur en prend le titre et le texte. Renvoie l'article gardé. */
 async function keepPage(url, title = '') {
   const { kept, saved } = await api('/api/saved', { method: 'POST', body: { url, title } });
@@ -709,7 +725,7 @@ function follow(event, article, section = null) {
 function readArticle(article, section = null, list = null) {
   const own = section && state.data.get(section.id)?.articles;
   openReader(article, { list: (list ?? (own ? shownArticles(section, own, general(), skipFor(section)) : [article])).filter(readable), images: section ? section.feed.showImages !== false : true, singleKeys: general().singleKeys !== false,
-    on: { autoTranslate: (lang) => general().translateReader && !general().translateKeep.includes(lang), opened: (a) => opened(a, section), isSaved: (a) => Boolean(savedAs(a)), toggleSaved: app.viewing ? null : (a) => toggleSaved(a, section), inPodcast, togglePodcast: app.viewing ? null : (a) => togglePodcast(a, section), load: loadText, summarize: canAskClaude() } });
+    on: { book: app.viewing ? null : Object.assign((a, send) => epubBook([a], send), { reader: epubBook.reader }), autoTranslate: (lang) => general().translateReader && !general().translateKeep.includes(lang), opened: (a) => opened(a, section), isSaved: (a) => Boolean(savedAs(a)), toggleSaved: app.viewing ? null : (a) => toggleSaved(a, section), inPodcast, togglePodcast: app.viewing ? null : (a) => togglePodcast(a, section), load: loadText, summarize: canAskClaude() } });
 }
 /** Claude peut-il servir ici : le profil a une clé (la sienne, dans Réglages → Résumé par courriel, ou la clé partagée). */
 const canAskClaude = () => !app.viewing && Boolean(app.sharedKeys?.anthropicKey || state.config.digest?.anthropicKey);

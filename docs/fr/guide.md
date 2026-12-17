@@ -774,6 +774,12 @@ retirer le plus ancien. Le texte des articles gardés l'est aussi, quand leur si
 
 **Étiquettes.** Le menu `⋯` d'un article gardé lui donne des étiquettes ; elles filtrent la liste.
 
+**Sur une liseuse.** Le bouton *Livre EPUB* de la liste met en un seul livre les articles montrés (vingt au plus : choisissez une étiquette ou
+cherchez pour en restreindre le choix). Le bouton à livre du lecteur fait un livre de l'article ouvert. Le livre se télécharge, ou
+s'envoie par courriel à l'adresse de votre liseuse, donnée dans *Réglages → Général → Liseuse* (pour une Kindle, son adresse « Envoyer
+vers Kindle », où Amazon doit aussi autoriser l'adresse d'envoi de Lookout ; le serveur doit pouvoir [envoyer des courriels](#résumé-par-courriel)).
+Le livre garde les titres, intertitres, listes, citations et liens, sans les images ; un article sans texte est laissé de côté.
+
 **Garder une page d'ailleurs.** Une page de n'importe quel site entre dans la liste, avec son texte quand le site le permet
 (*Réglages → Lecture et filtres → Garder une page d'ailleurs*) :
 

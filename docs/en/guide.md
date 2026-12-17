@@ -743,6 +743,12 @@ saved articles is kept too, when their site allows it: they can then be read [of
 
 **Labels.** A saved article's `⋯` menu gives it labels; they filter the list.
 
+**On an e-reader.** The list's *EPUB book* button puts the articles shown into one book (twenty at most: pick a label or search to narrow
+the choice). The book button of the reader makes a book of the open article. The book is downloaded, or emailed to your e-reader's
+address, given in *Settings → General → E-reader* (for a Kindle, its “Send to Kindle” address, where Amazon must also approve Lookout's
+sending address; the server must be able to [send emails](#email-summary)). The book keeps titles, subheadings, lists, quotes and links,
+without images; an article with no text is left out.
+
 **Saving a page from elsewhere.** A page from any site goes into the list, with its text when the site allows it (*Settings → Reading and
 filters → Save a page from elsewhere*):
 

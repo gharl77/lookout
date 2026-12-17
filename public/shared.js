@@ -310,6 +310,7 @@ const GENERAL = { displayName: '', showGreeting: true, showGlance: true, appeara
   singleKeys: true,       // raccourcis à une seule touche (R, E, M…) ; on les désactive quand ils gênent la saisie vocale
   unreadFirst: true,      // les articles nouveaux, puis non lus, passent devant ceux déjà lus
   dedupeArticles: true,   // une même nouvelle n'apparaît qu'une fois par page
+  readerEmail: '',        // adresse de la liseuse (Kindle : …@kindle.com) où partent les livres EPUB
   translateKeep: [],      // langues qu'on laisse telles quelles (codes : en, es…)
   translateReader: false, // le texte d'un article d'une autre langue est traduit dès son ouverture dans le lecteur (payant)
   translateTitles: false, // titres et résumés des articles d'une autre langue traduits dans celle du profil (payant)
@@ -1408,6 +1409,7 @@ export function normalize(input) {
   if (!REFRESH_CHOICES.includes(config.general.refreshMinutes)) config.general.refreshMinutes = 30;
   if (!TEXT_SIZES[config.general.textSize]) config.general.textSize = 'normal';
   if (!['bottom', 'top'].includes(config.general.phoneTabs)) config.general.phoneTabs = 'bottom';
+  config.general.readerEmail = String(config.general.readerEmail ?? '').trim().slice(0, 200);
   config.general.translateTitles = config.general.translateTitles === true;
   config.general.translateReader = config.general.translateReader === true;
   config.general.translateKeep = [...new Set(Array.isArray(config.general.translateKeep) ? config.general.translateKeep : [])].filter((x) => ['fr', 'en', 'es', 'de', 'it', 'pt'].includes(x));

@@ -2,6 +2,18 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.24
+
+### Français
+
+- Livre EPUB pour une liseuse : le bouton *Livre EPUB* de À lire plus tard (les articles montrés, vingt au plus) et le bouton à livre du lecteur (l'article ouvert) font un livre à télécharger ou à envoyer par courriel à la liseuse (nouveau réglage *Liseuse*, dans Général). Les titres, listes, citations et liens sont gardés, sans les images.
+- Le courriel peut maintenant porter une pièce jointe.
+
+### English
+
+- EPUB book for an e-reader: the *EPUB book* button of Read later (the articles shown, twenty at most) and the book button of the reader (the open article) make a book to download or to email to the e-reader (new *E-reader* setting, in General). Titles, lists, quotes and links are kept, without images.
+- Emails can now carry an attachment.
+
 ## 2026.12.23
 
 ### Français

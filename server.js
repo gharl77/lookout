@@ -55,6 +55,7 @@ import { relevantArticles } from './lib/ask.js';
 import { Podcasts, VOICES, MAX_ARTICLES, hostsFor, speakAll, speakLine, mp3Part, feedXML, byteRange, chaptersOf, chapterTag, episodeTitle } from './lib/podcast.js';
 import { collectEdition, renderEmail, dayKey, LOGO_CID } from './lib/edition.js';
 import { sendMail, checkAddress } from './lib/mail.js';
+import { buildEpub, xml as xmlSafe } from './lib/epub.js';
 import { fetchHass, searchHass, callHass, cameraImage, hassCalendars, writableCalendars, addHassEvent } from './lib/hass.js';
 import { fetchStocks, searchSymbols } from './lib/stocks.js';
 import { fetchLinks, siteIcon } from './lib/links.js';
@@ -1214,6 +1215,36 @@ async function readFor(profile, { url, id, title, source, date, letter } = {}) {
   return readArticle(address, about);
 }
 
+// --- Livre EPUB pour une liseuse ---
+const EPUB_MAX = 20;
+/**
+ * Le livre fait des articles donnés ({ id, url, title, source, date, letter }) : le texte gardé, sinon la page. Un article qui ne
+ * se lit pas est laissé de côté et nommé. Renvoie { book, name, title, count, skipped }.
+ */
+async function epubFor(user, profile, items) {
+  const lang = accounts.languageOf(user, profile.config), found = [], skipped = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const n = next++, item = items[n];
+      try {
+        const page = (typeof item.id === 'string' && accounts.savedText(user.id, item.id)) || await readFor(profile, item);
+        if (!page?.blocks?.some((b) => b.type !== 'img' && String(b.text ?? '').trim())) throw new Error('sans texte');
+        found[n] = { title: String(item.title || page.title || '').slice(0, 300), source: String(item.source || page.site || '').slice(0, 100), date: Number(item.date) || page.date || null, link: item.url ?? item.link ?? '', blocks: page.blocks };
+      } catch { skipped.push(String(item.title || item.url || '').slice(0, 120)); }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, items.length) }, worker));
+  const articles = found.filter(Boolean);
+  if (!articles.length) throw new UserError("Aucun de ces articles n'a un texte à mettre dans un livre");
+  return requestLang.run(lang, () => {
+    const day = new Intl.DateTimeFormat(lang === 'en' ? 'en-CA' : 'fr-CA', { dateStyle: 'long' }).format(new Date());
+    const title = articles.length === 1 ? articles[0].title : t('Lookout : lectures du {0}', day);
+    const name = `${articles.length === 1 ? fold(title).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'article' : `lookout-${new Date().toISOString().slice(0, 10)}`}.epub`;
+    return { book: buildEpub({ title, lang, articles, labels: { open: t('Lire sur le site'), empty: t('Le texte de cet article n’a pas pu être repris.') } }), name, title, count: articles.length, skipped };
+  });
+}
+
 // --- Garder une page d'ailleurs ---
 /** Garde une adresse « à lire plus tard » : son titre et son texte sont pris sur le site, s'il le permet. Renvoie l'article gardé. */
 async function keepAddress(userID, { url, title = '', labels } = {}) {
@@ -1991,6 +2022,25 @@ async function api(req, res, url) {
     const id = decoded(url.pathname.slice('/api/saved-text/'.length)), article = profile.saved.find((a) => a.id === id);
     if (!article) throw Object.assign(new UserError('Introuvable'), { status: 404 });
     return send(res, 200, accounts.savedText(user.id, id) ?? await keepText(user.id, article));
+  }
+  // Un livre EPUB des articles donnés : à télécharger, ou à envoyer par courriel à la liseuse du profil (réglage « Adresse de la liseuse »).
+  if (route === 'POST /api/epub') {
+    const body = await readBody(req, 5e4);
+    const items = (Array.isArray(body?.items) ? body.items : []).slice(0, EPUB_MAX)
+      .map((x) => ({ id: typeof x?.id === 'string' ? x.id.slice(0, 200) : undefined, url: String(x?.url ?? x?.link ?? '').slice(0, 2000), title: String(x?.title ?? '').slice(0, 300), source: String(x?.source ?? '').slice(0, 100), date: Number(x?.date) || null, letter: typeof x?.letter === 'string' ? x.letter : undefined }))
+      .filter((x) => x.letter || /^https?:\/\//i.test(x.url));
+    if (!items.length) throw new UserError('Aucun article à mettre dans un livre');
+    let to = null, mail = null;
+    if (body.send === true) {   // tout est vérifié avant de lire les pages
+      mail = mailConfig();
+      if (!mail) throw new UserError("L'envoi de courriels n'est pas configuré sur ce serveur");
+      if (!String(profile.config.general.readerEmail ?? '').trim()) throw new UserError("Donnez l'adresse de votre liseuse dans les réglages");
+      to = checkAddress(profile.config.general.readerEmail);
+    }
+    const { book, name, title, count, skipped } = await epubFor(user, profile, items);
+    if (!mail) return send(res, 200, { name, count, skipped, data: book.toString('base64') });
+    await sendMail(mail, { to, subject: title, text: t('Le livre « {0} » est en pièce jointe.', title), html: `<p>${xmlSafe(t('Le livre « {0} » est en pièce jointe.', title))}</p>`, attachments: [{ name, type: 'application/epub+zip', data: book }] });
+    return send(res, 200, { sent: true, to, count, skipped });
   }
   if (route === 'POST /api/saved') {
     const body = await readBody(req);

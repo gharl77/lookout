@@ -1262,6 +1262,9 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
         g.translateTitles && h('div', { class: 'line' }, more.chips(froms, (code) => !g.translateKeep.includes(code), (code, on) => { g.translateKeep = froms.map(([x]) => x).filter((x) => (x === code ? !on : g.translateKeep.includes(x))); commit(); }, 'Langues à traduire')),
         line('Traduire le texte à l’ouverture d’un article', toggle(g, 'translateReader', { label: 'Traduire le texte à l’ouverture d’un article' })),
       ], "Automatique suit la langue de l'appareil. La traduction met dans cette langue le titre et le résumé des articles écrits dans une autre, avec Claude Haiku et la clé Anthropic du résumé par courriel, ou la clé partagée. Comptez de l'ordre de 1 $ US par mois. Les pastilles choisissent les langues à traduire : une langue éteinte reste telle quelle. À l'ouverture d'un article, le lecteur peut aussi traduire son texte, ce qui coûte quelques cents par article. Les titres que vous avez choisis ne sont pas traduits."),
+      group('Liseuse', [
+        line('Adresse de la liseuse', text(g, 'readerEmail', { placeholder: 'ex. nom@kindle.com', type: 'email', label: 'Adresse de la liseuse', max: 200 })),
+      ], "Dans À lire plus tard et dans le lecteur, « Livre EPUB » met des articles dans un livre pour votre liseuse : à télécharger, ou envoyé par courriel à cette adresse. Pour une Kindle, c'est son adresse « Envoyer vers Kindle » (chez Amazon, autorisez aussi l'adresse d'envoi de Lookout). Le serveur doit pouvoir envoyer des courriels."),
       group('Unités', [
         line('Unités', select(g, 'units', [['metric', 'Métrique (°C, km)'], ['imperial', 'Impérial (°F, mi)']], { label: 'Unités' })),
       ]),

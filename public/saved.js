@@ -1,5 +1,5 @@
 // « À lire plus tard » : la liste des articles gardés, l'ajout d'une page par son adresse, et les étiquettes.
-import { h, raw, icon, fmt, t, openMenu, openDialog, confirmDialog, refill, copyText, share } from './ui.js';
+import { h, raw, icon, sfIcon, fmt, t, tn, openMenu, openDialog, confirmDialog, refill, copyText, share } from './ui.js';
 import { LIMITS, searcher } from './shared.js';
 
 /** Étiquettes en usage, les plus courantes d'abord : [[étiquette, nombre]]. */
@@ -31,13 +31,14 @@ function labelDialog(article, known, done) {
  * La liste. `list()` : les articles gardés ; `remove(ids)`, `label(id, étiquettes)` et `add(adresse)` (promesse) les changent ;
  * `link(article, …)` : le lien qui ouvre un article ; `read(article)` : le lecteur, nul si l'article ne s'y lit pas.
  */
-export function openSaved({ list, remove, label, add, link, read }) {
+export function openSaved({ list, remove, label, add, link, read, book = null }) {
   let redraw = () => {};
   openDialog((close) => {
     const view = { query: '', label: null };   // null : toutes ; '' : sans étiquette
     const body = h('div', { class: 'saved-list' }), chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Étiquettes' }), note = h('p', { class: 'a-meta', role: 'status', hidden: true });
     const query = h('input', { class: 'field search-input', type: 'search', placeholder: t('Chercher dans la liste'), 'aria-label': 'Chercher dans la liste', autocomplete: 'off', spellcheck: 'false', onInput: () => { view.query = query.value; draw(); } });
     const say = (text) => { note.hidden = !text; note.textContent = text; };
+    const make = async (items, send) => { say(t('Livre en préparation…')); try { say(await book(items, send)); } catch (error) { say(error.message); } };
     const input = h('input', { class: 'field', type: 'text', inputmode: 'url', placeholder: t('Garder une page : collez son adresse'), 'aria-label': 'Adresse d’une page à garder', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
     const button = h('button', { class: 'btn', type: 'submit' }, icon('plus'), 'Garder');
     const form = h('form', { class: 'field-row', novalidate: true, onSubmit: async (e) => {
@@ -57,10 +58,13 @@ export function openSaved({ list, remove, label, add, link, read }) {
       read(a) && h('button', { class: 'icon-btn', 'data-act': 'read', title: 'Lire ici', 'aria-label': t('{0} : {1}', t('Lire ici'), a.title), onClick: () => read(a)() }, icon('reader')),
       h('button', { class: 'icon-btn', 'data-act': 'more', title: 'Actions', 'aria-label': t('Actions pour {0}', a.title), 'aria-haspopup': 'menu', onClick: (e) => menu(e.currentTarget, a) }, icon('more')),
       h('button', { class: 'icon-btn', 'data-act': 'remove', title: 'Retirer de la liste', 'aria-label': t('Retirer {0}', a.title), onClick: () => { remove([a.id]); draw(); } }, icon('close')));
+    let shownNow = [];
     const draw = () => {
       const all = list(), labels = labelsIn(all), has = searcher(view.query);
       if (view.label && !labels.some(([name]) => name === view.label)) view.label = null;
       const shown = all.filter((a) => (view.label === null || (view.label === '' ? !a.labels?.length : a.labels?.includes(view.label))) && (!has || has(`${a.title} ${a.source} ${(a.labels ?? []).join(' ')}`)));
+      shownNow = shown;
+      epub.hidden = !book || !shown.length;
       query.hidden = all.length < 8 && !view.query;
       chips.hidden = !labels.length;
       const chip = (value, name, count) => h('button', { class: `pill${view.label === value ? ' on' : ''}`, 'aria-pressed': String(view.label === value), onClick: () => { view.label = value; draw(); } }, raw(`${name} · ${count}`));
@@ -74,10 +78,17 @@ export function openSaved({ list, remove, label, add, link, read }) {
     const empty = h('button', { class: 'btn', onClick: async () => {
       if (await confirmDialog('Vider la liste ?', 'Tous les articles gardés seront retirés de la liste.', 'Vider')) { remove(list().map((a) => a.id)); draw(); }
     } }, 'Tout retirer');
+    // Les articles montrés (ceux de l'étiquette ou de la recherche en cours), vingt au plus, en livre EPUB pour une liseuse.
+    const epub = h('button', { class: 'btn', hidden: true, 'aria-haspopup': 'menu', onClick: (e) => {
+      const items = shownNow.slice(0, 20).map((a) => ({ id: a.id, url: a.link, title: a.title, source: a.source, date: a.date }));
+      openMenu(e.currentTarget, [
+        { label: t('Télécharger le livre ({0})', tn(items.length, '{0} article', '{0} articles')), icon: icon('arrow-down'), action: () => make(items, false) },
+        book.reader() && { label: 'Envoyer à ma liseuse', icon: icon('share'), action: () => make(items, true) }]);
+    } }, sfIcon('book.fill'), 'Livre EPUB');
     redraw = draw;
     draw();
     setTimeout(() => (body.querySelector('a') ?? input).focus({ preventScroll: true }));
-    return [h('h3', {}, 'À lire plus tard'), form, note, chips, query, body, h('div', { class: 'actions' }, empty, h('button', { class: 'btn primary', onClick: close }, 'Terminé'))];
+    return [h('h3', {}, 'À lire plus tard'), form, note, chips, query, body, h('div', { class: 'actions' }, empty, epub, h('button', { class: 'btn primary', onClick: close }, 'Terminé'))];
   }, { cls: 'dialog wide', onClose: () => { redraw = () => {}; document.removeEventListener('lookout:articles', refresh); } });
   const refresh = () => redraw();
   document.addEventListener('lookout:articles', refresh);
