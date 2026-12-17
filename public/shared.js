@@ -310,6 +310,8 @@ const GENERAL = { displayName: '', showGreeting: true, showGlance: true, appeara
   singleKeys: true,       // raccourcis à une seule touche (R, E, M…) ; on les désactive quand ils gênent la saisie vocale
   unreadFirst: true,      // les articles nouveaux, puis non lus, passent devant ceux déjà lus
   dedupeArticles: true,   // une même nouvelle n'apparaît qu'une fois par page
+  translateKeep: [],      // langues qu'on laisse telles quelles (codes : en, es…)
+  translateReader: false, // le texte d'un article d'une autre langue est traduit dès son ouverture dans le lecteur (payant)
   translateTitles: false, // titres et résumés des articles d'une autre langue traduits dans celle du profil (payant)
   groupTopics: true,      // les articles de sources différentes sur le même sujet sont réunis sous un seul
   offlineCopy: true,      // une copie des dernières données reste sur l'appareil, pour quand le serveur ne répond pas
@@ -1406,6 +1408,8 @@ export function normalize(input) {
   if (!TEXT_SIZES[config.general.textSize]) config.general.textSize = 'normal';
   if (!['bottom', 'top'].includes(config.general.phoneTabs)) config.general.phoneTabs = 'bottom';
   config.general.translateTitles = config.general.translateTitles === true;
+  config.general.translateReader = config.general.translateReader === true;
+  config.general.translateKeep = [...new Set(Array.isArray(config.general.translateKeep) ? config.general.translateKeep : [])].filter((x) => ['fr', 'en', 'es', 'de', 'it', 'pt'].includes(x));
   if (!['', 'mine', 'all'].includes(config.general.notifyGoals)) config.general.notifyGoals = '';
   config.general.glance = (Array.isArray(config.general.glance) ? config.general.glance : GENERAL.glance).filter((x, i, all) => GLANCE_ITEMS.some(([id]) => id === x) && all.indexOf(x) === i);
   for (const [key, fallback] of [['quietStart', GENERAL.quietStart], ['quietEnd', GENERAL.quietEnd], ['morningTime', GENERAL.morningTime]]) config.general[key] = clockTime(config.general[key], fallback);

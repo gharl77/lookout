@@ -728,6 +728,12 @@ n'est payé qu'une fois, de l'ordre de 1 $ US par mois. Une petite icône marque
 recherche et les mots-clés cherchent dans les deux. Un article apparaît d'abord dans sa langue, puis traduit quelques secondes
 après. Le réglage est éteint au départ, et vaut pour votre profil.
 
+Des pastilles choisissent les langues à traduire : une langue éteinte (l'anglais, si vous le lisez bien) reste telle quelle. Si la
+traduction ne marche pas (clé manquante ou refusée, limite atteinte), le réglage le dit, et Lookout réessaie quelques minutes
+plus tard ; un titre que Claude refuse de traduire reste tel quel, sans retarder les autres. *Traduire le texte à l'ouverture d'un
+article* fait traduire aussi le texte dans le lecteur, comme le bouton *Traduire*, à quelques cents par article. Les mots masqués,
+les règles automatiques, les notifications et *Demander à Lookout* comprennent le titre traduit autant que l'original.
+
 ## Recherche
 
 La loupe, ou la touche `/`, cherche dans les articles de **toutes** vos sections, toutes pages confondues, dans

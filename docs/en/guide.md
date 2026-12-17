@@ -698,6 +698,12 @@ once, around US$1 a month. A small icon marks a translated title and shows the o
 An article shows in its own language first, then translated a few seconds later. The setting is off at first and applies to your
 profile.
 
+Chips choose the languages to translate: a language turned off (English, if you read it well) stays as it is. If translation does
+not work (key missing or refused, limit reached), the setting says so and Lookout tries again a few minutes later; a title Claude
+refuses to translate stays as it is, without holding up the others. *Translate the text when an article is opened* also has the
+reader translate the text, like the *Translate* button, at a few cents per article. Muted words, automatic rules, notifications and
+*Ask Lookout* understand the translated title as well as the original.
+
 ## Search
 
 The magnifying glass, or the `/` key, searches the articles of **all** your sections, across every page, the

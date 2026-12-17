@@ -2,6 +2,26 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.22
+
+### Français
+
+- Traduction des titres plus fiable : Claude doit répondre dans une forme imposée, et un paquet refusé ou illisible est coupé en deux au lieu d'être perdu et repayé. Si la traduction échoue, le réglage dit pourquoi.
+- Réglages → Général : des pastilles choisissent les langues à traduire, et *Traduire le texte à l'ouverture d'un article* traduit aussi le texte dans le lecteur.
+- Un article de Google Actualités traduit s'ouvre de nouveau dans le lecteur, se garde et se met au balado : l'adresse est retrouvée avec le titre d'origine.
+- Les mots masqués, les règles automatiques, les notifications et *Demander à Lookout* comprennent aussi le titre traduit.
+- *Demander à Lookout* : les sources citées se gardent pour plus tard et entrent dans l'historique.
+- Semaine en revue : un courriel en échec n'annule plus le balado de la semaine ; restaurer une sauvegarde le jour même ne renvoie plus rien ; *Préparer maintenant* ne paie plus Claude quand un épisode est déjà en préparation.
+
+### English
+
+- More reliable title translation: Claude must answer in a fixed shape, and a refused or unreadable batch is split in two instead of being lost and paid again. If translation fails, the setting says why.
+- Settings → General: chips choose the languages to translate, and *Translate the text when an article is opened* also translates the text in the reader.
+- A translated Google News article opens in the reader again, can be saved and added to the podcast: the address is found with the original title.
+- Muted words, automatic rules, notifications and *Ask Lookout* understand the translated title as well.
+- *Ask Lookout*: cited sources can be saved for later and enter the history.
+- Weekly review: a failing email no longer cancels the week's podcast; restoring a backup the same day sends nothing again; *Prepare now* no longer pays Claude when an episode is already being made.
+
 ## 2026.12.21
 
 ### Français

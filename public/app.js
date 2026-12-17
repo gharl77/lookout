@@ -307,7 +307,7 @@ function commit() {
 
 // --- Données ---
 /** Ce qui oblige à redemander une section : ses sources, et, pour des articles, la langue où on veut leurs titres. */
-const signatureOf = (s) => fetchSignature(s, general().units) + (general().translateTitles && ['feed', 'api', 'top'].includes(s.kind) ? `|${language}` : '');
+const signatureOf = (s) => fetchSignature(s, general().units) + (general().translateTitles && ['feed', 'api', 'top'].includes(s.kind) ? `|${language}|${general().translateKeep.join()}` : '');
 const readAtLoad = new Map();     // id de section -> articles déjà lus quand ses données sont arrivées
 const refreshTries = new Map();   // id de section -> nombre de retours pendant une mise à jour en arrière-plan
 const askedAt = new Map();        // id de section -> moment de sa dernière demande
@@ -709,7 +709,7 @@ function follow(event, article, section = null) {
 function readArticle(article, section = null, list = null) {
   const own = section && state.data.get(section.id)?.articles;
   openReader(article, { list: (list ?? (own ? shownArticles(section, own, general(), skipFor(section)) : [article])).filter(readable), images: section ? section.feed.showImages !== false : true, singleKeys: general().singleKeys !== false,
-    on: { opened: (a) => opened(a, section), isSaved: (a) => Boolean(savedAs(a)), toggleSaved: app.viewing ? null : (a) => toggleSaved(a, section), inPodcast, togglePodcast: app.viewing ? null : (a) => togglePodcast(a, section), load: loadText, summarize: canAskClaude() } });
+    on: { autoTranslate: (lang) => general().translateReader && !general().translateKeep.includes(lang), opened: (a) => opened(a, section), isSaved: (a) => Boolean(savedAs(a)), toggleSaved: app.viewing ? null : (a) => toggleSaved(a, section), inPodcast, togglePodcast: app.viewing ? null : (a) => togglePodcast(a, section), load: loadText, summarize: canAskClaude() } });
 }
 /** Claude peut-il servir ici : le profil a une clé (la sienne, dans Réglages → Résumé par courriel, ou la clé partagée). */
 const canAskClaude = () => !app.viewing && Boolean(app.sharedKeys?.anthropicKey || state.config.digest?.anthropicKey);
@@ -918,7 +918,7 @@ function searchDialog() {
         const cite = (n) => { const x = reply.sources.find((src) => src.n === n); return x ? h('a', { class: 'ask-cite', href: x.link, target: '_blank', rel: 'noopener noreferrer', title: raw(x.title) }, raw(String(n))) : null; };
         const text = String(reply.text).split(/(\[\d+\])/).map((part) => { const m = /^\[(\d+)\]$/.exec(part); return m ? cite(Number(m[1])) : part ? raw(part) : null; }).filter(Boolean);
         answer.replaceChildren(h('p', { class: 'ask-question' }, raw(question)), h('p', { class: 'ask-text' }, ...text),
-          reply.sources.length ? h('ol', { class: 'ask-sources' }, ...reply.sources.map((x) => h('li', {}, h('a', { href: x.link, target: '_blank', rel: 'noopener noreferrer', onClick: (e) => follow(e, { link: x.link, title: x.title, source: x.source }) }, raw(x.title)), x.source && h('span', { class: 'a-meta' }, ' · ', raw(x.source))))) : null,
+          reply.sources.length ? h('ol', { class: 'ask-sources' }, ...reply.sources.map((x) => h('li', {}, h('a', { href: x.link, target: '_blank', rel: 'noopener noreferrer', onClick: (e) => follow(e, { id: x.id, link: x.link, title: x.title, source: x.source }) }, raw(x.title)), x.source && h('span', { class: 'a-meta' }, ' · ', raw(x.source))))) : null,
           h('p', { class: 'a-meta' }, reply.considered ? tn(reply.considered, 'Réponse de Claude, d’après {0} article de vos fils.', 'Réponse de Claude, d’après {0} articles de vos fils.') : t('Réponse de Lookout, sans appel à Claude.')));
       } catch (error) {
         if (answer.isConnected) answer.replaceChildren(h('p', { class: 'ask-question' }, raw(question)), h('p', { class: 'form-note error' }, icon('warning'), ' ', raw(error.message)));

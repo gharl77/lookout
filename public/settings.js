@@ -1242,13 +1242,23 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   const heading = (intro) => intro && h('p', { class: 's-intro' }, intro);
   const pane = (intro, ...content) => h('div', { class: 'settings-body' }, h('div', { class: 's-pane' }, h('div', { class: 's-col' }, heading(intro), content)));
 
+  const TRANSLATED = [['en', 'En anglais'], ['fr', 'En français'], ['es', 'En espagnol'], ['de', 'En allemand'], ['it', 'En italien'], ['pt', 'En portugais']];
+  let translationStatus = null, translationAt = 0;
   function generalPane() {
-    const g = config().general;
+    const g = config().general, here = getLang(), froms = TRANSLATED.filter(([code]) => code !== here);
+    // L'état de la traduction se relit quand on ouvre le volet, pas à chaque dessin.
+    if (g.translateTitles && Date.now() - translationAt > 20e3) { translationAt = Date.now(); api('/api/translation').then((status) => { const changed = JSON.stringify(status) !== JSON.stringify(translationStatus); translationStatus = status; if (changed) refreshSettings(); }).catch(() => {}); }
+    // Ce qui empêche la traduction de marcher, dit là où on l'a allumée.
+    const trouble = g.translateTitles && (translationStatus?.key === false ? t('Clé Anthropic manquante : saisissez-la dans Réglages → Résumé par courriel, ou demandez-la à un administrateur')
+      : translationStatus?.error ? t('La traduction a échoué : {0}. Lookout réessaie dans quelques minutes.', translationStatus.error.message) : null);
     return pane("La langue, les unités et le rythme auquel Lookout interroge vos sources.",
       group('Langue', [
         line('Langue', h('span', { onChange: () => { app.renderAll(); render(); } }, select(g, 'language', [['auto', 'Automatique'], ['fr', 'Français'], ['en', 'English']], { label: 'Langue' }))),
-        line('Traduire les titres et les résumés', toggle(g, 'translateTitles', { label: 'Traduire les titres et les résumés' })),
-      ], "Automatique suit la langue de l'appareil. La traduction met dans cette langue le titre et le résumé des articles écrits dans une autre, avec Claude Haiku et la clé Anthropic du résumé par courriel, ou la clé partagée. Comptez de l'ordre de 1 $ US par mois. Les titres que vous avez choisis ne sont pas traduits."),
+        line('Traduire les titres et les résumés', toggle(g, 'translateTitles', { label: 'Traduire les titres et les résumés', rerender: true })),
+        trouble && h('p', { class: 'form-note error', role: 'alert' }, icon('warning'), ' ', trouble),
+        g.translateTitles && h('div', { class: 'line' }, more.chips(froms, (code) => !g.translateKeep.includes(code), (code, on) => { g.translateKeep = froms.map(([x]) => x).filter((x) => (x === code ? !on : g.translateKeep.includes(x))); commit(); }, 'Langues à traduire')),
+        line('Traduire le texte à l’ouverture d’un article', toggle(g, 'translateReader', { label: 'Traduire le texte à l’ouverture d’un article' })),
+      ], "Automatique suit la langue de l'appareil. La traduction met dans cette langue le titre et le résumé des articles écrits dans une autre, avec Claude Haiku et la clé Anthropic du résumé par courriel, ou la clé partagée. Comptez de l'ordre de 1 $ US par mois. Les pastilles choisissent les langues à traduire : une langue éteinte reste telle quelle. À l'ouverture d'un article, le lecteur peut aussi traduire son texte, ce qui coûte quelques cents par article. Les titres que vous avez choisis ne sont pas traduits."),
       group('Unités', [
         line('Unités', select(g, 'units', [['metric', 'Métrique (°C, km)'], ['imperial', 'Impérial (°F, mi)']], { label: 'Unités' })),
       ]),

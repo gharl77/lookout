@@ -198,6 +198,8 @@ export function openReader(first, { list = [first], images = true, singleKeys = 
       listenState('fini');
       // Une vidéo sans texte n'a rien à écouter, traduire ou résumer.
       tools.replaceChildren(...(page.blocks.some((b) => b.text) ? [listen, translate, summarize] : []).filter(Boolean));
+      // Réglage « Traduire le texte à l'ouverture » : comme si l'on touchait Traduire, dès que le lecteur est prêt.
+      if (translate && page.blocks.some((b) => b.text) && on.autoTranslate?.(lang)) setTimeout(() => { if (current() && !translate.disabled) translate.click(); }, 0);
       const fill = (shown, note = null, heading = null) => {
         title.textContent = heading || article.title;
         body.lang = shown.lang || lang;

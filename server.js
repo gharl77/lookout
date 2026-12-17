@@ -333,7 +333,8 @@ function mailConfig() {
   return host && from ? { host, from, port: accounts.sharedKey('smtpPort'), security: accounts.sharedKey('smtpSecurity') || 'starttls', user: accounts.sharedKey('smtpUser'), password: accounts.sharedKey('smtpPassword') } : null;
 }
 /** Après une restauration, on ne sait plus si le résumé d'aujourd'hui est parti : ceux dont l'heure est passée attendent demain. */
-const holdDigests = () => { for (const { id } of accounts.list()) holdDigest(id, null, accounts.profile(id).config.digest); };
+// Après une restauration, ce qui est déjà parti aujourd'hui (le résumé, la semaine en revue) ne repart pas.
+const holdDigests = () => { for (const { id } of accounts.list()) { const digest = accounts.profile(id).config.digest; holdDigest(id, null, digest); holdWeekly(id, {}, digest); } };
 
 /**
  * Produit le résumé d'un profil et l'envoie par courriel. Tout est vérifié avant d'appeler le modèle (adresse,
@@ -625,7 +626,7 @@ async function weeklyTick() {
   weeklyBusy = true;
   try {
     const now = new Date(), today = dayKey(now), minutes = minutesNow(now);
-    for (const key of weeklyTries.keys()) if (!key.endsWith(today)) weeklyTries.delete(key);
+    for (const key of weeklyTries.keys()) if (!key.includes(`|${today}|`)) weeklyTries.delete(key);
     for (const listed of accounts.list()) {
       const owner = accounts.user(listed.id);
       if (!owner) continue;
@@ -634,29 +635,40 @@ async function weeklyTick() {
       const state = digestState(owner.id);
       const mailDue = weeklyMail(digest) && state.weeklyMailDay !== today && String(digest.emailTo).trim() && mailConfig();
       const castDue = weeklyCast(digest) && state.weeklyCastDay !== today && voiceKey(owner);
-      const tryKey = `${owner.id}|${today}`;
-      if ((!mailDue && !castDue) || (weeklyTries.get(tryKey) ?? 0) >= 3) continue;
-      if (!mailDue && podcasts.busy(owner.id)) continue;   // l'épisode attend que le précédent soit fait
-      weeklyTries.set(tryKey, (weeklyTries.get(tryKey) ?? 0) + 1);
-      try {
-        await requestLang.run(accounts.languageOf(owner, profile.config), async () => {
+      // Le courriel et le balado réussissent ou échouent chacun pour soi : l'un en panne n'emporte pas l'autre.
+      const triesOf = (what) => weeklyTries.get(`${owner.id}|${today}|${what}`) ?? 0, tried = (what) => weeklyTries.set(`${owner.id}|${today}|${what}`, triesOf(what) + 1);
+      const mailNow = mailDue && triesOf('mail') < 3, castNow = castDue && triesOf('cast') < 3;
+      if (!mailNow && !castNow) continue;
+      if (!mailNow && podcasts.busy(owner.id)) continue;   // l'épisode attend que le précédent soit fait
+      const failed = (what, error) => {
+        if (error.billed || triesOf(what) >= 3) noteDigest(owner.id, { [what === 'mail' ? 'weeklyMailDay' : 'weeklyCastDay']: today, lastError: String(error.message).slice(0, 200), lastErrorAt: Date.now() });
+        console.warn(`Semaine en revue de « ${owner.name} » : ${error.message}`);
+      };
+      await requestLang.run(accounts.languageOf(owner, profile.config), async () => {
+        // La semaine se compose une fois (et se paie une fois) pour les deux, même quand elle échoue.
+        let made = null;
+        const make = () => (made ??= (async () => {
           const kept = weeklyEditions.get(owner.id), edition = kept?.day === today ? kept.edition : await produceWeek(owner, profile.config);
           weeklyEditions.set(owner.id, { day: today, edition });
-          if (mailDue) {
-            await deliverWeek(owner, profile, edition, { cast: false });
+          return edition;
+        })());
+        if (mailNow) {
+          tried('mail');
+          try {
+            await deliverWeek(owner, profile, await make(), { cast: false });
             noteDigest(owner.id, { weeklyMailDay: today, lastWeeklyAt: Date.now() });
             console.log(`Semaine en revue envoyée à « ${owner.name} ».`);
-          }
-          if (castDue && !podcasts.busy(owner.id)) {
-            await deliverWeek(owner, profile, edition, { mail: false });
+          } catch (error) { failed('mail', error); }
+        }
+        if (castNow && !podcasts.busy(owner.id)) {
+          tried('cast');
+          try {
+            await deliverWeek(owner, profile, await make(), { mail: false });
             noteDigest(owner.id, { weeklyCastDay: today, lastWeeklyAt: Date.now() });
             console.log(`Balado de la semaine en revue lancé pour « ${owner.name} ».`);
-          }
-        });
-      } catch (error) {
-        if (error.billed || (weeklyTries.get(tryKey) ?? 0) >= 3) noteDigest(owner.id, { weeklyMailDay: today, weeklyCastDay: today, lastError: String(error.message).slice(0, 200), lastErrorAt: Date.now() });
-        console.warn(`Semaine en revue de « ${owner.name} » : ${error.message}`);
-      }
+          } catch (error) { failed('cast', error); }
+        }
+      });
     }
   } finally { weeklyBusy = false; }
 }
@@ -684,10 +696,10 @@ async function askLookout(owner, profile, question) {
     const all = [];
     const sections = config.sections.filter((s) => s.enabled !== false && articleSection(s));
     const loaded = await Promise.all(sections.map((s) => loadSection(s, config, false, true).then((payload) => [s, payload]).catch(() => [s, null])));
-    for (const [s, payload] of loaded) for (const a of payload?.articles ?? []) all.push({ title: a.title, summary: a.summary, source: a.source ?? t(s.title), date: a.date, link: a.link });
+    for (const [s, payload] of loaded) for (const a of await translatedFor(owner.id, s.kind, payload?.articles ?? [])) all.push({ id: a.id, title: a.title, summary: a.summary, original: a.original, source: a.source ?? t(s.title), date: a.date, link: a.link });
     // Ce que le journal de la semaine a noté : des nouvelles que les fils n'ont plus.
-    for (const page of journal.week(owner.id, dayKey())) for (const topic of page.topics) all.push({ title: topic.title, summary: topic.summary, source: topic.sources.map((x) => x.name).slice(0, 3).join(', '), date: topic.date, link: topic.sources[0]?.link });
-    for (const a of profile.saved ?? []) all.push({ title: a.title, summary: a.summary, source: a.source, date: a.date ?? a.savedAt, link: a.link });
+    for (const page of journal.week(owner.id, dayKey())) for (const topic of page.topics) all.push({ id: topic.sources[0]?.link, title: topic.title, summary: topic.summary, source: topic.sources.map((x) => x.name).slice(0, 3).join(', '), date: topic.date, link: topic.sources[0]?.link });
+    for (const a of profile.saved ?? []) all.push({ id: a.id, title: a.title, summary: a.summary, source: a.source, date: a.date ?? a.savedAt, link: a.link });
     const chosen = relevantArticles(question, all.filter((a) => a.link && a.title), { limit: 60 });
     if (!chosen.length) return { text: t('Aucun article de vos fils ne parle de ça pour le moment.'), sources: [], model: null, considered: 0 };
     const answer = await answerQuestion(question, chosen, access.model, access.key, access.payer ? (spent) => recordUsage(access.payer, spent) : null);
@@ -958,7 +970,16 @@ function translator(user, config) {
   if (!access.key) return null;
   const target = accounts.languageOf(user, config);
   const translate = (items) => requestLang.run(target, () => translateHeadlines(items, TITLE_MODEL, access.key, access.payer ? (spent) => recordUsage(access.payer, spent) : null));
-  return { target, payer: `${access.payer?.id}|${access.payer?.own}`, translate };
+  const keep = Array.isArray(config.general.translateKeep) ? config.general.translateKeep : [];
+  return { target, keep, payer: `${access.payer?.id}|${access.payer?.own}`, translate };
+}
+/** Dans quel état est la traduction de ce profil : { on, key, error } — ce que dit le réglage quand quelque chose cloche. */
+function translationState(user, config) {
+  if (!config.general.translateTitles) return { on: false, key: true, error: null };
+  const mine = translator(user, config);
+  if (!mine) return { on: true, key: false, error: null };
+  const failed = titles.errorOf(mine.payer);
+  return { on: true, key: true, error: failed ? { message: failed.message, at: failed.at } : null };
 }
 /**
  * Les articles d'une réponse, traduits avec ce qu'on a déjà. Ce qui manque est demandé sans faire attendre la page, à qui
@@ -967,16 +988,29 @@ function translator(user, config) {
 function inMyLanguage(payload, section, user, config) {
   const mine = payload.articles && ['feed', 'api', 'top'].includes(section.kind) && translator(user, config);
   if (!mine) return payload;
-  const { articles, missing } = titles.apply(payload.articles, mine.target);
+  const { articles, missing } = titles.apply(payload.articles, mine.target, { keep: mine.keep });
   const job = missing.length ? titles.request(missing, mine.payer, mine.translate) : null;
   return { ...payload, articles, ...(job ? { refreshing: true, nextUpdateAt: Math.min(payload.nextUpdateAt ?? Infinity, Date.now() + REFRESHING_MS) } : {}) };
+}
+/** Des articles avec leurs titres traduits, pour les comparer à des mots de la langue du profil. `wait` : le temps qu'on veut bien attendre ce qui manque (0 : ce qu'on a déjà). */
+async function translatedFor(userID, kind, articles, wait = 0) {
+  const user = ['feed', 'api', 'top'].includes(kind) && articles.length && accounts.user(userID), mine = user && translator(user, accounts.profile(userID).config);
+  if (!mine) return articles;
+  const read = () => titles.apply(articles, mine.target, { keep: mine.keep });
+  let found = read();
+  const job = wait && found.missing.length ? titles.request(found.missing, mine.payer, mine.translate) : null;
+  if (job) {
+    await Promise.race([job, new Promise((resolve) => setTimeout(resolve, wait).unref())]);
+    found = read();
+  }
+  return found.articles;
 }
 /** Une notification qui cite un article : son titre traduit, si le profil le demande. Sans réponse à temps, l'original. */
 async function noticeInMyLanguage(userID, { headline, ...message }) {
   const user = headline && accounts.user(userID), mine = user && translator(user, accounts.profile(userID).config);
   if (!mine) return message;
   // Un titre seul dit mal sa langue : dans le doute, Claude tranche (il répond qu'il n'y a rien à traduire).
-  const read = () => titles.apply([{ title: headline }], mine.target, { doubt: true });
+  const read = () => titles.apply([{ title: headline }], mine.target, { doubt: true, keep: mine.keep });
   let found = read();
   const job = found.missing.length && titles.request(found.missing, mine.payer, mine.translate);
   if (job) {
@@ -1172,7 +1206,8 @@ async function readFor(profile, { url, id, title, source, date, letter } = {}) {
   let address = checkURL(url).href;
   const about = { title: String(title ?? '').slice(0, 300), feedText: textFromFeed(profile, id) };
   if (isGoogleLink(address)) {
-    const direct = await directAddress({ link: address, title: about.title, source: String(source ?? '').slice(0, 100), date: Number(date) || null }, (xml) => parseFeed(xml, { id: '', name: '', url: 'https://www.bing.com/news/search' })).catch(() => null);
+    // Un titre traduit ne se retrouve pas sur un moteur de recherche : on cherche avec celui du site.
+    const direct = await directAddress({ link: address, title: titles.originalOf(about.title) ?? about.title, source: String(source ?? '').slice(0, 100), date: Number(date) || null }, (xml) => parseFeed(xml, { id: '', name: '', url: 'https://www.bing.com/news/search' })).catch(() => null);
     if (!direct) throw new UserError('Google Actualités ne donne pas l’adresse de cet article, et elle n’a pas été retrouvée. Ouvrez-le sur le site.');
     address = direct;
   }
@@ -1610,6 +1645,8 @@ async function api(req, res, url) {
     if (weeklyMail(digest) && !mailConfig()) throw new UserError("L'envoi de courriels n'est pas configuré sur ce serveur");
     if (weeklyMail(digest)) checkAddress(digest.emailTo);
     if (weeklyCast(digest) && !voiceKey(user)) throw new UserError('Clé Google Text-to-Speech manquante : un administrateur la saisit dans Réglages → Clés partagées');
+    // Rien n'est payé tant qu'on ne sait pas si l'épisode peut partir.
+    if (weeklyCast(profile.config.digest) && podcasts.busy(user.id)) throw new UserError('Un épisode est déjà en préparation : attendez qu’il soit prêt');
     saveDigestState(user.id, { ...state, weeklyManualAt: Date.now() });
     const edition = await produceWeek(user, profile.config);
     const done = await deliverWeek(user, profile, edition);
@@ -1798,6 +1835,7 @@ async function api(req, res, url) {
   }
   // --- Journal des notifications ---
   if (route === 'GET /api/notices') return send(res, 200, notices.list(user.id));
+  if (route === 'GET /api/translation') return send(res, 200, translationState(user, profile.config));
   if (route === 'POST /api/notices') {
     const body = await readBody(req);
     if (body?.clear === true) notices.clear(user.id);
@@ -2183,7 +2221,9 @@ async function rulesTick(now = Date.now()) {
       const since = Number(rulesPassed[id]) || now, taken = [];
       for (const section of ruledSections(config, rules)) {
         const payload = await loadSection(section, config, false, true).catch(() => null);
-        for (const match of ruleMatches(rules, section, payload?.articles ?? [], config.general, since, now)) taken.push({ ...match, section });
+        // Un mot écrit en français vaut aussi pour un article anglais que les cartes montrent traduit.
+        const articles = await translatedFor(id, section.kind, payload?.articles ?? [], 20e3);
+        for (const match of ruleMatches(rules, section, articles, config.general, since, now)) taken.push({ ...match, section });
       }
       next[id] = now;
       if (taken.length && accounts.user(id)) await applyRules(id, config, taken).catch((error) => console.warn(`Règles automatiques : ${error.message}`));
@@ -2222,7 +2262,12 @@ setTimeout(() => { rulesTick().catch((error) => console.error('Règles automatiq
 // Jour du dernier résumé du matin envoyé à chaque profil, gardé sur disque : un redémarrage ne le fait pas renvoyer.
 const briefFile = (userID) => path.join(path.dirname(digestFile(userID)), 'notify.json');
 const noted = (userID) => readJSON(briefFile(userID)) ?? {};
-startWatcher({ subscribers: () => accounts.pushProfiles(), load: (section, config) => loadSection(section, config),
+const watched = new WeakMap();   // configuration -> profil, pour traduire dans la langue de celui qu'on guette
+startWatcher({ subscribers: () => accounts.pushProfiles().map((p) => { watched.set(p.config, p.id); return p; }),
+  load: async (section, config) => {
+    const payload = await loadSection(section, config), who = watched.get(config);
+    return who && payload.articles ? { ...payload, articles: await translatedFor(who, section.kind, payload.articles, 20e3) } : payload;
+  },
   deliver: notify, withLang: (lang, run) => requestLang.run(lang, run), nowcast: (section) => nowcast(section.weather.latitude, section.weather.longitude),
   briefed: { day: (userID) => noted(userID).morning ?? null, note: (userID, day) => writeJSON(briefFile(userID), { ...noted(userID), morning: day }),
     told: (userID) => new Map(Object.entries(noted(userID).reminded ?? {})), noteTold: (userID, told) => writeJSON(briefFile(userID), { ...noted(userID), reminded: Object.fromEntries(told) }) }, usual });

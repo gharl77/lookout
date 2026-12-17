@@ -78,3 +78,59 @@ test('Claude reçoit les titres numérotés, et ce qu’il dit déjà traduit re
   assert.equal(sent[0].model, 'claude-haiku-5-5');
   assert.deepEqual(JSON.parse(sent[0].messages[0].content).map((x) => x.n), [1, 2]);
 });
+
+const billed = (message) => Object.assign(new Error(message), { billed: true });
+
+test('une langue laissée telle quelle n’est ni demandée ni traduite', () => {
+  const titles = new TitleTranslations(file());
+  assert.equal(titles.apply([english], 'fr', { keep: ['en'] }).missing.length, 0);
+  assert.equal(titles.apply([english], 'fr', { keep: ['de'] }).missing.length, 1);
+});
+
+test('un titre que Claude n’arrive pas à rendre n’empêche pas les autres, et n’est pas repayé', async () => {
+  const titles = new TitleTranslations(file()), bad = { ...english, id: 'x', title: 'The minister says it will raise the tariff on bad news', summary: '' };
+  const four = [english, bad, { ...english, id: 'y', title: 'The government says it will raise the rate on wood', summary: '' }, { ...english, id: 'z', title: 'The minister says it will cut the tariff on wine', summary: '' }];
+  let calls = 0;
+  const translate = async (items) => { calls++; if (items.some((x) => /bad news/.test(x.title))) throw billed('Le résumé reçu est illisible'); return items.map((x) => ({ title: `FR ${x.title}`, summary: x.summary && `FR ${x.summary}` })); };
+  await titles.request(titles.apply(four, 'fr').missing, 'moi', translate);
+  const out = titles.apply(four, 'fr');
+  assert.equal(out.missing.length, 0, 'plus rien à redemander');
+  assert.deepEqual(out.articles.map((a) => a.title.startsWith('FR ')), [true, false, true, true]);
+  assert.ok(calls <= 7, `${calls} appels`);
+  assert.equal(titles.errorOf('moi'), null);
+});
+
+test('quand tout échoue, on en reste là : pause, et l’erreur se lit', async () => {
+  let now = 5_000_000;
+  const titles = new TitleTranslations(file(), { now: () => now }), missing = titles.apply([english, short], 'fr').missing, warn = console.warn;
+  let calls = 0;
+  console.warn = () => {};
+  try { await titles.request(missing, 'moi', async () => { calls++; throw billed('Le résumé reçu est illisible'); }); } finally { console.warn = warn; }
+  assert.ok(calls <= 5);
+  assert.equal(titles.errorOf('moi').message, 'Le résumé reçu est illisible');
+  assert.equal(titles.request(missing, 'moi', fake([])), null, 'en pause');
+  now += 11 * 60e3;
+  await titles.request(missing, 'moi', fake([]));
+  assert.equal(titles.errorOf('moi'), null, 'effacée par une demande réussie');
+});
+
+test('le titre d’origine d’un titre traduit se retrouve', async () => {
+  const titles = new TitleTranslations(file());
+  await titles.request(titles.apply([english], 'fr').missing, 'moi', fake([]));
+  assert.equal(titles.originalOf(`FR ${english.title}`), english.title);
+  assert.equal(titles.originalOf('Un titre inconnu'), null);
+});
+
+test('la réponse de Claude a une forme imposée, et reste lue même sans elle', async () => {
+  const bodies = [];
+  globalThis.fetch = async (url, init) => {
+    bodies.push(JSON.parse(init.body));
+    const text = bodies.length === 1 ? JSON.stringify({ items: [{ n: 1, same: false, title: 'Hausse « du tarif »', summary: '' }, { n: 2, same: true, title: '', summary: '' }] })
+      : JSON.stringify([{ n: 1, title: 'Hausse', summary: '' }]);
+    return new Response(JSON.stringify({ content: [{ type: 'text', text }], model: 'claude-haiku-5-5', usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: 'end_turn' }), { status: 200 });
+  };
+  assert.deepEqual(await translateHeadlines([english, french], 'claude-haiku-5-5', 'cle'), [{ title: 'Hausse « du tarif »', summary: '' }, null]);
+  assert.equal(bodies[0].output_config.format.type, 'json_schema');
+  assert.deepEqual(bodies[0].output_config.format.schema.required, ['items']);
+  assert.deepEqual((await translateHeadlines([english], 'claude-haiku-5-5', 'cle'))[0], { title: 'Hausse', summary: '' });
+});
