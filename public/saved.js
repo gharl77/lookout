@@ -38,7 +38,15 @@ export function openSaved({ list, remove, label, add, link, read, book = null })
     const body = h('div', { class: 'saved-list' }), chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Étiquettes' }), note = h('p', { class: 'a-meta', role: 'status', hidden: true });
     const query = h('input', { class: 'field search-input', type: 'search', placeholder: t('Chercher dans la liste'), 'aria-label': 'Chercher dans la liste', autocomplete: 'off', spellcheck: 'false', onInput: () => { view.query = query.value; draw(); } });
     const say = (text) => { note.hidden = !text; note.textContent = text; };
-    const make = async (items, send) => { say(t('Livre en préparation…')); try { say(await book(items, send)); } catch (error) { say(error.message); } };
+    /** Fait les livres l'un après l'autre ; ce qui est déjà fait reste dit si un autre échoue. `parts` : [[articles, { n, of } ou null]]. */
+    const make = async (parts, send) => {
+      const said = [];
+      for (const [items, part] of parts) {
+        say([...said, part ? t('Livre {0} de {1} en préparation…', part.n, part.of) : t('Livre en préparation…')].join(' '));
+        try { said.push(await book(items, send, part)); } catch (error) { said.push(error.message); break; }
+      }
+      say(said.join(' '));
+    };
     const input = h('input', { class: 'field', type: 'text', inputmode: 'url', placeholder: t('Garder une page : collez son adresse'), 'aria-label': 'Adresse d’une page à garder', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
     const button = h('button', { class: 'btn', type: 'submit' }, icon('plus'), 'Garder');
     const form = h('form', { class: 'field-row', novalidate: true, onSubmit: async (e) => {
@@ -78,12 +86,16 @@ export function openSaved({ list, remove, label, add, link, read, book = null })
     const empty = h('button', { class: 'btn', onClick: async () => {
       if (await confirmDialog('Vider la liste ?', 'Tous les articles gardés seront retirés de la liste.', 'Vider')) { remove(list().map((a) => a.id)); draw(); }
     } }, 'Tout retirer');
-    // Les articles montrés (ceux de l'étiquette ou de la recherche en cours), vingt au plus, en livre EPUB pour une liseuse.
+    // Les articles montrés (ceux de l'étiquette ou de la recherche en cours) en livre EPUB pour une liseuse : vingt par livre, cinq livres au plus.
     const epub = h('button', { class: 'btn', hidden: true, 'aria-haspopup': 'menu', onClick: (e) => {
-      const items = shownNow.slice(0, 20).map((a) => ({ id: a.id, url: a.link, title: a.title, source: a.source, date: a.date }));
+      const taken = shownNow.slice(0, LIMITS.book * LIMITS.books).map((a) => ({ id: a.id, url: a.link, title: a.title, source: a.source, date: a.date }));
+      const of = Math.ceil(taken.length / LIMITS.book);
+      const parts = Array.from({ length: of }, (_, i) => [taken.slice(i * LIMITS.book, (i + 1) * LIMITS.book), of > 1 ? { n: i + 1, of } : null]);
+      if (of > 1) say([t('Un livre prend {0} articles : voici {1} livres.', LIMITS.book, of), shownNow.length > taken.length && t('Seuls les {0} premiers articles y entrent ; choisissez une étiquette ou cherchez pour prendre les autres.', taken.length)].filter(Boolean).join(' '));
       openMenu(e.currentTarget, [
-        { label: t('Télécharger le livre ({0})', tn(items.length, '{0} article', '{0} articles')), icon: icon('arrow-down'), action: () => make(items, false) },
-        book.reader() && { label: 'Envoyer à ma liseuse', icon: icon('share'), action: () => make(items, true) }]);
+        // Un téléchargement par clic : les navigateurs en bloquent plusieurs d'affilée.
+        ...parts.map((x) => ({ label: x[1] ? t('Télécharger le livre {0} ({1})', x[1].n, tn(x[0].length, '{0} article', '{0} articles')) : t('Télécharger le livre ({0})', tn(x[0].length, '{0} article', '{0} articles')), icon: icon('arrow-down'), action: () => make([x], false) })),
+        book.reader() && { label: of > 1 ? t('Envoyer les {0} livres à ma liseuse', of) : 'Envoyer à ma liseuse', icon: icon('share'), action: () => make(parts, true) }]);
     } }, sfIcon('book.fill'), 'Livre EPUB');
     redraw = draw;
     draw();

@@ -1916,7 +1916,8 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       ], "Vous restez connecté sur cet appareil tant que vous ne vous déconnectez pas, même après une mise à jour de Lookout."),
       passkeysGroup(),
       group('Appareils connectés', [ownDevices()], "Un appareil dont vous ne vous servez plus depuis six mois est déconnecté de lui-même."),
-      more.mcpGroup())));
+      more.mcpGroup(),
+      more.widgetGroup())));
   }
 
   // --- Clés d'accès : Face ID, Touch ID, le code de l'appareil ---

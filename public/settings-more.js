@@ -301,6 +301,43 @@ export function moreEditors(kit) {
     ], 'Par le protocole MCP, Claude ou un autre assistant lit votre tableau de bord (nouvelles, météo, agenda, listes) pour vous répondre, et peut ajouter à vos listes, à votre agenda ou à « À lire plus tard ». Chaque profil a sa propre clé.');
   }
 
+  // --- Widget de l'iPhone : sa clé, qui ne fait que lire /widget, et le script de Scriptable déjà rempli ---
+  const gadget = { key: undefined, made: null, note: null };
+  async function changeWidgetKey(body, done) {
+    try { const answer = await api('/api/widget/key', { method: 'POST', body }); gadget.key = answer.key; gadget.made = answer.made ?? null; gadget.note = { text: t(done), ok: true }; } catch (error) { gadget.note = { text: error.message, ok: false }; }
+    render();
+  }
+  async function widgetHelp(key) {
+    const address = keepAddress().replace(/\/$/, '');
+    let script;
+    try {
+      const response = await fetch('scriptable.txt');
+      if (!response.ok) throw new Error();
+      // Une fonction de remplacement : un « $ » dans une valeur n'y a pas de sens particulier.
+      script = (await response.text()).replace(/^const ADRESSE = .*$/m, () => `const ADRESSE = ${JSON.stringify(address)};`);
+      if (key) script = script.replace(/^const CLE = .*$/m, () => `const CLE = ${JSON.stringify(key)};`);
+    } catch { gadget.note = { text: t('Le script n’a pas pu être chargé. Réessayez.'), ok: false }; return render(); }
+    const copy = h('button', { class: 'btn', type: 'button', 'data-act': 'copy-script', onClick: async () => { await copyText(script); copy.replaceChildren(icon('check'), document.createTextNode(` ${t('Copié')}`)); } }, icon('copy'), 'Copier le script');
+    openDialog((close) => [h('h3', {}, 'Un widget pour l’iPhone'),
+      h('ol', { class: 'steps' }, ['Installez l’app gratuite Scriptable sur l’iPhone.', 'Ouvrez cette page sur l’iPhone et copiez le script : l’adresse et la clé y sont déjà.', 'Dans Scriptable, touchez « + », collez le script et donnez-lui un nom.', 'Sur l’écran d’accueil, ajoutez un widget Scriptable, puis choisissez ce script dans ses réglages.'].map((x) => h('li', {}, x))),
+      copyRow('Adresse', address), key ? copyRow('Clé', key) : h('p', {}, 'La clé n’est montrée qu’à sa création : recréez-la si vous ne l’avez plus. En attendant, le script copié n’a pas de clé.'),
+      behindPassword() && h('p', {}, 'Lookout est protégé par un mot de passe global : écrivez-le aussi dans le script, à la ligne PORTAIL.'),
+      h('p', {}, 'L’iPhone doit pouvoir joindre cette adresse. La clé ne permet que de lire quelques titres, la météo et le prochain rendez-vous. Retirez-la ici si vous perdez l’appareil.'),
+      h('div', { class: 'actions' }, copy, h('button', { class: 'btn primary', onClick: close }, 'Fermer'))].filter(Boolean), { cls: 'dialog wide' });
+  }
+  function widgetGroup() {
+    if (gadget.key === undefined) { gadget.key = null; api('/api/widget/key').then((answer) => { gadget.key = answer.key; render(); }).catch(() => {}); }
+    const note = noteView(gadget.note), made = gadget.made;
+    gadget.note = null;
+    return group('Widget pour l’iPhone', [
+      line('Clé du widget', gadget.key ? h('span', { class: 'sub-line' }, t('créée {0}', fmt.ago(gadget.key.createdAt)), gadget.key.lastUsedAt ? ` · ${t('utilisée {0}', fmt.ago(gadget.key.lastUsedAt))}` : '') : h('span', { class: 'sub-line' }, 'aucune'),
+        h('button', { class: 'btn', onClick: async () => { if (gadget.key && !await confirmDialog('Remplacer la clé ?', 'Les widgets faits avec l’ancienne ne marcheront plus.', 'Remplacer')) return; await changeWidgetKey({}, 'Clé créée : elle est dans la marche à suivre, tant que les réglages restent ouverts.'); if (gadget.made) widgetHelp(gadget.made); } }, gadget.key ? 'Remplacer…' : 'Créer'),
+        gadget.key && h('button', { class: 'btn', onClick: () => changeWidgetKey({ remove: true }, 'Clé retirée.') }, 'Retirer')),
+      line('Script pour l’app Scriptable', h('button', { class: 'btn', onClick: () => widgetHelp(made) }, icon('link'), 'Marche à suivre…')),
+      note && h('div', { class: 'line' }, note),
+    ], 'Les titres, la météo et le prochain rendez-vous sur l’écran d’accueil de l’iPhone. Cette clé ne fait que lire ; elle est distincte de celle d’un assistant.');
+  }
+
   // --- Règles automatiques (voir lib/rules.js) ---
   function rulesGroup() {
     const list = config().general.rules, feeds = config().sections.filter(articleSection);
@@ -449,5 +486,5 @@ export function moreEditors(kit) {
     ], 'Un arrêt d’autobus ne sert souvent qu’une direction : choisissez celui du côté de la rue où vous montez. Une station de métro réunit tous ses quais. « Lignes à garder » vide : toutes les lignes qui y passent.')];
   }
 
-  return { whenRows, whenNote, topEditor, topNotices, gasEditor, mediaEditor, photosEditor, metricsEditor, showsGroup, placesGroup, keepGroup, mcpGroup, rulesGroup, watchEditor, wikiEditor, searchGroup, searchEditor, transitEditor, chips };
+  return { whenRows, whenNote, topEditor, topNotices, gasEditor, mediaEditor, photosEditor, metricsEditor, showsGroup, placesGroup, keepGroup, mcpGroup, widgetGroup, rulesGroup, watchEditor, wikiEditor, searchGroup, searchEditor, transitEditor, chips };
 }

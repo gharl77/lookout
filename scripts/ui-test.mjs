@@ -789,6 +789,23 @@ try {
   await run(`${inMcp}.find((x) => x.textContent.trim() === 'Retirer').click()`);
   for (let i = 0; i < 30 && (await rpc('tools/list')).status !== 401; i++) await sleep(150);
   check('une clé retirée ne donne plus accès', (await rpc('tools/list')).status === 401);
+  // Widget de l'iPhone : sa propre clé, et le script copié avec l'adresse et la clé.
+  const inWidget = inMcp.replace('Assistant (MCP)', 'Widget pour l’iPhone');
+  await run(`window.copied = ''; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copied = text; } } });`);
+  await run(`${inWidget}.find((x) => x.textContent.trim() === 'Créer').click()`);
+  await until(`document.querySelector('.dialog [data-act=copy-script]')`, 'marche à suivre du widget');
+  await audit('widget de l’iPhone');
+  await run(`document.querySelector('.dialog [data-act=copy-script]').click()`);
+  await until(`window.copied`, 'script copié');
+  const script = await run(`return window.copied`), widgetKey = /^const CLE = "(lookout_widget_[\w-]+)";$/m.exec(script)?.[1];
+  check('le script du widget est copié avec l’adresse et la clé', Boolean(widgetKey) && script.includes(`const ADRESSE = "${base}";`) && script.includes('ListWidget'), script.slice(0, 500));
+  const widgetStatus = async () => (await fetch(`${base}/widget`, { headers: { 'X-Lookout-Key': widgetKey } })).status;
+  check('cette clé ouvre le widget', (await widgetStatus()) === 200);
+  await run(`[...document.querySelectorAll('.dialog .btn.primary')].find((x) => x.textContent.trim() === 'Fermer').click()`);
+  await until(`${inWidget}.some((x) => x.textContent.trim() === 'Retirer')`, 'clé du widget à retirer');
+  await run(`${inWidget}.find((x) => x.textContent.trim() === 'Retirer').click()`);
+  for (let i = 0; i < 30 && (await widgetStatus()) !== 401; i++) await sleep(150);
+  check('et plus une fois retirée', (await widgetStatus()) === 401);
   await press('Escape');
   // La suite attend les mêmes pages qu'avant, sans règle.
   await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
@@ -798,6 +815,54 @@ try {
   tenth.general.rules = [];
   await call('/api/config', 'PUT', tenth);
   await run(`localStorage.setItem('lookout.page', '${config.pages[0].id}')`);
+
+  step('Livres pour la liseuse et balado d’une nouvelle');
+  const keptBefore = (await call('/api/saved')).map((x) => x.id);
+  await call('/api/saved', 'POST', { changes: Array.from({ length: 45 }, (_, i) => ({ add: { id: `livre-${i}`, title: `Article gardé ${i}`, link: `http://127.0.0.1:1/livre-${i}`, source: 'Essai', date: Date.now() } })) });
+  const before45 = await call('/api/config');
+  await call('/api/config', 'PUT', { ...before45, general: { ...before45.general, readerEmail: 'liseuse@example.test' } });
+  await call('/api/shared-keys', 'PUT', { anthropicKey: 'sk-ant-essai', googleTtsKey: 'essai' });
+  await browser.open('/', 600);
+  await settled();
+  // Les deux routes sont remplacées ici (tests/livres.test.mjs les essaie pour vrai) : on regarde ce que la page demande.
+  await run(`window.asked = []; window.files = []; const real = window.fetch;
+    HTMLAnchorElement.prototype.click = function () { if (this.download) window.files.push(this.download); };
+    window.fetch = (url, options) => { const route = String(url).replace(/^.*\\/api\\//, '/api/'); if (!['/api/epub', '/api/podcast/story'].includes(route)) return real(url, options);
+      const body = JSON.parse(options.body); window.asked.push({ route, ...body });
+      const answer = route === '/api/epub' ? (body.send ? { sent: true, to: 'liseuse@example.test', count: body.items.length, skipped: [] } : { name: 'livre-' + (body.part?.n ?? 0) + '.epub', count: body.items.length, skipped: [], data: btoa('PK') }) : { id: 'e', kind: 'story', status: 'working', articles: [] };
+      return Promise.resolve(new Response(JSON.stringify(answer), { headers: { 'Content-Type': 'application/json' } })); };`);
+  await run(`document.getElementById('btn-saved').click()`);
+  await until(`document.querySelectorAll('.saved-item').length >= 45`, 'quarante-cinq articles gardés');
+  const bookButton = `[...document.querySelectorAll('.dialog .actions button')].find((x) => x.textContent.trim() === 'Livre EPUB')`, menuItem = (text) => `[...document.querySelectorAll('.menu button')].find((x) => x.textContent.trim().startsWith('${text}'))`;
+  const total = keptBefore.length + 45, lastBook = total - 40;
+  await run(`${bookButton}.click()`);
+  await until(`document.querySelector('.menu')`, 'menu du livre');
+  check('plus de vingt articles : trois livres, et on le dit', await run(`const menu = document.querySelector('.menu').textContent, note = document.querySelector('.dialog [role=status]:not([hidden])')?.textContent ?? ''; return menu.includes('Télécharger le livre 1 (20 articles)') && menu.includes('Télécharger le livre 3 (${lastBook} articles)') && menu.includes('Envoyer les 3 livres') && note.includes('voici 3 livres')`), await run(`return document.querySelector('.menu').textContent`));
+  await audit('livres EPUB');
+  await run(`${menuItem('Télécharger le livre 3')}.click()`);
+  await until(`window.files.length === 1`, 'livre téléchargé');
+  check('un livre de la série se télécharge, avec ses articles', await run(`const [x] = window.asked; return window.files[0] === 'livre-3.epub' && x.items.length === ${lastBook} && x.part.n === 3 && x.part.of === 3 && !x.send`), await run(`return window.asked`));
+  await run(`window.asked = []; ${bookButton}.click()`);
+  await until(`document.querySelector('.menu')`, 'menu du livre');
+  await run(`${menuItem('Envoyer les 3 livres')}.click()`);
+  await until(`window.asked.length === 3`, 'trois livres envoyés');
+  check('« Envoyer à ma liseuse » envoie tous les livres, sans article en double', await run(`return window.asked.every((x, i) => x.send && x.part.n === i + 1) && new Set(window.asked.flatMap((x) => x.items.map((a) => a.id))).size === ${total}`), await run(`return window.asked.map((x) => [x.send, x.part, x.items.length])`));
+  await until(`document.querySelector('.dialog [role=status]').textContent.split('liseuse@example.test').length === 4`, 'les trois envois sont dits');
+  await press('Escape');
+  await until(`!document.querySelector('.dialog')`, 'liste fermée');
+  // Raconter une nouvelle en balado, depuis sa couverture.
+  await run(`window.asked = []; document.querySelector('.card [data-act=story]').click()`);
+  await until(`document.querySelector('.dialog [data-act=cast]')`, '« Raconter en balado »');
+  await audit('couverture avec balado');
+  await run(`document.querySelector('.dialog [data-act=cast]').click()`);
+  await until(`window.asked.length === 1`, 'épisode demandé');
+  await until(`document.body.textContent.includes('Épisode en préparation')`, 'épisode annoncé');
+  check('« Raconter en balado » demande un épisode sur cette nouvelle', await run(`const [x] = window.asked; return x.route === '/api/podcast/story' && Boolean(x.id) && (Boolean(x.section) || x.members.length >= 2)`), await run(`return window.asked`));
+  await press('Escape');
+  await call('/api/saved', 'POST', { remove: Array.from({ length: 45 }, (_, i) => `livre-${i}`) });
+  const after45 = await call('/api/config');
+  await call('/api/config', 'PUT', { ...after45, general: { ...after45.general, readerEmail: '' } });
+  await call('/api/shared-keys', 'PUT', { anthropicKey: '', googleTtsKey: '' });
 
   step('Téléphone');
   await browser.viewport(390, 844, 2, true);

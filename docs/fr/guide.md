@@ -411,7 +411,7 @@ Les prochains événements d'un ou plusieurs calendriers, regroupés par jour.
   notification à cette heure-là. Ces adresses sont alors envoyées à OpenStreetMap et au service d'itinéraires (TomTom si vous en avez la
   clé, sinon OSRM). Sans adresse de départ, rien n'est envoyé.
 - **Météo aux rendez-vous** : pour un rendez-vous des trois prochains jours qui a un lieu, le temps prévu à cet endroit et à l'heure du
-  rendez-vous (« 12° · 70 % de pluie »). Éteinte au départ : le lieu des rendez-vous est alors envoyé à Open-Meteo et à OpenStreetMap
+  rendez-vous (« 12° · 70 % de risque de pluie »). Éteinte au départ : le lieu des rendez-vous est alors envoyé à Open-Meteo et à OpenStreetMap
   pour être situé. Un lieu introuvable, une salle virtuelle ou une adresse web n'a pas de météo.
 - **Détails** : un clic sur un événement montre l'heure, le calendrier, le lieu (sur une carte), la description et ses liens.
 - **Rejoindre** : une réunion en ligne (Meet, Zoom, Teams, Webex, FaceTime, Jitsi…) se rejoint d'un bouton, de dix minutes avant le
@@ -774,8 +774,8 @@ retirer le plus ancien. Le texte des articles gardés l'est aussi, quand leur si
 
 **Étiquettes.** Le menu `⋯` d'un article gardé lui donne des étiquettes ; elles filtrent la liste.
 
-**Sur une liseuse.** Le bouton *Livre EPUB* de la liste met en un seul livre les articles montrés (vingt au plus : choisissez une étiquette ou
-cherchez pour en restreindre le choix). Le bouton à livre du lecteur fait un livre de l'article ouvert. Le livre se télécharge, ou
+**Sur une liseuse.** Le bouton *Livre EPUB* de la liste met en livre les articles montrés (choisissez une étiquette ou
+cherchez pour en restreindre le choix). Un livre prend vingt articles ; au-delà, il y en a plusieurs, jusqu'à cinq (cent articles). Le bouton à livre du lecteur fait un livre de l'article ouvert. Le livre se télécharge, ou
 s'envoie par courriel à l'adresse de votre liseuse, donnée dans *Réglages → Général → Liseuse* (pour une Kindle, son adresse « Envoyer
 vers Kindle », où Amazon doit aussi autoriser l'adresse d'envoi de Lookout ; le serveur doit pouvoir [envoyer des courriels](#résumé-par-courriel)).
 Le livre garde les titres, intertitres, listes, citations et liens, sans les images ; un article sans texte est laissé de côté.
@@ -977,12 +977,20 @@ mêmes clés (Claude et voix Google).
 
 ## Widget pour l'iPhone
 
-Un widget en lecture seule, avec les titres de *L'essentiel* (ou de votre première section de fils), la météo de votre première section
-Météo et le prochain rendez-vous. Lookout offre le point d'accès `/widget` ; l'application gratuite **Scriptable** dessine le widget avec le
-script [docs/scriptable-lookout.js](scriptable-lookout.js). Créez une clé dans *Réglages → Mon compte → Assistant (MCP)* (c'est la même),
-collez-la dans le script avec l'adresse de votre Lookout, puis ajoutez un widget Scriptable à l'écran d'accueil. La clé se donne dans
-l'en-tête `X-Lookout-Key` (ou `Authorization: Bearer`), jamais dans l'adresse. Les titres sont ceux de votre langue si la traduction est
-allumée. Pour Widgy ou une autre application : `GET /widget?n=5` rend un petit JSON (titres, météo, prochain rendez-vous).
+*Réglages → Mon compte → Widget pour l'iPhone.* Les titres de *L'essentiel* (ou de votre première section de fils), la météo de votre
+première section Météo et le prochain rendez-vous, sur l'écran d'accueil, par l'application gratuite **Scriptable** :
+
+1. installez Scriptable sur l'iPhone, puis ouvrez Lookout sur l'iPhone ;
+2. *Clé du widget → Créer* ouvre la marche à suivre ; *Copier le script* donne le script avec l'adresse et la clé déjà remplies ;
+3. collez-le dans un nouveau script de Scriptable, ajoutez un widget Scriptable à l'écran d'accueil et choisissez ce script.
+
+L'iPhone doit pouvoir joindre l'adresse de Lookout. Si un mot de passe global protège Lookout, écrivez-le dans le script, à la ligne
+`PORTAIL`. Un rendez-vous qui n'est pas aujourd'hui est montré avec son jour.
+
+La clé ne sert qu'à lire ce widget : elle est distincte de celle d'un [assistant](#assistant-mcp) et ne permet rien d'autre. Elle n'est
+montrée qu'à sa création ; retirez-la si vous perdez l'appareil. Pour Widgy ou une autre application : `GET /widget?n=5`, avec la clé dans
+l'en-tête `X-Lookout-Key` (ou `Authorization: Bearer`), jamais dans l'adresse, rend un petit JSON. Le script est
+[public/scriptable.txt](../../public/scriptable.txt).
 
 ## Assistant (MCP)
 
@@ -1039,7 +1047,7 @@ répond pas, l'en-tête le signale et l'enregistrement est retenté.
 | | Lecture et filtres | Atténuer les articles lus ; doublons ; historique ; garder une page d'ailleurs ; lecteur intégré ; mots masqués et mots-clés suivis dans tous les fils ; règles automatiques |
 | | Résumé par courriel | Heure, jours, adresse, pages et sections couvertes, modèle, dépense du mois ; envoi immédiat |
 | | Notifications | Abonner cet appareil et choisir ce qu'il reçoit ; journal ; choisir ce qui déclenche une notification ; nombre de nouveautés ; heures calmes ; résumé du matin |
-| Compte | Mon compte | Mot de passe, clés d'accès, déconnexion, appareils connectés, clé MCP d'un assistant |
+| Compte | Mon compte | Mot de passe, clés d'accès, déconnexion, appareils connectés, clé MCP d'un assistant, clé du widget de l'iPhone |
 | | Mes données | Exporter, importer ou réinitialiser sa propre configuration ; revenir à une version précédente ; exporter ou importer ses fils (OPML) |
 | — | À propos | Version, emplacement des réglages, sources de données, liens |
 

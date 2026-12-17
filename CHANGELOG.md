@@ -2,6 +2,24 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.25
+
+### Français
+
+- Widget iPhone : il a maintenant sa propre clé, qui ne fait que lire (*Réglages → Mon compte → Widget pour l'iPhone*). **La clé MCP n'ouvre plus `/widget`** : un widget déjà fait avec elle demande une clé de widget.
+- Widget iPhone : *Copier le script* donne le script Scriptable avec l'adresse et la clé déjà remplies.
+- Widget iPhone : un rendez-vous qui n'est pas aujourd'hui est montré avec son jour, et un événement d'une journée entière ne cache plus un rendez-vous à heure fixe.
+- Météo aux rendez-vous : des services lents ne retiennent plus l'agenda ; la météo s'ajoute dès qu'elle arrive.
+- Livre EPUB : au-delà de vingt articles, Lookout le dit et fait plusieurs livres (cinq au plus).
+
+### English
+
+- iPhone widget: it now has its own key, which only reads (*Settings → My account → iPhone widget*). **The MCP key no longer opens `/widget`**: a widget already made with it needs a widget key.
+- iPhone widget: *Copy the script* gives the Scriptable script with the address and key already filled in.
+- iPhone widget: an appointment that is not today is shown with its day, and an all-day event no longer hides a timed appointment.
+- Weather at appointments: slow services no longer hold up the calendar; the weather is added as soon as it arrives. The English text now reads "70% chance of rain".
+- EPUB book: beyond twenty articles, Lookout says so and makes several books (five at most).
+
 ## 2026.12.24
 
 ### Français

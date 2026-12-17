@@ -7,7 +7,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setLangProvider, t } from './public/i18n.js';
-import { defaultConfig, normalize, articleSection, fetchSignature, youtubeFeedURL, youtubeChannelID, youtubeVideoID, articleAddress, fold, YOUTUBE_REFRESH, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES, LOCAL_KINDS, WMO_LABELS } from './public/shared.js';
+import { defaultConfig, normalize, articleSection, fetchSignature, youtubeFeedURL, youtubeChannelID, youtubeVideoID, articleAddress, fold, YOUTUBE_REFRESH, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES, LOCAL_KINDS, WMO_LABELS, LIMITS } from './public/shared.js';
 import { UserError, checkURL, fetchFile, fetchJSON, isPrivateAddress } from './lib/util.js';
 import { readJSON, writeJSON, writeText, inaccessible, restrict, UnreadableFile, DamagedFile } from './lib/files.js';
 import { fetchFeeds, fetchJSONAPI, parseFeed } from './lib/feeds.js';
@@ -56,6 +56,7 @@ import { Podcasts, VOICES, MAX_ARTICLES, hostsFor, speakAll, speakLine, mp3Part,
 import { collectEdition, renderEmail, dayKey, LOGO_CID } from './lib/edition.js';
 import { sendMail, checkAddress } from './lib/mail.js';
 import { buildEpub, xml as xmlSafe } from './lib/epub.js';
+import { nextEvent } from './lib/widget.js';
 import { fetchHass, searchHass, callHass, cameraImage, hassCalendars, writableCalendars, addHassEvent } from './lib/hass.js';
 import { fetchStocks, searchSymbols } from './lib/stocks.js';
 import { fetchLinks, siteIcon } from './lib/links.js';
@@ -1096,23 +1097,25 @@ const homeOf = (config) => (id) => {
  * sont renvoyées tout de suite, marquées « refreshing », pendant que les sources sont interrogées en arrière-plan ;
  * la page les redemande quelques secondes plus tard. Personne n'attend donc 200 chaînes YouTube devant une carte vide.
  */
+const unfinished = new WeakSet();   // données en cache qu'un travail complète encore (la météo des rendez-vous) : la page les redemande sous peu
+const whenNext = (entry, section, config) => (unfinished.has(entry) ? { refreshing: true, nextUpdateAt: Date.now() + REFRESHING_MS } : { nextUpdateAt: nextUpdate(entry, section, config) });
 async function loadSection(section, config, force = false, stale = false) {
   if (section.kind === 'standings') section = withFollowedTeams(section, config);
   const units = config.general.units, key = keyOf(section, config), cached = cache.get(key);
   const due = cached && (force ? cached.time + FORCE_MS : nextUpdate(cached, section, config));
-  if (cached && Date.now() < due) return { ...cached.payload, nextUpdateAt: nextUpdate(cached, section, config) };
+  if (cached && Date.now() < due) return { ...cached.payload, ...whenNext(cached, section, config) };
   const meanwhile = stale && cached?.payload.updatedAt ? { ...cached.payload, refreshing: true, nextUpdateAt: Date.now() + REFRESHING_MS } : null;
   if (pending.has(key)) return meanwhile ?? pending.get(key);
 
   const job = (async () => {
     await null;   // `job` est connu de tous avant que rien ne parte
-    let payload;
+    let payload, later = null;
     try {
       // Un jeton déjà accepté par un serveur ne part pas vers un autre, à moins d'être ressaisi.
       const secrets = addressedSecrets(section);
       for (const [secret, url] of secrets) bindings.check(secret, url);
       const received = (address, articles) => seen.note(address, articles);
-      const data = await within(section.kind === 'feed' ? fetchFeeds(section.feed.sources, received)
+      const { later: rest = null, ...data } = await within(section.kind === 'feed' ? fetchFeeds(section.feed.sources, received)
         : section.kind === 'top' ? fetchTop(section.top, config, (s) => loadSection(s, config, false, true))
         : section.kind === 'weather' ? fetchWeather(section.weather, units)
         : section.kind === 'commute' ? fetchCommute(withSharedKey(section.commute, 'tomtomKey'), { fresh: force })
@@ -1135,6 +1138,7 @@ async function loadSection(section, config, force = false, stale = false) {
         : fetchJSONAPI(section.api, section.title, received));
       if (!data.routes || data.routes.some((route) => !route.error)) for (const [secret, url, item] of secrets) if (!item || !data.sourceErrors?.[item]) bindings.confirm(secret, url);
       payload = { kind: section.kind, ...data, error: null, updatedAt: Date.now() };
+      later = rest;
       logSourceErrors(section, data.sourceErrors);
       for (const route of data.routes ?? []) if (route.error) console.warn(`[${section.title}] ${route.name || 'trajet'} : ${route.error}`);
     } catch (error) {
@@ -1148,10 +1152,11 @@ async function loadSection(section, config, force = false, stale = false) {
     // Les échecs sont mémorisés aussi : une source en panne n'est pas redemandée à chaque chargement de page.
     const entry = { time: Date.now(), payload, retries: hasErrors(payload) ? (cached?.retries ?? 0) + 1 : 0 };
     if (outdated.has(job)) return { ...payload, nextUpdateAt: Date.now() };   // un geste a été fait entre-temps : cet état est d'avant lui
+    if (later) { unfinished.add(entry); later.finally(() => { unfinished.delete(entry); cacheDirty = true; }); }
     cache.set(key, entry);
     cacheDirty = true;
     noteHealth(section, payload);
-    return { ...payload, nextUpdateAt: nextUpdate(entry, section, config) };
+    return { ...payload, ...whenNext(entry, section, config) };
   })().finally(() => { if (pending.get(key) === job) pending.delete(key); });
   pending.set(key, job);
   if (meanwhile && !force) { job.catch(() => {}); return meanwhile; }
@@ -1216,12 +1221,12 @@ async function readFor(profile, { url, id, title, source, date, letter } = {}) {
 }
 
 // --- Livre EPUB pour une liseuse ---
-const EPUB_MAX = 20;
+const EPUB_MAX = LIMITS.book;
 /**
  * Le livre fait des articles donnés ({ id, url, title, source, date, letter }) : le texte gardé, sinon la page. Un article qui ne
- * se lit pas est laissé de côté et nommé. Renvoie { book, name, title, count, skipped }.
+ * se lit pas est laissé de côté et nommé. `part` ({ n, of }) : ce livre est le n-ième d'une série. Renvoie { book, name, title, count, skipped }.
  */
-async function epubFor(user, profile, items) {
+async function epubFor(user, profile, items, part = null) {
   const lang = accounts.languageOf(user, profile.config), found = [], skipped = [];
   let next = 0;
   const worker = async () => {
@@ -1239,8 +1244,8 @@ async function epubFor(user, profile, items) {
   if (!articles.length) throw new UserError("Aucun de ces articles n'a un texte à mettre dans un livre");
   return requestLang.run(lang, () => {
     const day = new Intl.DateTimeFormat(lang === 'en' ? 'en-CA' : 'fr-CA', { dateStyle: 'long' }).format(new Date());
-    const title = articles.length === 1 ? articles[0].title : t('Lookout : lectures du {0}', day);
-    const name = `${articles.length === 1 ? fold(title).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'article' : `lookout-${new Date().toISOString().slice(0, 10)}`}.epub`;
+    const title = part ? t('Lookout : lectures du {0} ({1} de {2})', day, part.n, part.of) : articles.length === 1 ? articles[0].title : t('Lookout : lectures du {0}', day);
+    const name = `${part ? `lookout-${new Date().toISOString().slice(0, 10)}-${part.n}` : articles.length === 1 ? fold(title).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'article' : `lookout-${new Date().toISOString().slice(0, 10)}`}.epub`;
     return { book: buildEpub({ title, lang, articles, labels: { open: t('Lire sur le site'), empty: t('Le texte de cet article n’a pas pu être repris.') } }), name, title, count: articles.length, skipped };
   });
 }
@@ -1289,7 +1294,7 @@ process.on('uncaughtException', (error) => console.error('Erreur non gérée :',
 
 // --- HTTP ---
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+const TYPES = { '.html': 'text/html; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 
 // Ce que la page a le droit de charger : ses propres scripts et styles, des images de n'importe où (vignettes des
@@ -1396,13 +1401,13 @@ function decoded(part) {
   try { return decodeURIComponent(part); } catch { throw Object.assign(new UserError('Introuvable'), { status: 404 }); }
 }
 
-// --- Widget : un petit JSON en lecture seule (titres, météo, prochain rendez-vous) pour Scriptable ou Widgy sur l'iPhone, avec la clé MCP ---
-/** Les clés, en dernier recours, ne se lisent pas dans l'adresse : elle se retrouverait dans les journaux. */
+// --- Widget : un petit JSON en lecture seule (titres, météo, prochain rendez-vous) pour Scriptable ou Widgy sur l'iPhone, avec sa propre clé ---
+/** La clé ne se lit pas dans l'adresse : elle se retrouverait dans les journaux. */
 const widgetKeyOf = (req) => /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1] ?? (String(req.headers['x-lookout-key'] ?? '').trim() || null);
 async function widget(req, res, url) {
   if (req.method !== 'GET') return send(res, 405, 'Méthode non permise / Method not allowed', { Allow: 'GET' });
   let owner;
-  try { owner = accounts.mcpKeyOwner(widgetKeyOf(req), limitSource(req)); } catch (error) {
+  try { owner = accounts.widgetKeyOwner(widgetKeyOf(req), limitSource(req)); } catch (error) {
     if (error.status === 429) return send(res, 429, { error: 'Trop de tentatives / Too many attempts' }, { 'Retry-After': '300' });
     return send(res, 401, { error: 'Clé inconnue / Unknown key' }, { 'WWW-Authenticate': 'Bearer realm="Lookout"' });
   }
@@ -1421,7 +1426,7 @@ async function widget(req, res, url) {
         .map((a) => ({ title: String(a.title).slice(0, 200), source: String(a.source ?? t(news.title)).slice(0, 80), date: a.date ?? null, link: a.link ?? null }));
     }
     const w = skyPayload?.weather, today = w?.days?.[0];
-    const next = (agendaPayload?.events ?? []).find((e) => e.end > now && !e.game);
+    const next = nextEvent(agendaPayload?.events, agendaPayload?.zone, now);
     return send(res, 200, {
       updatedAt: now, lang, open: publicOrigin(req), news: news ? t(news.title) : null, headlines,
       weather: w ? { place: sky.title ? t(sky.title) : null, temperature: Math.round(w.temperature), condition: WMO_LABELS[w.code] ? t(WMO_LABELS[w.code]) : null, code: w.code, isDay: w.isDay, high: today ? Math.round(today.high) : null, low: today ? Math.round(today.low) : null,
@@ -1610,6 +1615,15 @@ async function api(req, res, url) {
     const made = accounts.createMcpKey(user.id);
     console.log(`Clé MCP créée par « ${user.name} ».`);
     return send(res, 200, { made, key: accounts.mcpKey(user.id) });
+  }
+
+  // --- La clé de son widget (voir /widget) ---
+  if (route === 'GET /api/widget/key') return send(res, 200, { key: accounts.widgetKey(user.id) });
+  if (route === 'POST /api/widget/key') {
+    if ((await readBody(req, 1e4))?.remove) { accounts.removeWidgetKey(user.id); return send(res, 200, { key: null }); }
+    const made = accounts.createWidgetKey(user.id);
+    console.log(`Clé de widget créée par « ${user.name} ».`);
+    return send(res, 200, { made, key: accounts.widgetKey(user.id) });
   }
 
   // --- Appareils connectés à son propre compte ---
@@ -2037,7 +2051,8 @@ async function api(req, res, url) {
       if (!String(profile.config.general.readerEmail ?? '').trim()) throw new UserError("Donnez l'adresse de votre liseuse dans les réglages");
       to = checkAddress(profile.config.general.readerEmail);
     }
-    const { book, name, title, count, skipped } = await epubFor(user, profile, items);
+    const n = Math.round(Number(body.part?.n)), of = Math.round(Number(body.part?.of));
+    const { book, name, title, count, skipped } = await epubFor(user, profile, items, of > 1 && of <= LIMITS.books && n >= 1 && n <= of ? { n, of } : null);
     if (!mail) return send(res, 200, { name, count, skipped, data: book.toString('base64') });
     await sendMail(mail, { to, subject: title, text: t('Le livre « {0} » est en pièce jointe.', title), html: `<p>${xmlSafe(t('Le livre « {0} » est en pièce jointe.', title))}</p>`, attachments: [{ name, type: 'application/epub+zip', data: book }] });
     return send(res, 200, { sent: true, to, count, skipped });

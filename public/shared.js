@@ -1026,6 +1026,7 @@ const OWN = { links: LINKS, image: IMAGE, notes: NOTES, mail: MAIL, hydro: HYDRO
 export const IMAGE_SECONDS = [10, 30, 60, 300, 900, 3600];
 /** Ce qu'une section peut contenir au plus. L'interface s'arrête là et le dit : rien ne se perd sans un mot. */
 export const LIMITS = { bangs: 30, pages: 20, links: 60, images: 20, notes: 500, noteItem: 300, note: 20000, mailboxes: 8, entities: 60, symbols: 40, places: 6, services: 8, metrics: 40, shows: 60, labels: 8, rules: 30, stops: 8,
+  book: 20, books: 5,       // articles d'un livre EPUB, et livres faits d'un coup
   sections: 200, tabs: 100, feeds: 2000, routes: 30, leagues: 60 };   // sections et onglets : bornes de sûreté, bien au-delà d'un usage réel
 /** Sections dont les données sont des articles (L'essentiel à part) : fils, API JSON, et dossiers d'infolettres. */
 export const articleSection = (s) => s.kind === 'feed' || s.kind === 'api' || (s.kind === 'mail' && s.mail?.letters === true);

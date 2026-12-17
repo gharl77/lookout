@@ -1,0 +1,64 @@
+// Lookout : widget pour l'app Scriptable (iPhone, iPad). Titres, météo et prochain rendez-vous, en lecture seule.
+// Lookout → Réglages → Mon compte → Widget pour l'iPhone : « Copier le script » le donne avec l'adresse et la clé déjà remplies.
+const ADRESSE = 'https://lookout.example.com';
+const CLE = 'COLLEZ-LA-CLE-ICI';
+// Seulement si Lookout est protégé par un mot de passe global : 'utilisateur:mot de passe'.
+const PORTAIL = '';
+
+const famille = config.widgetFamily ?? 'medium';
+const TITRES = famille === 'small' ? 2 : famille === 'large' ? 7 : 3;
+const widget = new ListWidget();
+widget.backgroundColor = new Color('#111827');
+widget.setPadding(12, 14, 12, 14);
+const texte = (parent, contenu, taille, couleur = '#F3F4F6', lignes = 1) => {
+  const t = parent.addText(String(contenu));
+  t.font = Font.systemFont(taille);
+  t.textColor = new Color(couleur);
+  t.lineLimit = lignes;
+  return t;
+};
+
+/** Quand commence un rendez-vous : « En cours », « 14 h 30 », « Demain 14 h 30 », « ven. 18 déc. 14 h 30 ». */
+function quand(next, maintenant, anglais) {
+  const langue = anglais ? 'en-CA' : 'fr-CA', debut = new Date(next.start);
+  // Une journée entière est une date sans fuseau, donnée à minuit UTC.
+  const jour = next.allDay ? new Date(debut.getUTCFullYear(), debut.getUTCMonth(), debut.getUTCDate()) : new Date(debut.getFullYear(), debut.getMonth(), debut.getDate());
+  const ici = new Date(maintenant.getFullYear(), maintenant.getMonth(), maintenant.getDate());
+  const ecart = Math.round((jour - ici) / 864e5);
+  if (!next.allDay && debut <= maintenant) return anglais ? 'Now' : 'En cours';
+  const date = ecart <= 0 ? (next.allDay ? (anglais ? 'Today' : 'Aujourd’hui') : '') : ecart === 1 ? (anglais ? 'Tomorrow' : 'Demain')
+    : jour.toLocaleDateString(langue, { weekday: 'short', day: 'numeric', month: 'short' });
+  const heure = next.allDay ? '' : debut.toLocaleTimeString(langue, { hour: 'numeric', minute: '2-digit' });
+  return [date, heure].filter(Boolean).join(' ');
+}
+
+let d = null;
+try {
+  const r = new Request(`${ADRESSE}/widget?n=${TITRES}`);
+  r.headers = { 'X-Lookout-Key': CLE, ...(PORTAIL ? { Authorization: `Basic ${Data.fromString(PORTAIL).toBase64String()}` } : {}) };
+  d = await r.loadJSON();
+} catch { d = null; }
+
+if (!d || d.error) {
+  texte(widget, 'Lookout', 14, '#9CA3AF');
+  texte(widget, d?.error ?? 'Lookout ne répond pas. / No answer.', 12, '#FCA5A5', 3);
+} else {
+  const ligne = widget.addStack();
+  ligne.centerAlignContent();
+  if (d.weather) texte(ligne, `${d.weather.temperature}°${d.weather.condition ? ` ${d.weather.condition}` : ''}`, 15, '#93C5FD');
+  ligne.addSpacer();
+  if (d.weather?.high != null) texte(ligne, `${d.weather.high}° / ${d.weather.low}°`, 12, '#9CA3AF');
+  widget.addSpacer(6);
+  if (d.next) {
+    texte(widget, `${quand(d.next, new Date(), d.lang === 'en')} · ${d.next.title}`, 12, '#FBBF24');
+    widget.addSpacer(4);
+  }
+  for (const titre of d.headlines) {
+    texte(widget, titre.title, 12, '#F3F4F6', 2);
+    widget.addSpacer(3);
+  }
+  widget.url = d.open;
+}
+widget.refreshAfterDate = new Date(Date.now() + 20 * 60e3);
+if (config.runsInWidget) Script.setWidget(widget); else await widget.presentMedium();
+Script.complete();

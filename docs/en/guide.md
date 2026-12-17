@@ -743,8 +743,8 @@ saved articles is kept too, when their site allows it: they can then be read [of
 
 **Labels.** A saved article's `⋯` menu gives it labels; they filter the list.
 
-**On an e-reader.** The list's *EPUB book* button puts the articles shown into one book (twenty at most: pick a label or search to narrow
-the choice). The book button of the reader makes a book of the open article. The book is downloaded, or emailed to your e-reader's
+**On an e-reader.** The list's *EPUB book* button puts the articles shown into a book (pick a label or search to narrow
+the choice). A book takes twenty articles; beyond that there are several, up to five (a hundred articles). The book button of the reader makes a book of the open article. The book is downloaded, or emailed to your e-reader's
 address, given in *Settings → General → E-reader* (for a Kindle, its “Send to Kindle” address, where Amazon must also approve Lookout's
 sending address; the server must be able to [send emails](#email-summary)). The book keeps titles, subheadings, lists, quotes and links,
 without images; an article with no text is left out.
@@ -937,12 +937,20 @@ disagree. It shows in *Podcast* as "One story: …", like other episodes; it nee
 
 ## iPhone widget
 
-A read-only widget with the headlines of *Biggest stories* (or of your first feed section), the weather of your first Weather section and
-the next appointment. Lookout offers the `/widget` endpoint; the free **Scriptable** app draws the widget with the script
-[docs/scriptable-lookout.js](scriptable-lookout.js). Create a key under *Settings → My account → Assistant (MCP)* (it is the same one), paste
-it in the script with the address of your Lookout, then add a Scriptable widget to the Home Screen. The key goes in the `X-Lookout-Key` header
-(or `Authorization: Bearer`), never in the address. Headlines are in your language if translation is on. For Widgy or another app:
-`GET /widget?n=5` returns a small JSON (headlines, weather, next appointment).
+*Settings → My account → iPhone widget.* The headlines of *Biggest stories* (or of your first feed section), the weather of your first
+Weather section and the next appointment, on the Home Screen, through the free **Scriptable** app:
+
+1. install Scriptable on the iPhone, then open Lookout on the iPhone;
+2. *Widget key → Create* opens the how-to; *Copy the script* gives the script with the address and key already filled in;
+3. paste it into a new Scriptable script, add a Scriptable widget to the Home Screen and choose that script.
+
+The iPhone must be able to reach Lookout's address. If a global password protects Lookout, write it in the script, on the `PORTAIL` line.
+An appointment that is not today is shown with its day.
+
+The key only reads this widget: it is separate from an [assistant](#assistant-mcp)'s and allows nothing else. It is only shown when it is
+created; remove it if you lose the device. For Widgy or another app: `GET /widget?n=5`, with the key in the `X-Lookout-Key` header (or
+`Authorization: Bearer`), never in the address, returns a small JSON. The script is
+[public/scriptable.txt](../../public/scriptable.txt).
 
 ## Assistant (MCP)
 
@@ -996,7 +1004,7 @@ answer, the header says so and saving is tried again.
 | | Reading and filters | Dim read articles; duplicates; history; saving a page from elsewhere; built-in reader; hidden words and followed keywords in every feed; automatic rules |
 | | Email summary | Time, days, address, pages and sections covered, model, spending this month; send now |
 | | Notifications | Subscribe this device and choose what it receives; log; choose what triggers a notification; number of new items; quiet hours; morning summary |
-| Account | My account | Password, passkeys, sign-out, signed-in devices, an assistant's MCP key |
+| Account | My account | Password, passkeys, sign-out, signed-in devices, an assistant's MCP key, iPhone widget key |
 | | My data | Export, import or reset your own configuration; go back to a previous version; export or import your feeds (OPML) |
 | — | About | Version, location of your settings, data sources, links |
 

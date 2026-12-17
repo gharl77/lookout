@@ -621,12 +621,11 @@ function savedDialog() {
     } });
 }
 /**
- * Livre EPUB pour une liseuse : `book(articles, send)` le télécharge, ou l'envoie à l'adresse de la liseuse (réglage Général) ; la
+ * Livre EPUB pour une liseuse : `book(articles, send, part)` (`part` : { n, of }, un livre d'une série) le télécharge, ou l'envoie à l'adresse de la liseuse (réglage Général) ; la
  * promesse rend le message à montrer. `reader()` : y a-t-il une adresse de liseuse.
  */
-const epubBook = Object.assign(async (items, send) => {
-  if (!Array.isArray(items)) items = [items];
-  const result = await api('/api/epub', { method: 'POST', body: { items, send: send === true }, asViewed: false });
+const epubBook = Object.assign(async (items, send, part = null) => {
+  const result = await api('/api/epub', { method: 'POST', body: { items, send: send === true, part }, asViewed: false });
   const left = result.skipped?.length ? ` ${tn(result.skipped.length, '{0} article n’a pas de texte et a été laissé de côté.', '{0} articles n’ont pas de texte et ont été laissés de côté.')}` : '';
   if (result.sent) return t('Livre envoyé à {0} ({1}).', result.to, tn(result.count, '{0} article', '{0} articles')) + left;
   const link = h('a', { href: URL.createObjectURL(new Blob([Uint8Array.from(atob(result.data), (c) => c.charCodeAt(0))], { type: 'application/epub+zip' })), download: result.name });
