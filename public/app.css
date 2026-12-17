@@ -1419,3 +1419,5 @@ kbd { display: inline-block; min-width: 1.7em; padding: 2px 6px; border-radius: 
 .podcast-chapter { display: flex; align-items: baseline; gap: 8px; text-align: left; padding: 5px 6px; border: 0; border-radius: 7px; background: none; color: var(--text); font: inherit; cursor: pointer; }
 .podcast-chapter:hover, .podcast-chapter:focus-visible { background: var(--fill); }
 .podcast-time { flex: none; min-width: 3.2em; color: var(--text3); font-variant-numeric: tabular-nums; }
+.agenda-text .wx { display: inline-flex; align-items: center; gap: 3px; }
+.agenda-text .wx svg { width: 1.05em; height: 1.05em; }

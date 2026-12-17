@@ -20,6 +20,7 @@ voir [Sources et clés](sources.md).
 - [Règles automatiques](#règles-automatiques)
 - [Résumé par courriel](#résumé-par-courriel)
 - [Notifications](#notifications)
+- [Widget pour l'iPhone](#widget-pour-liphone)
 - [Assistant (MCP)](#assistant-mcp)
 - [Mode affichage](#mode-affichage)
 - [Les réglages](#les-réglages)
@@ -409,6 +410,9 @@ Les prochains événements d'un ou plusieurs calendriers, regroupés par jour.
 - **Partez à** : donnez votre adresse de départ, et l'heure de partir s'affiche pour les rendez-vous qui ont un lieu, avec une
   notification à cette heure-là. Ces adresses sont alors envoyées à OpenStreetMap et au service d'itinéraires (TomTom si vous en avez la
   clé, sinon OSRM). Sans adresse de départ, rien n'est envoyé.
+- **Météo aux rendez-vous** : pour un rendez-vous des trois prochains jours qui a un lieu, le temps prévu à cet endroit et à l'heure du
+  rendez-vous (« 12° · 70 % de pluie »). Éteinte au départ : le lieu des rendez-vous est alors envoyé à Open-Meteo et à OpenStreetMap
+  pour être situé. Un lieu introuvable, une salle virtuelle ou une adresse web n'a pas de météo.
 - **Détails** : un clic sur un événement montre l'heure, le calendrier, le lieu (sur une carte), la description et ses liens.
 - **Rejoindre** : une réunion en ligne (Meet, Zoom, Teams, Webex, FaceTime, Jitsi…) se rejoint d'un bouton, de dix minutes avant le
   début jusqu'à la fin.
@@ -959,6 +963,20 @@ pour cet appareil. Le délai d'une notification d'article dépend de l'intervall
 **Nombre de nouveautés.** Le même endroit règle le nombre affiché dans le titre de l'onglet (les articles nouveaux) et sur l'icône de
 Lookout, une fois ajouté à l'écran d'accueil ou au Dock (les notifications reçues depuis la dernière ouverture). Sur iPhone, l'icône
 n'affiche un nombre que si les notifications sont permises.
+
+**Un épisode sur une seule nouvelle.** Dans la couverture d'une nouvelle (celle de *L'essentiel*, ou d'un sujet que plusieurs
+médias de vos fils racontent), *Raconter en balado* prépare un épisode sur cette seule nouvelle : ce qui s'est passé, puis média par média ce
+que chacun ajoute, et où ils se contredisent. Il apparaît dans *Balado* sous « Une nouvelle : … », comme les autres épisodes ; il demande les
+mêmes clés (Claude et voix Google).
+
+## Widget pour l'iPhone
+
+Un widget en lecture seule, avec les titres de *L'essentiel* (ou de votre première section de fils), la météo de votre première section
+Météo et le prochain rendez-vous. Lookout offre le point d'accès `/widget` ; l'application gratuite **Scriptable** dessine le widget avec le
+script [docs/scriptable-lookout.js](scriptable-lookout.js). Créez une clé dans *Réglages → Mon compte → Assistant (MCP)* (c'est la même),
+collez-la dans le script avec l'adresse de votre Lookout, puis ajoutez un widget Scriptable à l'écran d'accueil. La clé se donne dans
+l'en-tête `X-Lookout-Key` (ou `Authorization: Bearer`), jamais dans l'adresse. Les titres sont ceux de votre langue si la traduction est
+allumée. Pour Widgy ou une autre application : `GET /widget?n=5` rend un petit JSON (titres, météo, prochain rendez-vous).
 
 ## Assistant (MCP)
 

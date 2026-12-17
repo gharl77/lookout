@@ -735,6 +735,9 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       line('Adresse de départ', text(o, 'leaveFrom', { placeholder: 'ex. 1 rue Principale, Lévis', label: 'Adresse de départ', max: '200' })),
       o.leaveFrom.trim() && line('Marge', select(o, 'leaveMargin', [0, 5, 10, 15, 20, 30].map((n) => [n, n === 0 ? 'Aucune' : t('{0} min', n)]), { label: 'Marge' })),
     ], 'Pour un rendez-vous qui a un lieu, dans les dix-huit prochaines heures : l’heure de partir, dans la carte et en notification. Votre adresse et celle du rendez-vous sont alors envoyées à OpenStreetMap et au service d’itinéraires (TomTom si vous en avez la clé, sinon OSRM). Vide : rien n’est envoyé.'),
+    group('Météo', [
+      line('Météo aux rendez-vous', toggle(o, 'weather', { label: 'Météo aux rendez-vous' })),
+    ], 'Pour un rendez-vous des trois prochains jours qui a un lieu : le temps prévu à cet endroit, à l’heure du rendez-vous. Le lieu est alors envoyé à Open-Meteo et à OpenStreetMap pour être situé.'),
     group('Rappels', [
       line('Me rappeler les rendez-vous', select(o, 'remind', REMIND_CHOICES.map((n) => [n, n === 0 ? 'Jamais' : n === 60 ? '1 heure avant' : t('{0} minutes avant', n)]), { label: 'Me rappeler les rendez-vous' })),
     ], 'Une notification avant chaque rendez-vous, sauf ceux d’une journée entière. Un rappel passe même pendant les heures calmes (Réglages → Notifications pour abonner un appareil).')];

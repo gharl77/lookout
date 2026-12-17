@@ -7,7 +7,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setLangProvider, t } from './public/i18n.js';
-import { defaultConfig, normalize, articleSection, fetchSignature, youtubeFeedURL, youtubeChannelID, youtubeVideoID, articleAddress, fold, YOUTUBE_REFRESH, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES, LOCAL_KINDS } from './public/shared.js';
+import { defaultConfig, normalize, articleSection, fetchSignature, youtubeFeedURL, youtubeChannelID, youtubeVideoID, articleAddress, fold, YOUTUBE_REFRESH, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES, LOCAL_KINDS, WMO_LABELS } from './public/shared.js';
 import { UserError, checkURL, fetchFile, fetchJSON, isPrivateAddress } from './lib/util.js';
 import { readJSON, writeJSON, writeText, inaccessible, restrict, UnreadableFile, DamagedFile } from './lib/files.js';
 import { fetchFeeds, fetchJSONAPI, parseFeed } from './lib/feeds.js';
@@ -472,7 +472,7 @@ async function makeEpisode(user, profile, episode, gather, hosts, minutes, lang,
     const pages = await gather();
     // Balado du jour : la météo et la journée ouvrent l'émission. Sans elles, l'épisode se fait quand même.
     const today = day ? await day().catch(() => '') : '';
-    const script = await writePodcastScript(pages, hosts, minutes, access.model, access.key, access.payer ? (spent) => recordUsage(access.payer, spent) : null, { day: today });
+    const script = await writePodcastScript(pages, hosts, minutes, access.model, access.key, access.payer ? (spent) => recordUsage(access.payer, spent) : null, { day: today, story: episode.kind === 'story' });
     podcasts.update(user.id, episode.id, { title: script.title, progress: 0.15 });
     const title = titleOf({ ...episode, title: script.title, progress: 1 });
     const lines = script.segments.flatMap((s) => s.lines);
@@ -1117,7 +1117,7 @@ async function loadSection(section, config, force = false, stale = false) {
         : section.kind === 'commute' ? fetchCommute(withSharedKey(section.commute, 'tomtomKey'), { fresh: force })
         : section.kind === 'sports' ? fetchSports(withSharedKey(section.sports, 'apiSportsKey'), { fresh: force })
         : section.kind === 'releases' ? fetchReleases(withSharedKey(section.releases, 'tmdbKey'))
-        : section.kind === 'calendar' ? fetchCalendar(section.calendar, process.env.TZ, { fresh: force, home: homeOf(config), games: gamesOf(config), via: travelBy(config) })
+        : section.kind === 'calendar' ? fetchCalendar(section.calendar, process.env.TZ, { fresh: force, home: homeOf(config), games: gamesOf(config), via: travelBy(config), weather: section.calendar.weather ? { imperial: config.general.units === 'imperial' } : null })
         : section.kind === 'hass' ? fetchHass(section.hass, { fresh: force })
         : section.kind === 'stocks' ? fetchStocks(section.stocks)
         : section.kind === 'hydro' ? fetchHydro(section.hydro)
@@ -1363,6 +1363,40 @@ function requireAdmin(user) {
 /** Partie d'une adresse, décodée. Mal formée, elle ne mène nulle part. */
 function decoded(part) {
   try { return decodeURIComponent(part); } catch { throw Object.assign(new UserError('Introuvable'), { status: 404 }); }
+}
+
+// --- Widget : un petit JSON en lecture seule (titres, météo, prochain rendez-vous) pour Scriptable ou Widgy sur l'iPhone, avec la clé MCP ---
+/** Les clés, en dernier recours, ne se lisent pas dans l'adresse : elle se retrouverait dans les journaux. */
+const widgetKeyOf = (req) => /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1] ?? (String(req.headers['x-lookout-key'] ?? '').trim() || null);
+async function widget(req, res, url) {
+  if (req.method !== 'GET') return send(res, 405, 'Méthode non permise / Method not allowed', { Allow: 'GET' });
+  let owner;
+  try { owner = accounts.mcpKeyOwner(widgetKeyOf(req), limitSource(req)); } catch (error) {
+    if (error.status === 429) return send(res, 429, { error: 'Trop de tentatives / Too many attempts' }, { 'Retry-After': '300' });
+    return send(res, 401, { error: 'Clé inconnue / Unknown key' }, { 'WWW-Authenticate': 'Bearer realm="Lookout"' });
+  }
+  const profile = accounts.profile(owner.id), config = profile.config, lang = accounts.languageOf(owner, config);
+  const wanted = Math.min(8, Math.max(1, Math.round(Number(url.searchParams.get('n'))) || 5));
+  return requestLang.run(lang, async () => {
+    const sections = config.sections.filter((s) => s.enabled !== false), now = Date.now();
+    const load = (section) => loadSection(section, config, false, true).catch(() => null);
+    const news = sections.find((s) => s.kind === 'top') ?? sections.find((s) => s.kind === 'feed' && articleSection(s) && !s.feed.youtube);
+    const sky = sections.find((s) => s.kind === 'weather'), agenda = sections.find((s) => s.kind === 'calendar');
+    const [newsPayload, skyPayload, agendaPayload] = await Promise.all([news && load(news), sky && load(sky), agenda && load(agenda)]);
+    let headlines = [];
+    if (newsPayload?.articles) {
+      const page = forPage(newsPayload, news, profile, owner.id, false);
+      headlines = (await translatedFor(owner.id, news.kind, page.articles ?? [])).filter((a) => a.title).slice(0, wanted)
+        .map((a) => ({ title: String(a.title).slice(0, 200), source: String(a.source ?? t(news.title)).slice(0, 80), date: a.date ?? null, link: a.link ?? null }));
+    }
+    const w = skyPayload?.weather, today = w?.days?.[0];
+    const next = (agendaPayload?.events ?? []).find((e) => e.end > now && !e.game);
+    return send(res, 200, {
+      updatedAt: now, lang, open: publicOrigin(req), news: news ? t(news.title) : null, headlines,
+      weather: w ? { place: sky.title ? t(sky.title) : null, temperature: Math.round(w.temperature), condition: WMO_LABELS[w.code] ? t(WMO_LABELS[w.code]) : null, code: w.code, isDay: w.isDay, high: today ? Math.round(today.high) : null, low: today ? Math.round(today.low) : null,
+        units: config.general.units === 'imperial' ? 'F' : 'C' } : null,
+      next: next ? { title: String(next.title ?? '').slice(0, 120), start: next.start, end: next.end, allDay: Boolean(next.allDay), location: String(next.location ?? '').slice(0, 120) || null } : null });
+  });
 }
 
 // --- Serveur MCP : un assistant (Claude…) lit le tableau de bord d'un profil, avec sa clé MCP (voir lib/mcp.js) ---
@@ -1888,6 +1922,18 @@ async function api(req, res, url) {
     return send(res, 200, { episodes: podcasts.list(user.id).map((e) => episodeView(e)), queue: podcasts.queue(user.id), feed: token ? `${publicOrigin(req)}/balado/${token}/flux.xml` : '',
       maxArticles: MAX_ARTICLES, ready: { claude: claudeReady(user, profile), voices: Boolean(voiceKey(user)) } });
   }
+  // Un épisode sur une seule nouvelle de L'essentiel (ou un sujet des fils), raconté média par média.
+  if (route === 'POST /api/podcast/story') {
+    const body = await readBody(req, 1e4), section = profile.config.sections.find((s) => s.id === body?.section && s.kind === 'top');
+    if (!section && !Array.isArray(body?.members)) throw new UserError('Section introuvable');
+    // Tout est vérifié avant de se mettre à l'œuvre : clés, épisode déjà en route.
+    const story = section ? await topStory(section, profile.config, body.id) : await feedStory(profile.config, body.members, body.id);
+    const covered = coverageOf(story).slice(0, MAX_ARTICLES);
+    if (!covered.length) throw new UserError('Choisissez au moins un article');
+    const episode = startEpisode(user, profile, { kind: 'story', title: String(story.title ?? covered[0].title).slice(0, 200), articles: covered.map(({ id, title, link, source }) => ({ id, title, link, source })),
+      gather: () => Promise.all(covered.map((a) => podcastPage(profile, a))) });
+    return send(res, 200, episodeView(episode));
+  }
   // Un épisode avec les articles de la file, selon les préférences des réglages.
   if (route === 'POST /api/podcast') {
     await readBody(req, 1e3);
@@ -2160,6 +2206,7 @@ const server = http.createServer(async (req, res) => {
     if (gate === null) return send(res, 429, 'Trop de tentatives / Too many attempts', { 'Retry-After': '300' });
     if (!gate) return send(res, 401, 'Authentification requise / Authentication required', { 'WWW-Authenticate': 'Basic realm="Lookout", charset="UTF-8"' });
     if (url.pathname === '/mcp' || url.pathname.startsWith('/mcp/')) return await mcp(req, res, url);
+    if (url.pathname === '/widget') return await widget(req, res, url);
     if (url.pathname.startsWith('/api/')) {
       const lang = req.headers['x-lang'] === 'en' ? 'en' : 'fr';
       return await requestLang.run(lang, () => api(req, res, url));

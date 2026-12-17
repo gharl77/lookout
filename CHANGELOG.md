@@ -2,6 +2,20 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.23
+
+### Français
+
+- Balado d'une seule nouvelle : *Raconter en balado*, dans la couverture d'une nouvelle de *L'essentiel* ou d'un sujet des fils, prépare un épisode qui la raconte média par média.
+- Météo aux rendez-vous : un réglage de la section Agenda (éteint au départ) montre, pour un rendez-vous des trois prochains jours qui a un lieu, le temps prévu à cet endroit et à cette heure.
+- Widget iPhone : le point d'accès `/widget` (clé MCP, lecture seule) rend les titres, la météo et le prochain rendez-vous, et le script `docs/scriptable-lookout.js` en fait un widget Scriptable.
+
+### English
+
+- One-story podcast: *Tell it as a podcast*, in the coverage of a *Biggest stories* story or a subject from the feeds, prepares an episode that tells it outlet by outlet.
+- Weather at appointments: a setting of the Calendar section (off at first) shows, for an event in the next three days that has a place, the forecast there at that time.
+- iPhone widget: the `/widget` endpoint (MCP key, read-only) returns headlines, weather and the next appointment, and the `docs/scriptable-lookout.js` script makes a Scriptable widget of it.
+
 ## 2026.12.22
 
 ### Français

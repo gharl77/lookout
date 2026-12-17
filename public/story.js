@@ -5,7 +5,7 @@ import { coverageGroups, modelName } from './shared.js';
 
 /**
  * Ouvre la couverture d'une nouvelle. `on` : link(article, ...contenu) — un lien qui s'ouvre comme ailleurs dans Lookout —,
- * read(article, liste) — le lecteur, ou nul —, compare() — la comparaison par Claude, nulle sans clé Anthropic.
+ * read(article, liste) — le lecteur, ou nul —, compare() — la comparaison par Claude, nulle sans clé Anthropic —, podcast() — un épisode de balado sur la nouvelle, nul sans clé.
  */
 export function openStory(article, on) {
   const groups = coverageGroups(article), all = groups.flatMap((g) => g.articles), story = article.story ?? {};
@@ -13,6 +13,15 @@ export function openStory(article, on) {
   const reading = [...groups.map((g) => g.articles[0]), ...groups.flatMap((g) => g.articles.slice(1))];
   openDialog((close) => {
     const result = h('section', { class: 'reader-summary story-compare', hidden: true, 'aria-live': 'polite' });
+    // Un épisode de balado sur cette nouvelle : il se prépare en arrière-plan et apparaît dans Balado.
+    const cast = on.podcast && groups.length > 1 && h('button', { class: 'btn small', 'data-act': 'cast', onClick: async (e) => {
+      const button = e.currentTarget;
+      button.disabled = true;
+      try {
+        await on.podcast();
+        document.dispatchEvent(new CustomEvent('lookout:notice', { detail: t('Épisode en préparation : il apparaîtra dans Balado.') }));
+      } catch (error) { document.dispatchEvent(new CustomEvent('lookout:notice', { detail: error.message })); button.disabled = false; }
+    } }, sfIcon('headphones'), 'Raconter en balado');
     const compare = on.compare && groups.length > 1 && h('button', { class: 'btn small', 'data-act': 'compare', onClick: async (e) => {
       const button = e.currentTarget;
       button.disabled = true;
@@ -43,7 +52,7 @@ export function openStory(article, on) {
     return [
       h('h3', {}, raw(article.title)), h('p', { class: 'a-meta wrap' }, raw(facts)),
       result, list,
-      h('div', { class: 'actions' }, compare, on.read && h('button', { class: 'btn', 'data-act': 'read-all', onClick: () => on.read(reading[0], reading) }, icon('reader'), 'Tout lire ici'), h('span', { class: 'grow' }),
+      h('div', { class: 'actions' }, compare, cast, on.read && h('button', { class: 'btn', 'data-act': 'read-all', onClick: () => on.read(reading[0], reading) }, icon('reader'), 'Tout lire ici'), h('span', { class: 'grow' }),
         h('button', { class: 'btn primary', onClick: close }, 'Fermer')),
     ];
   }, { cls: 'dialog wide story', label: article.title });

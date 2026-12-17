@@ -722,7 +722,8 @@ function storyDialog(article, s) {
   if (!article.story && !topic) return;
   const body = topic ? { id: article.id, members: topic.refs } : { section: s.id, id: article.id };
   openStory(topic ? { ...article, story: topic, members: topic.members } : article, { link: articleLink, read: (a, list) => readArticle(a, null, list),
-    compare: canAskClaude() ? () => api('/api/top/coverage', { method: 'POST', body, asViewed: false }) : null });
+    compare: canAskClaude() ? () => api('/api/top/coverage', { method: 'POST', body, asViewed: false }) : null,
+    podcast: canAskClaude() ? () => api('/api/podcast/story', { method: 'POST', body, asViewed: false }) : null });
 }
 
 // --- Journal des notifications ---

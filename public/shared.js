@@ -854,7 +854,8 @@ export function coverageGroups(article) {
 const CALENDAR = { calendars: [], days: 7, showLocation: true, showEnded: false, remind: 0, view: 'list',
   canAdd: true,                            // on peut y ajouter un rendez-vous (compte CalDAV, Home Assistant)
   games: false,                            // les matchs des équipes suivies y figurent
-  leaveFrom: '', leaveMargin: 10 };        // « Partez à… » : adresse de départ, et minutes de marge
+  leaveFrom: '', leaveMargin: 10,          // « Partez à… » : adresse de départ, et minutes de marge
+  weather: false };                        // le temps prévu au lieu et à l'heure des rendez-vous des trois prochains jours
 /** Minutes d'avance offertes pour le rappel d'un rendez-vous (0 : aucun). */
 export const REMIND_CHOICES = [0, 5, 10, 15, 30, 60];
 /**
@@ -1461,6 +1462,7 @@ export function normalize(input) {
     if (!REMIND_CHOICES.includes(s.calendar.remind)) s.calendar.remind = 0;
     if (!['list', 'month'].includes(s.calendar.view)) s.calendar.view = 'list';
     texts(s.calendar, ['leaveFrom'], 200);
+    s.calendar.weather = s.calendar.weather === true;
     s.calendar.leaveMargin = [0, 5, 10, 15, 20, 30].includes(s.calendar.leaveMargin) ? s.calendar.leaveMargin : 10;
     s.calendar.calendars = (Array.isArray(s.calendar.calendars) ? s.calendar.calendars : []).filter((x) => x && typeof x === 'object').map((x) => ({ ...calendarSource(), ...x }));
     for (const c of s.calendar.calendars) {
@@ -1537,7 +1539,7 @@ export function fetchSignature(s, units) {
     : s.kind === 'sports' ? [s.sports.leagues.map((l) => [l.id, l.path, l.enabled, l.provider, l.key]), s.sports.showYesterday, s.sports.showUpcoming, s.sports.apiSportsKey,
       s.sports.showStandings, s.sports.leagues.map((l) => l.teams.map((x) => x.id)), s.sports.tv, s.sports.showGoals]
     : s.kind === 'releases' ? { ...s.releases, notifyShows: undefined }
-    : s.kind === 'calendar' ? [s.calendar.calendars.map((c) => [c.id, c.url, c.enabled, c.name, c.colorHex, ...(c.type === 'ics' ? [] : [c.type, c.user, c.password, c.home, c.only])]), s.calendar.days, s.calendar.showEnded, s.calendar.games, s.calendar.leaveFrom, s.calendar.leaveMargin]
+    : s.kind === 'calendar' ? [s.calendar.calendars.map((c) => [c.id, c.url, c.enabled, c.name, c.colorHex, ...(c.type === 'ics' ? [] : [c.type, c.user, c.password, c.home, c.only])]), s.calendar.days, s.calendar.showEnded, s.calendar.games, s.calendar.leaveFrom, s.calendar.leaveMargin, s.calendar.weather, units]
     : s.kind === 'hass' ? [s.hass.url, s.hass.token, s.hass.entities.map((e) => [e.id, e.entity, e.enabled]), s.hass.showHistory]
     : s.kind === 'standings' ? [s.standings.leagues.map((l) => [l.id, l.name, l.path, l.enabled, l.provider, l.key, l.teams.map((x) => x.id)]), s.standings.showStandings, s.standings.showLeaders, s.standings.showTeams, s.standings.upcoming, s.standings.grouping, s.maxItems]
     : s.kind === 'stocks' ? [s.stocks.symbols.map((x) => [x.id, x.symbol, x.enabled]), s.stocks.curve]

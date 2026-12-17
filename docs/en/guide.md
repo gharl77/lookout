@@ -20,6 +20,7 @@ the [administration guide](administration.md); for external services and their k
 - [Automatic rules](#automatic-rules)
 - [Email summary](#email-summary)
 - [Notifications](#notifications)
+- [iPhone widget](#iphone-widget)
 - [Assistant (MCP)](#assistant-mcp)
 - [Display mode](#display-mode)
 - [Settings](#settings)
@@ -395,6 +396,9 @@ The upcoming events of one or more calendars, grouped by day.
 - **Leave at**: give your starting address, and the time to leave is shown for events that have a place, with a notification at that
   time. These addresses are then sent to OpenStreetMap and to the routing service (TomTom if you have its key, otherwise OSRM). Without
   a starting address, nothing is sent.
+- **Weather at appointments**: for an event in the next three days that has a place, the forecast there at the time of the event ("12° ·
+  70% chance of rain"). Off at first: the place of your events is then sent to Open-Meteo and OpenStreetMap to be located. A place that
+  cannot be found, a virtual room or a web address gets no weather.
 - **Details**: a click on an event shows its time, calendar, place (on a map), description and links.
 - **Join**: an online meeting (Meet, Zoom, Teams, Webex, FaceTime, Jitsi…) is one button away, from ten minutes before it starts until
   it ends.
@@ -920,6 +924,19 @@ How quickly an article notification arrives depends on the section's interval.
 **Number of new items.** The same pane sets the number shown in the tab title (new articles) and on the Lookout icon, once added to the
 Home Screen or the Dock (notifications received since it was last opened). On iPhone, the icon only shows a number if notifications are
 allowed.
+
+**An episode on a single story.** In the coverage of a story (one from *Biggest stories*, or a subject several outlets of your feeds
+tell), *Tell it as a podcast* prepares an episode on that one story: what happened, then outlet by outlet what each adds and where they
+disagree. It shows in *Podcast* as "One story: …", like other episodes; it needs the same keys (Claude and Google voices).
+
+## iPhone widget
+
+A read-only widget with the headlines of *Biggest stories* (or of your first feed section), the weather of your first Weather section and
+the next appointment. Lookout offers the `/widget` endpoint; the free **Scriptable** app draws the widget with the script
+[docs/scriptable-lookout.js](scriptable-lookout.js). Create a key under *Settings → My account → Assistant (MCP)* (it is the same one), paste
+it in the script with the address of your Lookout, then add a Scriptable widget to the Home Screen. The key goes in the `X-Lookout-Key` header
+(or `Authorization: Bearer`), never in the address. Headlines are in your language if translation is on. For Widgy or another app:
+`GET /widget?n=5` returns a small JSON (headlines, weather, next appointment).
 
 ## Assistant (MCP)
 
