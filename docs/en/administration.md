@@ -254,7 +254,7 @@ something.
 | Image tag | Content |
 |---|---|
 | `latest` | Latest official release |
-| `2026.12.28` | A specific release |
+| `2026.12.29` | A specific release |
 | `test` | Development branch, to try things before a release |
 
 ## What the data folder holds

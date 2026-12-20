@@ -979,6 +979,10 @@ The same script makes eight widgets. Long-press a widget, *Edit Widget*, then ty
 | `podcast` | The latest ready episode |
 | `year` | The latest [Yearbook](#yearbook) moments; a tap opens its page |
 
+Headlines come from *Biggest stories*, which ranks all your feeds together: on a game night, sports can take all the room. For the
+headlines of a single page or section, add its name after the word: `headlines News`, `summary News`. For a page, the widget shows the
+stories most outlets cover among its feeds, then its latest articles.
+
 Each comes in small, medium and large, and on the Lock Screen (rectangle, line or circle): add a Scriptable widget there and choose the
 same script. Without a network, a widget shows the last data it received, with its time. Run inside Scriptable, the script offers a
 preview of each widget. The French words (`resume`, `titres`, `meteo`, `trajets`, `match`, `balado`, `annee`) work too.
@@ -990,7 +994,7 @@ score or a commute can therefore be a few minutes late.
 The key only reads this widget: it is separate from an [assistant](#assistant-mcp)'s and allows nothing else. It is only shown when it is
 created; remove it if you lose the device. For Widgy or another app: `GET /widget?n=5`, with the key in the `X-Lookout-Key` header (or
 `Authorization: Bearer`), never in the address, returns a small JSON; `show=` chooses what it holds (`news`, `weather`, `next`, `events`,
-`forecast`, `commutes`, `games`, `podcast`, `moments`, comma-separated). The script is
+`forecast`, `commutes`, `games`, `podcast`, `moments`, comma-separated) and `from=` names the page or section of the headlines. The script is
 [public/scriptable.txt](../../public/scriptable.txt).
 
 ## Assistant (MCP)

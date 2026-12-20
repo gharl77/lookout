@@ -1020,6 +1020,10 @@ Le même script fait huit widgets. Touchez longuement un widget, *Modifier le wi
 | `balado` | Le dernier épisode prêt |
 | `annee` | Les derniers moments de [L'année](#lannée) ; un toucher ouvre sa page |
 
+Les titres viennent de *L'essentiel*, qui classe tous vos fils ensemble : un soir de matchs, le sport peut y prendre toute la place.
+Pour les titres d'une seule page ou d'une seule section, ajoutez son nom après le mot : `titres Actualités`, `resume Actualités`. Pour
+une page, le widget montre les nouvelles dont le plus de médias parlent parmi ses fils, puis ses articles les plus récents.
+
 Chacun existe en petit, en moyen et en grand, et sur l'écran verrouillé (rectangle, ligne ou rond) : ajoutez-y un widget Scriptable
 et choisissez le même script. Sans réseau, un widget montre les dernières données reçues, avec leur heure. Lancé dans Scriptable, le
 script offre un aperçu de chaque widget.
@@ -1031,7 +1035,8 @@ aux quinze minutes ou plus : un pointage ou un trajet peut donc avoir quelques m
 La clé ne sert qu'à lire ce widget : elle est distincte de celle d'un [assistant](#assistant-mcp) et ne permet rien d'autre. Elle n'est
 montrée qu'à sa création ; retirez-la si vous perdez l'appareil. Pour Widgy ou une autre application : `GET /widget?n=5`, avec la clé dans
 l'en-tête `X-Lookout-Key` (ou `Authorization: Bearer`), jamais dans l'adresse, rend un petit JSON ; `show=` choisit ce qu'il contient
-(`news`, `weather`, `next`, `events`, `forecast`, `commutes`, `games`, `podcast`, `moments`, séparés par des virgules). Le script est
+(`news`, `weather`, `next`, `events`, `forecast`, `commutes`, `games`, `podcast`, `moments`, séparés par des virgules) et `from=` nomme la
+page ou la section des titres. Le script est
 [public/scriptable.txt](../../public/scriptable.txt).
 
 ## Assistant (MCP)

@@ -2,6 +2,18 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.29
+
+### Français
+
+- **Widgets pour l'iPhone** : les titres peuvent venir d'une seule page ou d'une seule section. Ajoutez son nom après le mot du widget : `titres Actualités`, `resume Actualités`. Sans nom, ils viennent toujours de *L'essentiel*, qui classe tous vos fils ensemble.
+- Sans nom, la section de titres est maintenant la première dans l'ordre de vos pages.
+
+### English
+
+- **iPhone widgets**: headlines can come from a single page or section. Add its name after the widget's word: `headlines News`, `summary News`. Without a name, they still come from *Biggest stories*, which ranks all your feeds together.
+- Without a name, the headlines section is now the first one in the order of your pages.
+
 ## 2026.12.28
 
 ### Français

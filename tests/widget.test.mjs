@@ -109,8 +109,11 @@ test('le script : le mot du champ « Parameter » choisit le widget, et ce qu’
   assert.equal(await asked('game'), 'show=games&n=4');
   assert.equal(await asked('podcast'), 'show=podcast&n=4');
   assert.equal(await asked('year', 'accessoryRectangular'), 'show=moments&n=2');
-  // Un mot inconnu : le résumé, plutôt qu'un widget vide.
-  assert.equal(await asked('nimporte'), 'show=news,weather,next&n=3');
+  // Les titres d'une page ou d'une section : son nom après le mot, ou seul (le résumé, avec ses titres).
+  assert.equal(await asked('titres Actualités'), 'show=news&n=3&from=Actualit%C3%A9s');
+  assert.equal(await asked('Headlines  Le monde '), 'show=news&n=3&from=Le%20monde');
+  assert.equal(await asked('Actualités'), 'show=news,weather,next&n=3&from=Actualit%C3%A9s');
+  assert.equal(await asked('meteo Québec'), 'show=weather,forecast&n=4');
 });
 
 test('le script : chaque widget montre ses données, dans chaque taille', async () => {
@@ -141,6 +144,8 @@ test('le script : chaque widget montre ses données, dans chaque taille', async 
 test('le script : rien à montrer se dit, sans planter', async () => {
   const said = async (parameter, answer) => (await draw(parameter, 'medium', { lang: 'fr', open: 'https://lookout.test', updatedAt: now16, ...answer })).texts.join(' | ');
   assert.match(await said('titres', { news: null, headlines: [] }), /Aucun titre/);
+  assert.match(await said('titres Inconnue', { news: null, headlines: [], notFound: true }), /Aucune page ni section « Inconnue »/);
+  assert.match(await said('Inconnue', { news: null, headlines: [], notFound: true, weather: null, next: null }), /Aucune page ni section « Inconnue »/);
   assert.match(await said('agenda', { events: [], weather: null }), /Rien à l’agenda/);
   assert.match(await said('meteo', { weather: null }), /Aucune section Météo/);
   assert.match(await said('trajets', { commutes: null }), /Aucun trajet/);
@@ -204,6 +209,13 @@ test('la route /widget : sa propre clé, qui n’ouvre rien d’autre', async (t
   assert.deepEqual(await parts('commutes,games,podcast,moments,events').then(({ commutes, games, podcast, moments, events }) => ({ commutes, games, podcast, moments, events })),
     { commutes: null, games: null, podcast: null, moments: null, events: [] });
   assert.deepEqual(Object.keys(await parts('nimporte,quoi')).sort(), ['headlines', 'lang', 'news', 'next', 'open', 'updatedAt', 'weather']);
+  // Les titres d'une page ou d'une section nommée, sans égard aux accents ni à la casse ; un nom inconnu se dit.
+  const pageName = config.pages[0].name, from = async (name) => parts(`news&from=${encodeURIComponent(name)}`);
+  assert.deepEqual((await from('média')).headlines.map((x) => x.title), ['Nouvelle numéro 1', 'Nouvelle numéro 2', 'Nouvelle numéro 3']);
+  const ofPage = await from(pageName.toUpperCase());
+  assert.deepEqual([ofPage.headlines.map((x) => x.title), ofPage.headlines[0].source, 'notFound' in ofPage], [['Nouvelle numéro 1', 'Nouvelle numéro 2', 'Nouvelle numéro 3'], 'Média', false]);
+  assert.ok(ofPage.news);
+  assert.deepEqual(await from('Page qui n’existe pas').then(({ news, headlines, notFound }) => ({ news, headlines, notFound })), { news: null, headlines: [], notFound: true });
   assert.equal((await widget({ authorization: `Bearer ${key}` })).status, 200);
   assert.equal((await widget({ 'x-lookout-key': key }, { method: 'POST' })).status, 405);
   // Chaque clé a son usage, et créer celle du widget n'a pas retiré celle de l'assistant.
@@ -215,4 +227,27 @@ test('la route /widget : sa propre clé, qui n’ouvre rien d’autre', async (t
   await post('/api/widget/key', { remove: true });
   assert.equal((await widget({ 'x-lookout-key': key })).status, 401);
   assert.equal((await rpc(mcp)).status, 200);
+});
+
+test('la route /widget : les titres d’une page ne viennent que de ses fils, les plus couverts d’abord', async (t) => {
+  const item = (title, link, minutes) => `<item><title>${title}</title><link>http://${link}</link><pubDate>${new Date(Date.now() - minutes * 60e3).toUTCString()}</pubDate></item>`;
+  const rss = (name, ...items) => ({ type: 'application/rss+xml', body: `<?xml version="1.0"?><rss version="2.0"><channel><title>${name}</title>${items.join('')}</channel></rss>` });
+  const feeds = { '/journal': rss('Journal', item('Le budget du Québec est déposé à l’Assemblée nationale', 'journal.test/1', 120), item('Une nouvelle locale sans écho', 'journal.test/2', 10)),
+    '/gazette': rss('Gazette', item('Budget du Québec déposé à l’Assemblée nationale : ce qu’il faut savoir', 'gazette.test/1', 90)), '/sport': rss('Sport', item('Victoire du Canadien 3 à 2 en prolongation', 'sport.test/1', 1)) };
+  const { ask, post, fakePort } = await startLookout(t, { answer: (req) => feeds[req.url] ?? null });
+  const config = (await ask('/api/config')).body, home = config.pages[0], source = (name) => ({ id: name, name, url: `http://127.0.0.1:${fakePort}/${name.toLowerCase()}`, enabled: true });
+  // La section des sports est la première de la liste, mais sur la seconde page.
+  const saved = await ask('/api/config?replace=1', { method: 'PUT', body: { ...config, pages: [home, { id: 'sports', name: 'Sports' }], sections: [
+    { id: 'fil-sport', kind: 'feed', title: 'Hockey', page: 'sports', colorHex: '#336699', feed: { sources: [source('Sport')] } },
+    { id: 'fil-nouvelles', kind: 'feed', title: 'Nouvelles', page: home.id, colorHex: '#336699', feed: { sources: [source('Journal'), source('Gazette')] } }] } });
+  assert.equal(saved.status, 200);
+  const key = (await post('/api/widget/key', {})).body.made;
+  const titles = async (query) => { const { body } = await ask(`/widget?show=news${query}`, { headers: { cookie: '', 'x-lookout-key': key } }); return [body.news, ...body.headlines.map((x) => (/budget/i.test(x.title) ? 'budget' : x.title.split(' ').slice(0, 3).join(' ')))]; };
+  // Sans nom : la première section de titres dans l'ordre des pages, pas dans celui de la liste.
+  assert.equal((await titles(''))[0], 'Nouvelles');
+  assert.ok(!(await titles('')).includes('Victoire du Canadien'));
+  // Une page : la nouvelle que deux médias couvrent passe avant la plus récente, une seule fois ; rien des autres pages.
+  assert.deepEqual(await titles(`&from=${encodeURIComponent(home.name)}`), [home.name, 'budget', 'Une nouvelle locale']);
+  assert.deepEqual(await titles('&from=sports'), ['Sports', 'Victoire du Canadien']);
+  assert.deepEqual(await titles('&from=hockey'), ['Hockey', 'Victoire du Canadien']);
 });

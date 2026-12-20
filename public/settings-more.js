@@ -321,6 +321,7 @@ export function moreEditors(kit) {
     openDialog((close) => [h('h3', {}, 'Un widget pour l’iPhone'),
       h('ol', { class: 'steps' }, ['Installez l’app gratuite Scriptable sur l’iPhone.', 'Ouvrez cette page sur l’iPhone et copiez le script : l’adresse et la clé y sont déjà.', 'Dans Scriptable, touchez « + », collez le script et donnez-lui un nom.', 'Sur l’écran d’accueil, ajoutez un widget Scriptable, puis choisissez ce script dans ses réglages.',
         'Pour un autre widget, écrivez l’un de ces mots dans le champ « Parameter » de ses réglages : resume, titres, agenda, meteo, trajets, match, balado, annee.',
+        'Les titres viennent de L’essentiel. Pour ceux d’une page ou d’une section, ajoutez son nom : « titres Actualités ».',
         'Le même script sert aussi à l’écran verrouillé : ajoutez-y un widget Scriptable, en rectangle, en ligne ou en rond.'].map((x) => h('li', {}, x))),
       copyRow('Adresse', address), key ? copyRow('Clé', key) : h('p', {}, 'La clé n’est montrée qu’à sa création : recréez-la si vous ne l’avez plus. En attendant, le script copié n’a pas de clé.'),
       behindPassword() && h('p', {}, 'Lookout est protégé par un mot de passe global : écrivez-le aussi dans le script, à la ligne PORTAIL.'),

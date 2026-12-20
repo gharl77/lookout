@@ -3,8 +3,10 @@
 //
 // Un script, plusieurs widgets. Touchez longuement le widget → « Modifier le widget » → Parameter, puis écrivez l'un de ces mots :
 //   resume (par défaut) · titres · agenda · meteo · trajets · match · balado · annee
+// Les titres viennent de « L'essentiel ». Pour ceux d'une page ou d'une section, ajoutez son nom : « titres Actualités ».
 // One script, several widgets: long-press the widget → Edit Widget → Parameter, then type one of:
 //   summary (default) · headlines · agenda · weather · commute · game · podcast · year
+// Headlines come from "Biggest stories". For those of one page or section, add its name: "headlines News".
 // Tailles : petit, moyen, grand, et l'écran verrouillé (rectangle, ligne, rond).
 const ADRESSE = 'https://lookout.example.com';
 const CLE = 'COLLEZ-LA-CLE-ICI';
@@ -28,9 +30,13 @@ const AUTRES_NOMS = { summary: 'resume', 'résumé': 'resume', headlines: 'titre
 const famille = config.widgetFamily ?? 'medium';
 const verrou = famille.startsWith('accessory');   // écran verrouillé : sans couleur, très peu de place
 const taille = famille === 'extraLarge' ? 'large' : verrou ? 'small' : famille;
-let genre = String(args.widgetParameter ?? '').trim().toLowerCase();
+// Le premier mot choisit le widget ; la suite, pour les titres, nomme la page ou la section d'où ils viennent.
+const [premierMot = '', ...suite] = String(args.widgetParameter ?? '').trim().split(/\s+/);
+let genre = premierMot.toLowerCase(), origine = suite.join(' ');
 genre = AUTRES_NOMS[genre] ?? genre;
-if (!GENRES[genre]) genre = 'resume';
+// Un nom seul (« Actualités ») : le résumé, avec les titres de cette page.
+if (!GENRES[genre]) { origine = [premierMot, ...suite].join(' '); genre = 'resume'; }
+if (!GENRES[genre].show.includes('news')) origine = '';
 // Lancé dans Scriptable plutôt que sur l'écran d'accueil : un aperçu du widget choisi.
 if (!config.runsInWidget) {
   const menu = new Alert();
@@ -93,10 +99,10 @@ function quand(next, maintenant, anglais) {
 }
 
 // Ce que Lookout répond est gardé : sans réseau, le widget montre les dernières données plutôt qu'une panne.
-const fichiers = FileManager.local(), copie = fichiers.joinPath(fichiers.cacheDirectory(), `lookout-${genre}.json`);
+const fichiers = FileManager.local(), copie = fichiers.joinPath(fichiers.cacheDirectory(), `lookout-${genre}${origine ? `-${origine.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : ''}.json`);
 let d = null, horsLigne = false;
 try {
-  const r = new Request(`${ADRESSE}/widget?show=${GENRES[genre].show}&n=${GENRES[genre].n[taille] ?? 4}`);
+  const r = new Request(`${ADRESSE}/widget?show=${GENRES[genre].show}&n=${GENRES[genre].n[taille] ?? 4}${origine ? `&from=${encodeURIComponent(origine)}` : ''}`);
   r.headers = { 'X-Lookout-Key': CLE, ...(PORTAIL ? { Authorization: `Basic ${Data.fromString(PORTAIL).toBase64String()}` } : {}) };
   r.timeoutInterval = 15;
   d = await r.loadJSON();
@@ -139,6 +145,7 @@ const ecarts = (w) => (w.high == null ? '' : `↑ ${w.high}°  ↓ ${w.low}°`);
 const joue = (g) => g.state !== 'scheduled';
 const pointage = (g) => (joue(g) ? `${g.away.abbreviation} ${g.away.score} – ${g.home.score} ${g.home.abbreviation}` : `${g.away.abbreviation} – ${g.home.abbreviation}`);
 const etat = (g) => (joue(g) ? g.detail : quand({ start: g.date, allDay: false }, maintenant, anglais));
+const introuvable = () => L(`Aucune page ni section « ${origine} » dans Lookout.`, `No page or section “${origine}” in Lookout.`);
 const prochain = (e) => `${quand(e, maintenant, anglais)} · ${e.title}`;
 
 // --- Écran d'accueil : un dessin par widget ---
@@ -154,6 +161,7 @@ const DESSINS = {
       texte(widget, prochain(d.next), 12, TEINTE.ambre);
       widget.addSpacer(4);
     }
+    if (d.notFound) texte(widget, introuvable(), 12, TEINTE.doux, 2);
     for (const titre of d.headlines ?? []) {
       texte(widget, titre.title, 12, TEINTE.texte, 2);
       widget.addSpacer(3);
@@ -161,7 +169,7 @@ const DESSINS = {
   },
   titres() {
     entete(d.news ?? L('Titres', 'Headlines'));
-    if (!d.headlines?.length) return vide(L('Aucun titre pour l’instant.', 'No headlines yet.'));
+    if (!d.headlines?.length) return vide(d.notFound ? introuvable() : L('Aucun titre pour l’instant.', 'No headlines yet.'));
     for (const article of d.headlines) {
       const bloc = widget.addStack();
       bloc.layoutVertically();

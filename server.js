@@ -1501,21 +1501,33 @@ async function widget(req, res, url) {
     const load = (section) => loadSection(section, config, false, true).catch(() => null);
     // Chaque widget ne demande que ce qu'il montre : seules ces sections sont chargées.
     const pick = (parts, find) => (parts.some((x) => show.has(x)) ? find() ?? null : null);
-    const news = pick(['news'], () => sections.find((s) => s.kind === 'top') ?? sections.find((s) => s.kind === 'feed' && articleSection(s) && !s.feed.youtube));
+    // Les titres : ceux de la page ou de la section nommée (« ?from=Actualités ») ; sinon L'essentiel, ou le premier fil, dans l'ordre des pages.
+    const ordered = config.pages.flatMap((p) => sections.filter((s) => s.page === p.id)), feed = (s) => s.kind === 'feed' && articleSection(s) && !s.feed.youtube;
+    const from = fold(url.searchParams.get('from') ?? '').trim().slice(0, 80), named = (name) => [name, t(name)].some((x) => fold(x).trim() === from);
+    const fromPage = from && show.has('news') ? config.pages.find((p) => named(p.name)) : null;
+    const news = pick(['news'], () => (fromPage ? null : from ? ordered.find((s) => (s.kind === 'top' || feed(s)) && named(s.title)) : ordered.find((s) => s.kind === 'top') ?? ordered.find(feed)));
     const sky = pick(['weather', 'forecast'], () => sections.find((s) => s.kind === 'weather')), agenda = pick(['next', 'events'], () => sections.find((s) => s.kind === 'calendar'));
     const roads = pick(['commutes'], () => sections.find((s) => s.kind === 'commute')), sports = pick(['games'], () => sections.find((s) => s.kind === 'sports'));
     const [newsPayload, skyPayload, agendaPayload, roadsPayload, sportsPayload] = await Promise.all([news, sky, agenda, roads, sports].map((s) => s && load(s)));
     let headlines = [];
-    if (newsPayload?.articles) {
+    const headline = (a, fallback) => ({ title: String(a.title).slice(0, 200), source: String(a.source ?? fallback).slice(0, 80), date: a.date ?? null, link: a.link ?? null });
+    if (fromPage) {
+      // Une page : les nouvelles dont le plus de médias parlent parmi ses fils à elle, puis ses articles les plus récents.
+      const mine = ordered.filter((s) => s.page === fromPage.id && feed(s)), others = sections.filter((s) => !mine.includes(s)).map((s) => s.id);
+      const ranked = mine.length ? (await fetchTop({ hours: 24, min: 2, exclude: others, notify: 0 }, config, load).catch(() => null))?.articles ?? [] : [];
+      const taken = new Set(ranked.flatMap((a) => [a.link, ...(a.members ?? []).map((m) => m.link)]));
+      const latest = (await Promise.all(mine.map(async (s) => { const payload = await load(s); return payload?.articles ? forPage(payload, s, profile, owner.id, false).articles ?? [] : []; }))).flat()
+        .filter((a) => a.title && !taken.has(a.link)).sort((a, b) => (b.date ?? 0) - (a.date ?? 0));
+      headlines = (await translatedFor(owner.id, 'top', [...ranked, ...latest].filter((a) => a.title).slice(0, wanted))).map((a) => headline(a, t(fromPage.name)));
+    } else if (newsPayload?.articles) {
       const page = forPage(newsPayload, news, profile, owner.id, false);
-      headlines = (await translatedFor(owner.id, news.kind, page.articles ?? [])).filter((a) => a.title).slice(0, wanted)
-        .map((a) => ({ title: String(a.title).slice(0, 200), source: String(a.source ?? t(news.title)).slice(0, 80), date: a.date ?? null, link: a.link ?? null }));
+      headlines = (await translatedFor(owner.id, news.kind, page.articles ?? [])).filter((a) => a.title).slice(0, wanted).map((a) => headline(a, t(news.title)));
     }
     const w = skyPayload?.weather, today = w?.days?.[0], label = (code) => (WMO_LABELS[code] ? t(WMO_LABELS[code]) : null);
     const event = (e) => ({ title: String(e.title ?? '').slice(0, 120), start: e.start, end: e.end, allDay: Boolean(e.allDay), location: String(e.location ?? '').slice(0, 120) || null });
     const next = show.has('next') ? nextEvent(agendaPayload?.events, agendaPayload?.zone, now) : null;
     const out = { updatedAt: now, lang, open: publicOrigin(req) };
-    if (show.has('news')) Object.assign(out, { news: news ? t(news.title) : null, headlines });
+    if (show.has('news')) Object.assign(out, { news: fromPage ? t(fromPage.name) : news ? t(news.title) : null, headlines, ...(from && !fromPage && !news ? { notFound: true } : {}) });
     if (show.has('weather') || show.has('forecast')) out.weather = w ? { place: sky.title ? t(sky.title) : null, temperature: Math.round(w.temperature), condition: label(w.code), code: w.code, isDay: w.isDay, high: today ? Math.round(today.high) : null, low: today ? Math.round(today.low) : null,
       units: config.general.units === 'imperial' ? 'F' : 'C',
       ...(show.has('forecast') ? { forecast: forecast(w.days, now, 5).map((d) => ({ date: d.date, high: Math.round(d.high), low: Math.round(d.low), code: d.code, condition: label(d.code), pop: Math.round(d.pop ?? 0) })) } : {}) } : null;
