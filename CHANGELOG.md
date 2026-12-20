@@ -2,6 +2,22 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.28
+
+### Français
+
+- **Widgets pour l'iPhone** : le script de Scriptable fait maintenant huit widgets, choisis par un mot dans le champ « Parameter » : `resume`, `titres`, `agenda`, `meteo`, `trajets`, `match`, `balado`, `annee`.
+- Chacun existe en petit, moyen et grand, et sur l'écran verrouillé (rectangle, ligne, rond). Les couleurs suivent le mode clair ou sombre de l'iPhone.
+- Dans un widget de titres moyen ou grand, chaque titre ouvre son article. Sans réseau, un widget montre les dernières données reçues.
+- `/widget` accepte `show=` pour ne rendre que ce qu'un widget montre ; sans lui, la réponse est celle d'avant, et un script déjà installé continue de fonctionner.
+
+### English
+
+- **iPhone widgets**: the Scriptable script now makes eight widgets, chosen by a word in the Parameter field: `summary`, `headlines`, `agenda`, `weather`, `commute`, `game`, `podcast`, `year`.
+- Each comes in small, medium and large, and on the Lock Screen (rectangle, line, circle). Colours follow the iPhone's light or dark mode.
+- In a medium or large headlines widget, each headline opens its article. Without a network, a widget shows the last data it received.
+- `/widget` accepts `show=` to return only what a widget shows; without it, the answer is the same as before, and a script already installed keeps working.
+
 ## 2026.12.27
 
 ### Français

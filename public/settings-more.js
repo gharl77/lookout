@@ -319,7 +319,9 @@ export function moreEditors(kit) {
     } catch { gadget.note = { text: t('Le script n’a pas pu être chargé. Réessayez.'), ok: false }; return render(); }
     const copy = h('button', { class: 'btn', type: 'button', 'data-act': 'copy-script', onClick: async () => { await copyText(script); copy.replaceChildren(icon('check'), document.createTextNode(` ${t('Copié')}`)); } }, icon('copy'), 'Copier le script');
     openDialog((close) => [h('h3', {}, 'Un widget pour l’iPhone'),
-      h('ol', { class: 'steps' }, ['Installez l’app gratuite Scriptable sur l’iPhone.', 'Ouvrez cette page sur l’iPhone et copiez le script : l’adresse et la clé y sont déjà.', 'Dans Scriptable, touchez « + », collez le script et donnez-lui un nom.', 'Sur l’écran d’accueil, ajoutez un widget Scriptable, puis choisissez ce script dans ses réglages.'].map((x) => h('li', {}, x))),
+      h('ol', { class: 'steps' }, ['Installez l’app gratuite Scriptable sur l’iPhone.', 'Ouvrez cette page sur l’iPhone et copiez le script : l’adresse et la clé y sont déjà.', 'Dans Scriptable, touchez « + », collez le script et donnez-lui un nom.', 'Sur l’écran d’accueil, ajoutez un widget Scriptable, puis choisissez ce script dans ses réglages.',
+        'Pour un autre widget, écrivez l’un de ces mots dans le champ « Parameter » de ses réglages : resume, titres, agenda, meteo, trajets, match, balado, annee.',
+        'Le même script sert aussi à l’écran verrouillé : ajoutez-y un widget Scriptable, en rectangle, en ligne ou en rond.'].map((x) => h('li', {}, x))),
       copyRow('Adresse', address), key ? copyRow('Clé', key) : h('p', {}, 'La clé n’est montrée qu’à sa création : recréez-la si vous ne l’avez plus. En attendant, le script copié n’a pas de clé.'),
       behindPassword() && h('p', {}, 'Lookout est protégé par un mot de passe global : écrivez-le aussi dans le script, à la ligne PORTAIL.'),
       h('p', {}, 'L’iPhone doit pouvoir joindre cette adresse. La clé ne permet que de lire quelques titres, la météo et le prochain rendez-vous. Retirez-la ici si vous perdez l’appareil.'),

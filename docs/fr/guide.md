@@ -1006,12 +1006,32 @@ première section Météo et le prochain rendez-vous, sur l'écran d'accueil, pa
 2. *Clé du widget → Créer* ouvre la marche à suivre ; *Copier le script* donne le script avec l'adresse et la clé déjà remplies ;
 3. collez-le dans un nouveau script de Scriptable, ajoutez un widget Scriptable à l'écran d'accueil et choisissez ce script.
 
+Le même script fait huit widgets. Touchez longuement un widget, *Modifier le widget*, puis écrivez l'un de ces mots dans le champ
+*Parameter* :
+
+| Mot | Ce que le widget montre |
+| --- | --- |
+| `resume` (ou rien) | La météo, le prochain rendez-vous et les titres |
+| `titres` | Les titres ; en moyen ou en grand, chaque titre ouvre son article |
+| `agenda` | Les prochains rendez-vous, avec la température |
+| `meteo` | Le temps qu'il fait et les cinq prochains jours |
+| `trajets` | Vos trajets, en minutes |
+| `match` | Le match en cours de vos équipes, sinon le prochain ou le dernier |
+| `balado` | Le dernier épisode prêt |
+| `annee` | Les derniers moments de [L'année](#lannée) ; un toucher ouvre sa page |
+
+Chacun existe en petit, en moyen et en grand, et sur l'écran verrouillé (rectangle, ligne ou rond) : ajoutez-y un widget Scriptable
+et choisissez le même script. Sans réseau, un widget montre les dernières données reçues, avec leur heure. Lancé dans Scriptable, le
+script offre un aperçu de chaque widget.
+
 L'iPhone doit pouvoir joindre l'adresse de Lookout. Si un mot de passe global protège Lookout, écrivez-le dans le script, à la ligne
-`PORTAIL`. Un rendez-vous qui n'est pas aujourd'hui est montré avec son jour.
+`PORTAIL`. Un rendez-vous qui n'est pas aujourd'hui est montré avec son jour. iOS décide du moment où un widget se met à jour, souvent
+aux quinze minutes ou plus : un pointage ou un trajet peut donc avoir quelques minutes de retard.
 
 La clé ne sert qu'à lire ce widget : elle est distincte de celle d'un [assistant](#assistant-mcp) et ne permet rien d'autre. Elle n'est
 montrée qu'à sa création ; retirez-la si vous perdez l'appareil. Pour Widgy ou une autre application : `GET /widget?n=5`, avec la clé dans
-l'en-tête `X-Lookout-Key` (ou `Authorization: Bearer`), jamais dans l'adresse, rend un petit JSON. Le script est
+l'en-tête `X-Lookout-Key` (ou `Authorization: Bearer`), jamais dans l'adresse, rend un petit JSON ; `show=` choisit ce qu'il contient
+(`news`, `weather`, `next`, `events`, `forecast`, `commutes`, `games`, `podcast`, `moments`, séparés par des virgules). Le script est
 [public/scriptable.txt](../../public/scriptable.txt).
 
 ## Assistant (MCP)

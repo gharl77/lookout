@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { nextEvent } from '../lib/widget.js';
+import { nextEvent, upcoming, forecast, gamesFor, commutes, partsOf } from '../lib/widget.js';
 import { startLookout } from './fixtures/serveur.mjs';
 
 const ZONE = 'America/Toronto', at = (text) => Date.parse(text);
@@ -22,18 +22,42 @@ test('le prochain rendez-vous : ni fini, ni un match, et pas caché par une jour
   assert.equal(nextEvent(undefined, undefined, noon), null);
 });
 
+test('ce que les widgets reçoivent : rendez-vous à venir, jours de prévision, matchs dans l’ordre utile, trajets en minutes', () => {
+  const noon = at('2026-12-16T17:00:00Z'), hour = 3600e3;
+  const events = [timed('Fini', '2026-12-16T13:00:00Z', '2026-12-16T14:00:00Z'), whole('Congé', '2026-12-16', '2026-12-17'), { ...timed('Match', '2026-12-16T19:00:00Z', '2026-12-16T22:00:00Z'), game: true },
+    timed('Dentiste', '2026-12-16T19:00:00Z', '2026-12-16T20:00:00Z'), timed('Réunion', '2026-12-17T14:00:00Z', '2026-12-17T15:00:00Z')];
+  assert.deepEqual(upcoming(events, ZONE, noon, 2).map((e) => e.title), ['Congé', 'Dentiste']);
+  assert.deepEqual(upcoming(undefined, undefined, noon), []);
+  // La météo garde la veille : la prévision commence aujourd'hui.
+  const days = [-1, 0, 1, 2].map((i) => ({ date: at('2026-12-16T05:00:00Z') + i * 24 * hour, high: i }));
+  assert.deepEqual(forecast(days, noon, 2).map((d) => d.high), [0, 1]);
+  const game = (state, offset, name) => ({ league: 'LNH', state, detail: state, date: noon + offset * hour, away: { abbreviation: name, name, score: 1 }, home: { abbreviation: 'MTL', name: 'Canadiens', score: 2 }, link: null });
+  const games = [game('final', -30, 'Avant-hier'), game('final', -20, 'Hier'), game('scheduled', 30, 'Demain'), game('scheduled', 6, 'Ce soir'), game('live', -1, 'En cours'), game('other', 2, 'Reporté'), { state: 'live' }];
+  assert.deepEqual(gamesFor(games, noon, 4).map((g) => g.away.abbreviation.slice(0, 6)), ['En cou', 'Ce soi', 'Demain', 'Hier']);
+  assert.deepEqual(gamesFor(games, noon, 1)[0].away, { abbreviation: 'En cou', name: 'En cours', score: '1' });
+  assert.deepEqual(gamesFor(undefined), []);
+  assert.deepEqual(commutes([{ name: 'Bureau', duration: 1130, distance: 21400, via: 'A-40', error: null }, { name: 'Maison', duration: 0, distance: 0, via: '', error: 'Clé refusée' }]),
+    [{ name: 'Bureau', minutes: 19, km: 21, via: 'A-40', error: null }, { name: 'Maison', minutes: null, km: null, via: null, error: 'Clé refusée' }]);
+  assert.deepEqual([...partsOf('games, Podcast,nimporte')], ['games', 'podcast']);
+  assert.deepEqual([...partsOf(null)], ['news', 'weather', 'next']);
+});
+
 const SCRIPT = fs.readFileSync(new URL('../public/scriptable.txt', import.meta.url), 'utf8');
-/** Exécute le script avec de faux objets de Scriptable. Renvoie { texts, request, widget }. */
-async function runScript(answer, { now, script = SCRIPT, family = 'medium' }) {
-  const texts = [], asked = {};
-  class Block { addText(text) { texts.push(text); return {}; } addStack() { return new Block(); } addSpacer() {} centerAlignContent() {} setPadding() {} }
+/** Exécute le script avec de faux objets de Scriptable. Renvoie { texts, asked, shown, files }. `files` : ce que l'iPhone a gardé. */
+async function runScript(answer, { now, script = SCRIPT, family = 'medium', parameter = null, files = new Map() }) {
+  const texts = [], asked = {}, symbols = [], links = [];
+  // Un bloc accepte tout ce que Scriptable offre (addSpacer, layoutVertically…) ; seuls les textes et les images sont notés.
+  const block = () => new Proxy({}, { get: (own, name) => (name in own ? own[name] : name === 'addText' ? (text) => { texts.push(text); return block(); } : name === 'addStack' ? block
+    : name === 'addImage' ? (image) => { symbols.push(image); return {}; } : typeof name === 'symbol' || name === 'then' ? undefined : () => {}), set: (own, name, value) => { own[name] = value; if (name === 'url') links.push(value); return true; } });
   class FakeDate extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } }
   class Request { constructor(url) { asked.url = url; } async loadJSON() { asked.headers = this.headers; if (answer instanceof Error) throw answer; return answer; } }
   let shown = null;
-  const context = { config: { widgetFamily: family, runsInWidget: true }, ListWidget: Block, Color: class {}, Font: { systemFont() {} }, Request, Date: FakeDate,
+  const context = { config: { widgetFamily: family, runsInWidget: true }, args: { widgetParameter: parameter }, ListWidget: function ListWidget() { return block(); }, Color: class { static dynamic() { return {}; } }, Request, Date: FakeDate, JSON,
+    Font: { systemFont() {}, semiboldSystemFont() {} }, SFSymbol: { named: (name) => ({ image: name }) }, Size: class {},
+    FileManager: { local: () => ({ cacheDirectory: () => '/cache', joinPath: (a, b) => `${a}/${b}`, fileExists: (path) => files.has(path), readString: (path) => files.get(path), writeString: (path, text) => files.set(path, text) }) },
     Data: { fromString: (text) => ({ toBase64String: () => Buffer.from(text).toString('base64') }) }, Script: { setWidget(w) { shown = w; }, complete() {} } };
   await vm.runInNewContext(`(async () => {${script}\n})()`, context);
-  return { texts, asked, shown };
+  return { texts, asked, shown, symbols, links, files };
 }
 const local = (...parts) => new Date(...parts).getTime();   // l'iPhone raisonne à son heure
 const reply = (next, lang = 'fr') => ({ lang, open: 'https://lookout.test', headlines: [{ title: 'Une nouvelle' }], weather: { temperature: 3, condition: 'Couvert', high: 5, low: -2 }, next });
@@ -54,11 +78,109 @@ test('le script : le jour du rendez-vous est dit quand ce n’est pas aujourd’
 test('le script : clé dans l’en-tête, portail facultatif, panne dite', async () => {
   const now = local(2026, 11, 16, 9, 0), filled = SCRIPT.replace(/^const CLE = .*$/m, "const CLE = 'ma-cle';").replace(/^const PORTAIL = .*$/m, "const PORTAIL = 'a:b';");
   const { asked, texts, shown } = await runScript(reply(null), { now, script: filled, family: 'large' });
-  assert.equal(asked.url, 'https://lookout.example.com/widget?n=7');
+  assert.equal(asked.url, 'https://lookout.example.com/widget?show=news,weather,next&n=7');
   assert.deepEqual({ ...asked.headers }, { 'X-Lookout-Key': 'ma-cle', Authorization: `Basic ${Buffer.from('a:b').toString('base64')}` });
   assert.ok(texts.includes('Une nouvelle') && shown);
   assert.ok((await runScript(new Error('réseau'), { now })).texts.some((x) => /ne répond pas/.test(x)));
   assert.ok((await runScript({ error: 'Clé inconnue / Unknown key' }, { now })).texts.includes('Clé inconnue / Unknown key'));
+});
+
+const FULL = { lang: 'fr', open: 'https://lookout.test', updatedAt: local(2026, 11, 16, 8, 0), news: 'L’essentiel',
+  headlines: [{ title: 'Une nouvelle', source: 'Média', date: local(2026, 11, 16, 8, 30), link: 'https://media.test/1' }, { title: 'Une autre', source: 'Journal', date: null, link: null }],
+  weather: { place: 'Québec', temperature: -3, condition: 'Neige', code: 73, isDay: true, high: -1, low: -9, units: 'C',
+    forecast: [0, 1, 2, 3, 4].map((i) => ({ date: local(2026, 11, 16 + i), high: -1 - i, low: -9 - i, code: i ? 3 : 73, condition: i ? 'Couvert' : 'Neige', pop: 40 })) },
+  next: { title: 'Dentiste', start: local(2026, 11, 16, 14, 30), allDay: false },
+  events: [{ title: 'Dentiste', start: local(2026, 11, 16, 14, 30), allDay: false, location: 'Clinique' }, { title: 'Réunion', start: local(2026, 11, 17, 10, 0), allDay: false, location: null }],
+  commutes: { title: 'Trajets', routes: [{ name: 'Maison vers Bureau', minutes: 19, km: 21, via: 'A-40', error: null }, { name: 'Bureau vers Maison', minutes: null, km: null, via: null, error: 'Clé refusée' }] },
+  games: [{ league: 'LNH', state: 'live', detail: '11:37 - 3e', date: local(2026, 11, 16, 8, 0), away: { abbreviation: 'MTL', score: '3' }, home: { abbreviation: 'MIN', score: '2' } },
+    { league: 'LNH', state: 'scheduled', detail: '', date: local(2026, 11, 17, 19, 0), away: { abbreviation: 'TOR', score: '' }, home: { abbreviation: 'MTL', score: '' } }],
+  podcast: { title: 'Le balado du jour', date: local(2026, 11, 16, 6, 0), minutes: 12 },
+  moments: [{ date: '2026-12-14', category: 'Québec', title: 'Une tempête paralyse la région' }] };
+const now16 = local(2026, 11, 16, 9, 0);
+const draw = (parameter, family = 'medium', answer = FULL, extra = {}) => runScript(answer, { now: now16, parameter, family, ...extra });
+
+test('le script : le mot du champ « Parameter » choisit le widget, et ce qu’il demande à Lookout', async () => {
+  const asked = async (parameter, family) => (await draw(parameter, family)).asked.url.split('?')[1];
+  assert.equal(await asked(null), 'show=news,weather,next&n=3');
+  assert.equal(await asked('titres', 'large'), 'show=news&n=6');
+  assert.equal(await asked(' Agenda ', 'small'), 'show=events,weather&n=3');
+  assert.equal(await asked('météo'), 'show=weather,forecast&n=4');
+  assert.equal(await asked('commute'), 'show=commutes&n=4');
+  assert.equal(await asked('game'), 'show=games&n=4');
+  assert.equal(await asked('podcast'), 'show=podcast&n=4');
+  assert.equal(await asked('year', 'accessoryRectangular'), 'show=moments&n=2');
+  // Un mot inconnu : le résumé, plutôt qu'un widget vide.
+  assert.equal(await asked('nimporte'), 'show=news,weather,next&n=3');
+});
+
+test('le script : chaque widget montre ses données, dans chaque taille', async () => {
+  const has = async (parameter, family, ...wanted) => { const { texts } = await draw(parameter, family); for (const x of wanted) assert.ok(texts.some((text) => (x instanceof RegExp ? x.test(text) : text === x)), `${parameter} ${family} : ${x} absent de ${JSON.stringify(texts)}`); return texts; };
+  await has('titres', 'medium', 'L’ESSENTIEL', 'Une nouvelle', 'Une autre');
+  await has('titres', 'large', 'Média · 30 min', 'Journal');
+  // Moyen ou grand : chaque titre ouvre son article ; petit : le widget n'a qu'une destination.
+  assert.ok((await draw('titres', 'medium')).links.includes('https://media.test/1'));
+  assert.deepEqual((await draw('titres', 'small')).links, ['https://lookout.test']);
+  await has('agenda', 'medium', 'AGENDA', '-3°', /^14\D+30$/, 'Dentiste', /^Demain 10/, 'Réunion');
+  await has('agenda', 'large', 'Clinique');
+  await has('meteo', 'small', '-3°', 'Neige', '↑ -1°  ↓ -9°', 'Québec');
+  const week = await has('meteo', 'medium', 'Auj.', 'jeu', '-2°', '-13°');
+  assert.equal(week.filter((x) => /^(Auj\.|jeu|ven|sam|dim)$/.test(x)).length, 5);
+  await has('meteo', 'large', 'Auj. · Neige', 'jeu · Couvert', '-3° / -11°');
+  assert.deepEqual((await draw('meteo', 'medium')).symbols.slice(0, 3), ['cloud.snow.fill', 'cloud.snow.fill', 'cloud.fill']);
+  await has('trajets', 'medium', 'TRAJETS', 'Maison vers Bureau', '21 km · par A-40', '19 min', 'Bureau vers Maison', 'Clé refusée', '—');
+  await has('trajets', 'small', 'Maison vers Bureau', '19 min');
+  await has('match', 'medium', 'LNH', 'MTL 3 – 2 MIN', '11:37 - 3e', /^TOR – MTL · Demain 19/);
+  assert.deepEqual((await has('match', 'small', 'MTL', '3', 'MIN', '2')).filter((x) => /TOR/.test(x)), []);
+  await has('balado', 'medium', 'BALADO', 'Le balado du jour', 'Aujourd’hui · 12 min');
+  await has('annee', 'medium', 'L’ANNÉE', /^14 déc\.? · Québec$/, 'Une tempête paralyse la région');
+  assert.deepEqual((await draw('annee')).links, ['https://lookout.test/#annee']);
+  // En anglais, les mots du script suivent la langue du profil.
+  assert.ok((await draw('podcast', 'medium', { ...FULL, lang: 'en' })).texts.includes('Today · 12 min'));
+});
+
+test('le script : rien à montrer se dit, sans planter', async () => {
+  const said = async (parameter, answer) => (await draw(parameter, 'medium', { lang: 'fr', open: 'https://lookout.test', updatedAt: now16, ...answer })).texts.join(' | ');
+  assert.match(await said('titres', { news: null, headlines: [] }), /Aucun titre/);
+  assert.match(await said('agenda', { events: [], weather: null }), /Rien à l’agenda/);
+  assert.match(await said('meteo', { weather: null }), /Aucune section Météo/);
+  assert.match(await said('trajets', { commutes: null }), /Aucun trajet/);
+  assert.match(await said('match', { games: null }), /Aucune section Sports/);
+  assert.match(await said('match', { games: [] }), /Aucun match ces jours-ci/);
+  assert.match(await said('balado', { podcast: null }), /Aucun épisode prêt/);
+  assert.match(await said('annee', { moments: null }), /n’est pas activée/);
+  assert.match(await said('annee', { moments: [] }), /Aucun moment noté/);
+});
+
+test('le script : l’écran verrouillé tient en une ligne, trois lignes ou un rond', async () => {
+  const lock = async (parameter, family) => (await draw(parameter, family)).texts;
+  assert.deepEqual(await lock('trajets', 'accessoryInline'), ['Maison vers Bureau · 19 min']);
+  assert.deepEqual(await lock('trajets', 'accessoryCircular'), ['19', 'min']);
+  assert.deepEqual(await lock('trajets', 'accessoryRectangular'), ['Maison vers Bureau', '19 min']);
+  assert.deepEqual(await lock('match', 'accessoryInline'), ['MTL 3 – 2 MIN · 11:37 - 3e']);
+  assert.deepEqual(await lock('match', 'accessoryCircular'), ['3–2', 'MTL']);
+  assert.deepEqual(await lock('meteo', 'accessoryRectangular'), ['-3° Neige', '↑ -1°  ↓ -9°', 'Québec']);
+  assert.deepEqual(await lock('meteo', 'accessoryCircular'), ['-3°']);
+  assert.deepEqual(await lock('titres', 'accessoryInline'), ['Une nouvelle']);
+  assert.deepEqual(await lock('titres', 'accessoryRectangular'), ['L’essentiel', 'Une nouvelle', 'Une autre']);
+  assert.equal((await lock('agenda', 'accessoryRectangular'))[1], 'Dentiste');
+  assert.match((await lock(null, 'accessoryInline'))[0], /^-3° Neige · 14\D+30 · Dentiste$/);
+  assert.deepEqual(await lock('annee', 'accessoryInline'), ['Une tempête paralyse la région']);
+  // Sans valeur à mettre dans le rond : le symbole du widget.
+  const round = await draw('balado', 'accessoryCircular');
+  assert.deepEqual([round.texts, round.symbols], [[], ['headphones']]);
+});
+
+test('le script : sans réseau, les dernières données reçues, et l’heure où elles l’ont été', async () => {
+  const files = new Map();
+  await draw('trajets', 'medium', FULL, { files });
+  assert.deepEqual([...files.keys()], ['/cache/lookout-trajets.json']);
+  const { texts } = await draw('trajets', 'medium', new Error('réseau'), { files });
+  assert.ok(texts.includes('19 min') && texts.some((x) => /^Hors ligne · Aujourd’hui 0?8/.test(x)), JSON.stringify(texts));
+  // Chaque widget a sa copie : celle des trajets ne sert pas aux titres.
+  assert.ok((await draw('titres', 'medium', new Error('réseau'), { files })).texts.some((x) => /ne répond pas/.test(x)));
+  // Une réponse d'erreur (clé retirée) n'écrase pas la copie.
+  await draw('trajets', 'medium', { error: 'Clé inconnue / Unknown key' }, { files });
+  assert.match(files.get('/cache/lookout-trajets.json'), /Maison vers Bureau/);
 });
 
 test('la route /widget : sa propre clé, qui n’ouvre rien d’autre', async (t) => {
@@ -75,6 +197,13 @@ test('la route /widget : sa propre clé, qui n’ouvre rien d’autre', async (t
   assert.equal(status, 200);
   assert.deepEqual(body.headlines.map((x) => x.title), ['Nouvelle numéro 1', 'Nouvelle numéro 2']);
   assert.deepEqual([body.weather, body.next], [null, null]);
+  // Chaque widget ne reçoit que ce qu'il demande ; sans rien demander, la réponse d'avant.
+  assert.deepEqual(Object.keys(body).sort(), ['headlines', 'lang', 'news', 'next', 'open', 'updatedAt', 'weather']);
+  const parts = async (show) => (await ask(`/widget?show=${show}`, { headers: { cookie: '', 'x-lookout-key': key } })).body;
+  assert.deepEqual(Object.keys(await parts('commutes,games')).sort(), ['commutes', 'games', 'lang', 'open', 'updatedAt']);
+  assert.deepEqual(await parts('commutes,games,podcast,moments,events').then(({ commutes, games, podcast, moments, events }) => ({ commutes, games, podcast, moments, events })),
+    { commutes: null, games: null, podcast: null, moments: null, events: [] });
+  assert.deepEqual(Object.keys(await parts('nimporte,quoi')).sort(), ['headlines', 'lang', 'news', 'next', 'open', 'updatedAt', 'weather']);
   assert.equal((await widget({ authorization: `Bearer ${key}` })).status, 200);
   assert.equal((await widget({ 'x-lookout-key': key }, { method: 'POST' })).status, 405);
   // Chaque clé a son usage, et créer celle du widget n'a pas retiré celle de l'assistant.

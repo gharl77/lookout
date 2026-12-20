@@ -57,7 +57,7 @@ import { Podcasts, VOICES, MAX_ARTICLES, hostsFor, speakAll, speakLine, mp3Part,
 import { collectEdition, renderEmail, dayKey, LOGO_CID } from './lib/edition.js';
 import { sendMail, checkAddress } from './lib/mail.js';
 import { buildEpub, xml as xmlSafe } from './lib/epub.js';
-import { nextEvent } from './lib/widget.js';
+import { nextEvent, upcoming, forecast, gamesFor, commutes, partsOf } from './lib/widget.js';
 import { fetchHass, searchHass, callHass, cameraImage, hassCalendars, writableCalendars, addHassEvent } from './lib/hass.js';
 import { fetchStocks, searchSymbols } from './lib/stocks.js';
 import { fetchLinks, siteIcon } from './lib/links.js';
@@ -1495,26 +1495,44 @@ async function widget(req, res, url) {
     return send(res, 401, { error: 'Clé inconnue / Unknown key' }, { 'WWW-Authenticate': 'Bearer realm="Lookout"' });
   }
   const profile = accounts.profile(owner.id), config = profile.config, lang = accounts.languageOf(owner, config);
-  const wanted = Math.min(8, Math.max(1, Math.round(Number(url.searchParams.get('n'))) || 5));
+  const wanted = Math.min(8, Math.max(1, Math.round(Number(url.searchParams.get('n'))) || 5)), show = partsOf(url.searchParams.get('show'));
   return requestLang.run(lang, async () => {
     const sections = config.sections.filter((s) => s.enabled !== false), now = Date.now();
     const load = (section) => loadSection(section, config, false, true).catch(() => null);
-    const news = sections.find((s) => s.kind === 'top') ?? sections.find((s) => s.kind === 'feed' && articleSection(s) && !s.feed.youtube);
-    const sky = sections.find((s) => s.kind === 'weather'), agenda = sections.find((s) => s.kind === 'calendar');
-    const [newsPayload, skyPayload, agendaPayload] = await Promise.all([news && load(news), sky && load(sky), agenda && load(agenda)]);
+    // Chaque widget ne demande que ce qu'il montre : seules ces sections sont chargées.
+    const pick = (parts, find) => (parts.some((x) => show.has(x)) ? find() ?? null : null);
+    const news = pick(['news'], () => sections.find((s) => s.kind === 'top') ?? sections.find((s) => s.kind === 'feed' && articleSection(s) && !s.feed.youtube));
+    const sky = pick(['weather', 'forecast'], () => sections.find((s) => s.kind === 'weather')), agenda = pick(['next', 'events'], () => sections.find((s) => s.kind === 'calendar'));
+    const roads = pick(['commutes'], () => sections.find((s) => s.kind === 'commute')), sports = pick(['games'], () => sections.find((s) => s.kind === 'sports'));
+    const [newsPayload, skyPayload, agendaPayload, roadsPayload, sportsPayload] = await Promise.all([news, sky, agenda, roads, sports].map((s) => s && load(s)));
     let headlines = [];
     if (newsPayload?.articles) {
       const page = forPage(newsPayload, news, profile, owner.id, false);
       headlines = (await translatedFor(owner.id, news.kind, page.articles ?? [])).filter((a) => a.title).slice(0, wanted)
         .map((a) => ({ title: String(a.title).slice(0, 200), source: String(a.source ?? t(news.title)).slice(0, 80), date: a.date ?? null, link: a.link ?? null }));
     }
-    const w = skyPayload?.weather, today = w?.days?.[0];
-    const next = nextEvent(agendaPayload?.events, agendaPayload?.zone, now);
-    return send(res, 200, {
-      updatedAt: now, lang, open: publicOrigin(req), news: news ? t(news.title) : null, headlines,
-      weather: w ? { place: sky.title ? t(sky.title) : null, temperature: Math.round(w.temperature), condition: WMO_LABELS[w.code] ? t(WMO_LABELS[w.code]) : null, code: w.code, isDay: w.isDay, high: today ? Math.round(today.high) : null, low: today ? Math.round(today.low) : null,
-        units: config.general.units === 'imperial' ? 'F' : 'C' } : null,
-      next: next ? { title: String(next.title ?? '').slice(0, 120), start: next.start, end: next.end, allDay: Boolean(next.allDay), location: String(next.location ?? '').slice(0, 120) || null } : null });
+    const w = skyPayload?.weather, today = w?.days?.[0], label = (code) => (WMO_LABELS[code] ? t(WMO_LABELS[code]) : null);
+    const event = (e) => ({ title: String(e.title ?? '').slice(0, 120), start: e.start, end: e.end, allDay: Boolean(e.allDay), location: String(e.location ?? '').slice(0, 120) || null });
+    const next = show.has('next') ? nextEvent(agendaPayload?.events, agendaPayload?.zone, now) : null;
+    const out = { updatedAt: now, lang, open: publicOrigin(req) };
+    if (show.has('news')) Object.assign(out, { news: news ? t(news.title) : null, headlines });
+    if (show.has('weather') || show.has('forecast')) out.weather = w ? { place: sky.title ? t(sky.title) : null, temperature: Math.round(w.temperature), condition: label(w.code), code: w.code, isDay: w.isDay, high: today ? Math.round(today.high) : null, low: today ? Math.round(today.low) : null,
+      units: config.general.units === 'imperial' ? 'F' : 'C',
+      ...(show.has('forecast') ? { forecast: forecast(w.days, now, 5).map((d) => ({ date: d.date, high: Math.round(d.high), low: Math.round(d.low), code: d.code, condition: label(d.code), pop: Math.round(d.pop ?? 0) })) } : {}) } : null;
+    if (show.has('next')) out.next = next ? event(next) : null;
+    if (show.has('events')) out.events = upcoming(agendaPayload?.events, agendaPayload?.zone, now, wanted).map(event);
+    if (show.has('commutes')) out.commutes = roads ? { title: t(roads.title), routes: commutes(roadsPayload?.routes) } : null;
+    if (show.has('games')) out.games = sports ? gamesFor(sportsPayload?.games, now) : null;
+    if (show.has('podcast')) {
+      const episode = podcasts.list(owner.id).find((e) => e.status === 'ready');
+      out.podcast = episode ? { title: String(episodeView(episode).title ?? '').slice(0, 160), date: episode.createdAt, minutes: episode.seconds ? Math.max(1, Math.round(episode.seconds / 60)) : null } : null;
+    }
+    if (show.has('moments')) {
+      // Les moments les plus récents : ceux des derniers mois notés.
+      const list = config.year?.enabled ? archive.months(owner.id).slice(-3).flatMap((m) => archive.month(owner.id, m).moments) : null;
+      out.moments = list ? list.sort((a, b) => b.date.localeCompare(a.date)).slice(0, wanted).map((m) => ({ date: m.date, category: m.category ? t(m.category) : null, title: String(m.title).slice(0, 200) })) : null;
+    }
+    return send(res, 200, out);
   });
 }
 

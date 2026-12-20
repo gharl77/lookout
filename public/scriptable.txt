@@ -1,22 +1,82 @@
-// Lookout : widget pour l'app Scriptable (iPhone, iPad). Titres, météo et prochain rendez-vous, en lecture seule.
+// Lookout : widgets pour l'app Scriptable (iPhone, iPad), en lecture seule.
 // Lookout → Réglages → Mon compte → Widget pour l'iPhone : « Copier le script » le donne avec l'adresse et la clé déjà remplies.
+//
+// Un script, plusieurs widgets. Touchez longuement le widget → « Modifier le widget » → Parameter, puis écrivez l'un de ces mots :
+//   resume (par défaut) · titres · agenda · meteo · trajets · match · balado · annee
+// One script, several widgets: long-press the widget → Edit Widget → Parameter, then type one of:
+//   summary (default) · headlines · agenda · weather · commute · game · podcast · year
+// Tailles : petit, moyen, grand, et l'écran verrouillé (rectangle, ligne, rond).
 const ADRESSE = 'https://lookout.example.com';
 const CLE = 'COLLEZ-LA-CLE-ICI';
 // Seulement si Lookout est protégé par un mot de passe global : 'utilisateur:mot de passe'.
 const PORTAIL = '';
 
+// Chaque widget : ce qu'il demande à Lookout, et combien de lignes selon sa taille.
+const GENRES = {
+  resume: { show: 'news,weather,next', n: { small: 2, medium: 3, large: 7 }, icone: 'square.grid.2x2.fill' },
+  titres: { show: 'news', n: { small: 3, medium: 3, large: 6 }, icone: 'newspaper.fill' },
+  agenda: { show: 'events,weather', n: { small: 3, medium: 3, large: 6 }, icone: 'calendar' },
+  meteo: { show: 'weather,forecast', n: {}, icone: 'cloud.sun.fill' },
+  trajets: { show: 'commutes', n: {}, icone: 'car.fill' },
+  match: { show: 'games', n: {}, icone: 'sportscourt.fill' },
+  balado: { show: 'podcast', n: {}, icone: 'headphones' },
+  annee: { show: 'moments', n: { small: 2, medium: 2, large: 6 }, icone: 'calendar.badge.clock' },
+};
+const AUTRES_NOMS = { summary: 'resume', 'résumé': 'resume', headlines: 'titres', news: 'titres', calendar: 'agenda', weather: 'meteo', 'météo': 'meteo', commute: 'trajets', trajet: 'trajets',
+  game: 'match', games: 'match', matchs: 'match', sports: 'match', podcast: 'balado', year: 'annee', yearbook: 'annee', 'année': 'annee' };
+
 const famille = config.widgetFamily ?? 'medium';
-const TITRES = famille === 'small' ? 2 : famille === 'large' ? 7 : 3;
+const verrou = famille.startsWith('accessory');   // écran verrouillé : sans couleur, très peu de place
+const taille = famille === 'extraLarge' ? 'large' : verrou ? 'small' : famille;
+let genre = String(args.widgetParameter ?? '').trim().toLowerCase();
+genre = AUTRES_NOMS[genre] ?? genre;
+if (!GENRES[genre]) genre = 'resume';
+// Lancé dans Scriptable plutôt que sur l'écran d'accueil : un aperçu du widget choisi.
+if (!config.runsInWidget) {
+  const menu = new Alert();
+  menu.title = 'Lookout';
+  menu.message = 'Aperçu / Preview';
+  for (const nom of Object.keys(GENRES)) menu.addAction(nom);
+  menu.addCancelAction('Annuler / Cancel');
+  const choix = await menu.presentSheet();
+  if (choix >= 0) genre = Object.keys(GENRES)[choix];
+}
+
 const widget = new ListWidget();
-widget.backgroundColor = new Color('#111827');
-widget.setPadding(12, 14, 12, 14);
-const texte = (parent, contenu, taille, couleur = '#F3F4F6', lignes = 1) => {
+const deuxTons = (clair, sombre) => Color.dynamic(new Color(clair), new Color(sombre));
+const TEINTE = { fond: deuxTons('#FFFFFF', '#111827'), texte: deuxTons('#111827', '#F3F4F6'), doux: deuxTons('#6B7280', '#9CA3AF'), bleu: deuxTons('#2563EB', '#93C5FD'),
+  ambre: deuxTons('#B45309', '#FBBF24'), rouge: deuxTons('#B91C1C', '#FCA5A5') };
+if (!verrou) {
+  widget.backgroundColor = TEINTE.fond;
+  widget.setPadding(12, 14, 12, 14);
+}
+function texte(parent, contenu, corps, couleur = TEINTE.texte, lignes = 1, gras = false) {
   const t = parent.addText(String(contenu));
-  t.font = Font.systemFont(taille);
-  t.textColor = new Color(couleur);
+  t.font = gras ? Font.semiboldSystemFont(corps) : Font.systemFont(corps);
+  if (!verrou) t.textColor = couleur;
   t.lineLimit = lignes;
   return t;
-};
+}
+function symbole(parent, nom, cote, couleur = TEINTE.doux) {
+  const dessin = SFSymbol.named(nom);
+  if (!dessin) return null;
+  const image = parent.addImage(dessin.image);
+  image.imageSize = new Size(cote, cote);
+  if (!verrou) image.tintColor = couleur;
+  return image;
+}
+/** Première ligne d'un widget : son symbole, son nom, et un mot à droite. */
+function entete(nom, droite = '') {
+  const ligne = widget.addStack();
+  ligne.centerAlignContent();
+  symbole(ligne, GENRES[genre].icone, 12, TEINTE.bleu);
+  ligne.addSpacer(5);
+  texte(ligne, String(nom).toUpperCase(), 11, TEINTE.bleu, 1, true);
+  ligne.addSpacer();
+  if (droite) texte(ligne, droite, 12, TEINTE.doux);
+  widget.addSpacer(6);
+}
+const vide = (message) => { texte(widget, message, 12, TEINTE.doux, 3); };
 
 /** Quand commence un rendez-vous : « En cours », « 14 h 30 », « Demain 14 h 30 », « ven. 18 déc. 14 h 30 ». */
 function quand(next, maintenant, anglais) {
@@ -32,33 +92,268 @@ function quand(next, maintenant, anglais) {
   return [date, heure].filter(Boolean).join(' ');
 }
 
-let d = null;
+// Ce que Lookout répond est gardé : sans réseau, le widget montre les dernières données plutôt qu'une panne.
+const fichiers = FileManager.local(), copie = fichiers.joinPath(fichiers.cacheDirectory(), `lookout-${genre}.json`);
+let d = null, horsLigne = false;
 try {
-  const r = new Request(`${ADRESSE}/widget?n=${TITRES}`);
+  const r = new Request(`${ADRESSE}/widget?show=${GENRES[genre].show}&n=${GENRES[genre].n[taille] ?? 4}`);
   r.headers = { 'X-Lookout-Key': CLE, ...(PORTAIL ? { Authorization: `Basic ${Data.fromString(PORTAIL).toBase64String()}` } : {}) };
+  r.timeoutInterval = 15;
   d = await r.loadJSON();
+  if (d && !d.error) fichiers.writeString(copie, JSON.stringify(d));
 } catch { d = null; }
+if (!d) {
+  try {
+    if (fichiers.fileExists(copie)) { d = JSON.parse(fichiers.readString(copie)); horsLigne = true; }
+  } catch { d = null; }
+}
+
+const anglais = d?.lang === 'en', langue = anglais ? 'en-CA' : 'fr-CA', L = (fr, en) => (anglais ? en : fr), maintenant = new Date();
+const heure = (ms) => new Date(ms).toLocaleTimeString(langue, { hour: 'numeric', minute: '2-digit' });
+/** Il y a combien de temps : « 12 min », « 3 h », « 2 j ». */
+const depuis = (ms) => {
+  if (!ms) return '';
+  const minutes = Math.max(0, Math.round((maintenant - ms) / 60e3));
+  return minutes < 60 ? `${minutes} min` : minutes < 1440 ? `${Math.round(minutes / 60)} h` : `${Math.round(minutes / 1440)} ${L('j', 'd')}`;
+};
+const jourCourt = (ms) => new Date(ms).toLocaleDateString(langue, { weekday: 'short' }).replace('.', '');
+/** « 2026-12-19 » → « 19 déc. » */
+const dateCourte = (date) => { const [a, m, j] = String(date).split('-').map(Number); return new Date(a, m - 1, j).toLocaleDateString(langue, { day: 'numeric', month: 'short' }); };
+/** Le jour d'un moment passé : « Aujourd’hui », « Hier », « 17 déc. ». */
+const jourDe = (ms) => {
+  const jour = new Date(ms), ecart = Math.round((new Date(maintenant.getFullYear(), maintenant.getMonth(), maintenant.getDate()) - new Date(jour.getFullYear(), jour.getMonth(), jour.getDate())) / 864e5);
+  return ecart <= 0 ? L('Aujourd’hui', 'Today') : ecart === 1 ? L('Hier', 'Yesterday') : jour.toLocaleDateString(langue, { day: 'numeric', month: 'short' });
+};
+/** Le symbole d'un ciel, d'après son code de l'OMM. */
+function ciel(code, jour = true) {
+  if (code === 0) return jour ? 'sun.max.fill' : 'moon.stars.fill';
+  if (code <= 2) return jour ? 'cloud.sun.fill' : 'cloud.moon.fill';
+  if (code === 3) return 'cloud.fill';
+  if (code <= 48) return 'cloud.fog.fill';
+  if (code <= 57) return 'cloud.drizzle.fill';
+  if (code <= 67 || (code >= 80 && code <= 82)) return 'cloud.rain.fill';
+  if (code <= 77 || code === 85 || code === 86) return 'cloud.snow.fill';
+  return 'cloud.bolt.rain.fill';
+}
+const ecarts = (w) => (w.high == null ? '' : `↑ ${w.high}°  ↓ ${w.low}°`);
+const joue = (g) => g.state !== 'scheduled';
+const pointage = (g) => (joue(g) ? `${g.away.abbreviation} ${g.away.score} – ${g.home.score} ${g.home.abbreviation}` : `${g.away.abbreviation} – ${g.home.abbreviation}`);
+const etat = (g) => (joue(g) ? g.detail : quand({ start: g.date, allDay: false }, maintenant, anglais));
+const prochain = (e) => `${quand(e, maintenant, anglais)} · ${e.title}`;
+
+// --- Écran d'accueil : un dessin par widget ---
+const DESSINS = {
+  resume() {
+    const ligne = widget.addStack();
+    ligne.centerAlignContent();
+    if (d.weather) texte(ligne, `${d.weather.temperature}°${d.weather.condition ? ` ${d.weather.condition}` : ''}`, 15, TEINTE.bleu);
+    ligne.addSpacer();
+    if (d.weather?.high != null) texte(ligne, `${d.weather.high}° / ${d.weather.low}°`, 12, TEINTE.doux);
+    widget.addSpacer(6);
+    if (d.next) {
+      texte(widget, prochain(d.next), 12, TEINTE.ambre);
+      widget.addSpacer(4);
+    }
+    for (const titre of d.headlines ?? []) {
+      texte(widget, titre.title, 12, TEINTE.texte, 2);
+      widget.addSpacer(3);
+    }
+  },
+  titres() {
+    entete(d.news ?? L('Titres', 'Headlines'));
+    if (!d.headlines?.length) return vide(L('Aucun titre pour l’instant.', 'No headlines yet.'));
+    for (const article of d.headlines) {
+      const bloc = widget.addStack();
+      bloc.layoutVertically();
+      // Dans un widget moyen ou grand, chaque titre ouvre son article ; un petit widget n'a qu'une destination.
+      if (article.link && taille !== 'small') bloc.url = article.link;
+      texte(bloc, article.title, taille === 'large' ? 13 : 12, TEINTE.texte, 2, taille === 'large');
+      if (taille === 'large') texte(bloc, [article.source, depuis(article.date)].filter(Boolean).join(' · '), 10, TEINTE.doux);
+      widget.addSpacer(taille === 'large' ? 7 : 4);
+    }
+  },
+  agenda() {
+    entete('Agenda', d.weather ? `${d.weather.temperature}°` : '');
+    if (!d.events?.length) return vide(L('Rien à l’agenda.', 'Nothing on the agenda.'));
+    for (const rendezVous of d.events) {
+      texte(widget, quand(rendezVous, maintenant, anglais), 10, TEINTE.ambre, 1, true);
+      texte(widget, rendezVous.title, 13);
+      if (taille === 'large' && rendezVous.location) texte(widget, rendezVous.location, 10, TEINTE.doux);
+      widget.addSpacer(taille === 'large' ? 7 : 4);
+    }
+  },
+  meteo() {
+    const w = d.weather;
+    if (!w) { entete(L('Météo', 'Weather')); return vide(L('Aucune section Météo dans Lookout.', 'No Weather section in Lookout.')); }
+    const haut = widget.addStack();
+    haut.centerAlignContent();
+    symbole(haut, ciel(w.code, w.isDay !== false && w.isDay !== 0), taille === 'small' ? 24 : 28, TEINTE.bleu);
+    haut.addSpacer(8);
+    texte(haut, `${w.temperature}°`, taille === 'small' ? 30 : 34, TEINTE.texte, 1, true);
+    haut.addSpacer();
+    if (taille !== 'small') {
+      const coin = haut.addStack();
+      coin.layoutVertically();
+      texte(coin, w.place ?? 'Lookout', 12, TEINTE.doux);
+      texte(coin, ecarts(w), 12, TEINTE.doux);
+    }
+    widget.addSpacer(4);
+    if (w.condition) texte(widget, w.condition, 13);
+    if (taille === 'small') {
+      if (ecarts(w)) texte(widget, ecarts(w), 12, TEINTE.doux);
+      if (w.place) texte(widget, w.place, 11, TEINTE.doux);
+      return;
+    }
+    widget.addSpacer(8);
+    const jours = (w.forecast ?? []).slice(0, 5), nomDe = (jour, i) => (i ? jourCourt(jour.date) : L('Auj.', 'Today'));
+    if (taille === 'large') {
+      for (const [i, jour] of jours.entries()) {
+        const ligne = widget.addStack();
+        ligne.centerAlignContent();
+        symbole(ligne, ciel(jour.code), 16, TEINTE.bleu);
+        ligne.addSpacer(8);
+        texte(ligne, [nomDe(jour, i), jour.condition].filter(Boolean).join(' · '), 13);
+        ligne.addSpacer();
+        texte(ligne, `${jour.high}° / ${jour.low}°`, 13, TEINTE.doux);
+        widget.addSpacer(8);
+      }
+      return;
+    }
+    const rang = widget.addStack();
+    for (const [i, jour] of jours.entries()) {
+      if (i) rang.addSpacer();
+      const colonne = rang.addStack();
+      colonne.layoutVertically();
+      texte(colonne, nomDe(jour, i), 10, TEINTE.doux);
+      colonne.addSpacer(3);
+      symbole(colonne, ciel(jour.code), 16, TEINTE.bleu);
+      colonne.addSpacer(3);
+      texte(colonne, `${jour.high}°`, 12, TEINTE.texte, 1, true);
+      texte(colonne, `${jour.low}°`, 11, TEINTE.doux);
+    }
+  },
+  trajets() {
+    entete(d.commutes?.title ?? L('Trajets', 'Commute'));
+    const routes = (d.commutes?.routes ?? []).slice(0, taille === 'large' ? 4 : taille === 'medium' ? 3 : 2);
+    if (!routes.length) return vide(L('Aucun trajet dans Lookout.', 'No commute in Lookout.'));
+    for (const route of routes) {
+      const duree = route.error ? '—' : `${route.minutes} min`;
+      if (taille === 'small') {
+        texte(widget, route.name, 11, TEINTE.doux);
+        texte(widget, duree, 20, route.error ? TEINTE.rouge : TEINTE.texte, 1, true);
+        widget.addSpacer(5);
+        continue;
+      }
+      const ligne = widget.addStack();
+      ligne.centerAlignContent();
+      const gauche = ligne.addStack();
+      gauche.layoutVertically();
+      texte(gauche, route.name, 13, TEINTE.texte, 1, true);
+      const detail = route.error ?? [route.km != null ? `${route.km} km` : '', route.via ? `${L('par', 'via')} ${route.via}` : ''].filter(Boolean).join(' · ');
+      if (detail) texte(gauche, detail, 10, route.error ? TEINTE.rouge : TEINTE.doux);
+      ligne.addSpacer();
+      texte(ligne, duree, 20, route.error ? TEINTE.rouge : TEINTE.texte, 1, true);
+      widget.addSpacer(6);
+    }
+  },
+  match() {
+    const matchs = d.games ?? [];
+    entete(matchs[0]?.league || L('Match', 'Game'));
+    if (!matchs.length) return vide(d.games ? L('Aucun match ces jours-ci.', 'No games these days.') : L('Aucune section Sports dans Lookout.', 'No Sports section in Lookout.'));
+    const [premier, ...autres] = matchs;
+    if (taille === 'small') {
+      for (const equipe of [premier.away, premier.home]) {
+        const ligne = widget.addStack();
+        texte(ligne, equipe.abbreviation, 20, TEINTE.texte, 1, true);
+        ligne.addSpacer();
+        if (joue(premier)) texte(ligne, equipe.score, 20, TEINTE.texte, 1, true);
+      }
+    } else texte(widget, pointage(premier), 26, TEINTE.texte, 1, true).minimumScaleFactor = 0.6;
+    widget.addSpacer(3);
+    texte(widget, etat(premier), 12, premier.state === 'live' ? TEINTE.rouge : TEINTE.ambre, 1, true);
+    for (const autre of autres.slice(0, taille === 'large' ? 3 : taille === 'medium' ? 2 : 0)) {
+      widget.addSpacer(5);
+      texte(widget, `${pointage(autre)} · ${etat(autre)}`, 12, TEINTE.doux);
+    }
+  },
+  balado() {
+    entete(L('Balado', 'Podcast'));
+    if (!d.podcast) return vide(L('Aucun épisode prêt.', 'No episode ready.'));
+    texte(widget, d.podcast.title, taille === 'small' ? 13 : 15, TEINTE.texte, taille === 'large' ? 6 : 3, true);
+    widget.addSpacer(5);
+    texte(widget, [jourDe(d.podcast.date), d.podcast.minutes ? `${d.podcast.minutes} min` : ''].filter(Boolean).join(' · '), 12, TEINTE.doux);
+  },
+  annee() {
+    entete(L('L’année', 'Yearbook'));
+    if (!d.moments) return vide(L('« L’année » n’est pas activée dans Lookout.', 'Yearbook is not turned on in Lookout.'));
+    if (!d.moments.length) return vide(L('Aucun moment noté pour l’instant.', 'No moments recorded yet.'));
+    for (const moment of d.moments) {
+      texte(widget, [dateCourte(moment.date), moment.category].filter(Boolean).join(' · '), 10, TEINTE.ambre, 1, true);
+      texte(widget, moment.title, 12, TEINTE.texte, 2);
+      widget.addSpacer(5);
+    }
+  },
+};
+
+// --- Écran verrouillé : trois lignes au plus, et pour le rond une valeur et son unité ---
+const COURTS = {
+  resume: () => ({ rond: d.weather ? [`${d.weather.temperature}°`, ''] : null,
+    lignes: [d.weather ? `${d.weather.temperature}° ${d.weather.condition ?? ''}`.trim() : 'Lookout', d.next ? prochain(d.next) : '', d.headlines?.[0]?.title ?? ''] }),
+  titres: () => ({ rond: null, une: d.headlines?.[0]?.title, lignes: [d.news ?? L('Titres', 'Headlines'), ...(d.headlines ?? []).slice(0, 2).map((article) => article.title)] }),
+  agenda: () => {
+    const [premier, second] = d.events ?? [];
+    if (!premier) return { rond: null, lignes: ['Agenda', L('Rien à l’agenda.', 'Nothing on the agenda.')] };
+    return { rond: premier.allDay ? null : [heure(premier.start).replace(/\s?(h|:)\s?/, ':').replace(/\s?[ap]\.?m\.?/i, ''), ''], une: prochain(premier),
+      lignes: [quand(premier, maintenant, anglais), premier.title, premier.location ?? (second ? prochain(second) : '')] };
+  },
+  meteo: () => (d.weather ? { rond: [`${d.weather.temperature}°`, ''], lignes: [`${d.weather.temperature}° ${d.weather.condition ?? ''}`.trim(), ecarts(d.weather), d.weather.place ?? ''] }
+    : { rond: null, lignes: [L('Météo', 'Weather'), '—'] }),
+  trajets: () => {
+    const [premier, second] = (d.commutes?.routes ?? []).filter((route) => !route.error);
+    if (!premier) return { rond: null, lignes: [L('Trajets', 'Commute'), '—'] };
+    return { rond: [String(premier.minutes), 'min'], une: `${premier.name} · ${premier.minutes} min`, lignes: [premier.name, `${premier.minutes} min`, second ? `${second.name} · ${second.minutes} min` : ''] };
+  },
+  match: () => {
+    const premier = d.games?.[0];
+    if (!premier) return { rond: null, lignes: [L('Match', 'Game'), L('Aucun match', 'No games')] };
+    return { rond: joue(premier) ? [`${premier.away.score}–${premier.home.score}`, premier.away.abbreviation] : [premier.away.abbreviation, premier.home.abbreviation],
+      une: `${pointage(premier)} · ${etat(premier)}`, lignes: [pointage(premier), etat(premier), premier.league] };
+  },
+  balado: () => ({ rond: null, une: d.podcast?.title, lignes: [L('Balado', 'Podcast'), d.podcast?.title ?? L('Aucun épisode prêt.', 'No episode ready.'), d.podcast?.minutes ? `${d.podcast.minutes} min` : ''] }),
+  annee: () => ({ rond: null, une: d.moments?.[0]?.title, lignes: [L('L’année', 'Yearbook'), d.moments?.[0]?.title ?? L('Aucun moment noté.', 'No moments yet.')] }),
+};
+function verrouille() {
+  const court = COURTS[genre](), lignes = court.lignes.filter(Boolean);
+  if (famille === 'accessoryInline') return texte(widget, court.une ?? lignes.slice(0, 2).join(' · '), 12);
+  if (famille === 'accessoryCircular') {
+    widget.addAccessoryWidgetBackground = true;
+    if (!court.rond) return symbole(widget, GENRES[genre].icone, 22);
+    texte(widget, court.rond[0], court.rond[0].length > 3 ? 13 : 18, TEINTE.texte, 1, true).centerAlignText();
+    if (court.rond[1]) texte(widget, court.rond[1], 9).centerAlignText();
+    return null;
+  }
+  texte(widget, lignes[0], 13, TEINTE.texte, 1, true);
+  // Deux lignes seulement : la seconde peut s'étaler.
+  for (const ligne of lignes.slice(1, 3)) texte(widget, ligne, 12, TEINTE.texte, lignes.length === 2 ? 2 : 1);
+  return null;
+}
 
 if (!d || d.error) {
-  texte(widget, 'Lookout', 14, '#9CA3AF');
-  texte(widget, d?.error ?? 'Lookout ne répond pas. / No answer.', 12, '#FCA5A5', 3);
+  texte(widget, 'Lookout', verrou ? 12 : 14, TEINTE.doux, 1, true);
+  texte(widget, d?.error ?? 'Lookout ne répond pas. / No answer.', verrou ? 11 : 12, TEINTE.rouge, 3);
 } else {
-  const ligne = widget.addStack();
-  ligne.centerAlignContent();
-  if (d.weather) texte(ligne, `${d.weather.temperature}°${d.weather.condition ? ` ${d.weather.condition}` : ''}`, 15, '#93C5FD');
-  ligne.addSpacer();
-  if (d.weather?.high != null) texte(ligne, `${d.weather.high}° / ${d.weather.low}°`, 12, '#9CA3AF');
-  widget.addSpacer(6);
-  if (d.next) {
-    texte(widget, `${quand(d.next, new Date(), d.lang === 'en')} · ${d.next.title}`, 12, '#FBBF24');
-    widget.addSpacer(4);
+  widget.url = genre === 'annee' ? `${d.open}/#annee` : d.open;
+  if (verrou) verrouille();
+  else {
+    DESSINS[genre]();
+    widget.addSpacer();   // le contenu reste en haut
+    if (horsLigne) texte(widget, `${L('Hors ligne', 'Offline')} · ${jourDe(d.updatedAt)} ${heure(d.updatedAt)}`, 9, TEINTE.doux);
   }
-  for (const titre of d.headlines) {
-    texte(widget, titre.title, 12, '#F3F4F6', 2);
-    widget.addSpacer(3);
-  }
-  widget.url = d.open;
 }
-widget.refreshAfterDate = new Date(Date.now() + 20 * 60e3);
-if (config.runsInWidget) Script.setWidget(widget); else await widget.presentMedium();
+// iOS décide du moment ; ceci n'est qu'un souhait. Un match en cours ou un trajet vieillit vite.
+const delai = d?.games?.[0]?.state === 'live' ? 5 : genre === 'trajets' ? 10 : 20;
+widget.refreshAfterDate = new Date(Date.now() + delai * 60e3);
+if (config.runsInWidget) Script.setWidget(widget);
+else if (taille === 'large') await widget.presentLarge();
+else await widget.presentMedium();
 Script.complete();

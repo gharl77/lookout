@@ -138,6 +138,12 @@ test('sur le serveur : activer l’année note les sujets, Claude choisit les mo
   const [month] = year.months, bridge = month.moments.find((m) => m.category === 'Québec');
   assert.equal(month.month, year.today.slice(0, 7));
   assert.equal(month.plain, false);
+  // Le widget « annee » de l'iPhone reçoit ces moments, les plus récents d'abord, avec sa propre clé.
+  const widgetKey = (await post('/api/widget/key', {})).body.made;
+  const seen = (await ask('/widget?show=moments', { headers: { cookie: '', 'x-lookout-key': widgetKey } })).body;
+  assert.deepEqual(Object.keys(seen).sort(), ['lang', 'moments', 'open', 'updatedAt']);
+  assert.deepEqual(seen.moments.map((m) => m.title).sort(), month.moments.map((m) => m.title).sort());
+  assert.ok(seen.moments.every((m, i, all) => /^\d{4}-\d{2}-\d{2}$/.test(m.date) && (!i || all[i - 1].date >= m.date)) && seen.moments.some((m) => m.category === 'Québec'));
   assert.equal(month.moments.length, 2, JSON.stringify(month));
   assert.equal(bridge.title, 'Le pont du port ouvrira au printemps');
   assert.equal(bridge.date, year.today);

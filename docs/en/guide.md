@@ -966,12 +966,31 @@ Weather section and the next appointment, on the Home Screen, through the free *
 2. *Widget key → Create* opens the how-to; *Copy the script* gives the script with the address and key already filled in;
 3. paste it into a new Scriptable script, add a Scriptable widget to the Home Screen and choose that script.
 
+The same script makes eight widgets. Long-press a widget, *Edit Widget*, then type one of these words in the *Parameter* field:
+
+| Word | What the widget shows |
+| --- | --- |
+| `summary` (or nothing) | The weather, the next appointment and the headlines |
+| `headlines` | The headlines; in medium or large, each headline opens its article |
+| `agenda` | The next appointments, with the temperature |
+| `weather` | Current conditions and the next five days |
+| `commute` | Your commutes, in minutes |
+| `game` | Your teams' game in progress, otherwise the next or the last one |
+| `podcast` | The latest ready episode |
+| `year` | The latest [Yearbook](#yearbook) moments; a tap opens its page |
+
+Each comes in small, medium and large, and on the Lock Screen (rectangle, line or circle): add a Scriptable widget there and choose the
+same script. Without a network, a widget shows the last data it received, with its time. Run inside Scriptable, the script offers a
+preview of each widget. The French words (`resume`, `titres`, `meteo`, `trajets`, `match`, `balado`, `annee`) work too.
+
 The iPhone must be able to reach Lookout's address. If a global password protects Lookout, write it in the script, on the `PORTAIL` line.
-An appointment that is not today is shown with its day.
+An appointment that is not today is shown with its day. iOS decides when a widget refreshes, often every fifteen minutes or more: a
+score or a commute can therefore be a few minutes late.
 
 The key only reads this widget: it is separate from an [assistant](#assistant-mcp)'s and allows nothing else. It is only shown when it is
 created; remove it if you lose the device. For Widgy or another app: `GET /widget?n=5`, with the key in the `X-Lookout-Key` header (or
-`Authorization: Bearer`), never in the address, returns a small JSON. The script is
+`Authorization: Bearer`), never in the address, returns a small JSON; `show=` chooses what it holds (`news`, `weather`, `next`, `events`,
+`forecast`, `commutes`, `games`, `podcast`, `moments`, comma-separated). The script is
 [public/scriptable.txt](../../public/scriptable.txt).
 
 ## Assistant (MCP)
