@@ -1510,7 +1510,8 @@ async function widget(req, res, url) {
     const roads = pick(['commutes'], () => sections.find((s) => s.kind === 'commute')), sports = pick(['games'], () => sections.find((s) => s.kind === 'sports'));
     const [newsPayload, skyPayload, agendaPayload, roadsPayload, sportsPayload] = await Promise.all([news, sky, agenda, roads, sports].map((s) => s && load(s)));
     let headlines = [];
-    const headline = (a, fallback) => ({ title: String(a.title).slice(0, 200), source: String(a.source ?? fallback).slice(0, 80), date: a.date ?? null, link: a.link ?? null });
+    const headline = (a, fallback) => ({ title: String(a.title).slice(0, 200), source: String(a.source ?? fallback).slice(0, 80), date: a.date ?? null, link: a.link ?? null,
+      image: /^https?:\/\//i.test(a.image ?? '') && a.image.length <= 600 ? a.image : null });   // la vignette, que l'iPhone va chercher lui-même
     if (fromPage) {
       // Une page : les nouvelles dont le plus de médias parlent parmi ses fils à elle, puis ses articles les plus récents.
       const mine = ordered.filter((s) => s.page === fromPage.id && feed(s)), others = sections.filter((s) => !mine.includes(s)).map((s) => s.id);

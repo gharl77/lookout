@@ -15,14 +15,14 @@ const PORTAIL = '';
 
 // Chaque widget : ce qu'il demande à Lookout, et combien de lignes selon sa taille.
 const GENRES = {
-  resume: { show: 'news,weather,next', n: { small: 2, medium: 3, large: 7 }, icone: 'square.grid.2x2.fill' },
-  titres: { show: 'news', n: { small: 3, medium: 3, large: 6 }, icone: 'newspaper.fill' },
+  resume: { show: 'news,weather,next', n: { small: 2, medium: 2, large: 4 }, icone: 'square.grid.2x2.fill' },
+  titres: { show: 'news', n: { small: 2, medium: 2, large: 4 }, icone: 'newspaper.fill' },
   agenda: { show: 'events,weather', n: { small: 3, medium: 3, large: 6 }, icone: 'calendar' },
   meteo: { show: 'weather,forecast', n: {}, icone: 'cloud.sun.fill' },
   trajets: { show: 'commutes', n: {}, icone: 'car.fill' },
   match: { show: 'games', n: {}, icone: 'sportscourt.fill' },
   balado: { show: 'podcast', n: {}, icone: 'headphones' },
-  annee: { show: 'moments', n: { small: 2, medium: 2, large: 6 }, icone: 'calendar.badge.clock' },
+  annee: { show: 'moments', n: { small: 2, medium: 2, large: 5 }, icone: 'calendar.badge.clock' },
 };
 const AUTRES_NOMS = { summary: 'resume', 'résumé': 'resume', headlines: 'titres', news: 'titres', calendar: 'agenda', weather: 'meteo', 'météo': 'meteo', commute: 'trajets', trajet: 'trajets',
   game: 'match', games: 'match', matchs: 'match', sports: 'match', podcast: 'balado', year: 'annee', yearbook: 'annee', 'année': 'annee' };
@@ -50,15 +50,16 @@ if (!config.runsInWidget) {
 
 const widget = new ListWidget();
 const deuxTons = (clair, sombre) => Color.dynamic(new Color(clair), new Color(sombre));
-const TEINTE = { fond: deuxTons('#FFFFFF', '#111827'), texte: deuxTons('#111827', '#F3F4F6'), doux: deuxTons('#6B7280', '#9CA3AF'), bleu: deuxTons('#2563EB', '#93C5FD'),
-  ambre: deuxTons('#B45309', '#FBBF24'), rouge: deuxTons('#B91C1C', '#FCA5A5') };
+const TEINTE = { fond: deuxTons('#FFFFFF', '#1F2023'), texte: deuxTons('#1B1C1F', '#F1F3F4'), doux: deuxTons('#5F6368', '#9AA0A6'), bleu: deuxTons('#1A73E8', '#8AB4F8'),
+  ambre: deuxTons('#B06000', '#FDD663'), rouge: deuxTons('#C5221F', '#F28B82') };
 if (!verrou) {
   widget.backgroundColor = TEINTE.fond;
-  widget.setPadding(12, 14, 12, 14);
+  widget.setPadding(13, 15, 13, 15);
 }
+/** `gras` : vrai pour un chiffre ou un nom à faire ressortir, « moyen » pour un titre. */
 function texte(parent, contenu, corps, couleur = TEINTE.texte, lignes = 1, gras = false) {
   const t = parent.addText(String(contenu));
-  t.font = gras ? Font.semiboldSystemFont(corps) : Font.systemFont(corps);
+  t.font = gras === true ? Font.semiboldSystemFont(corps) : gras === 'moyen' ? Font.mediumSystemFont(corps) : Font.systemFont(corps);
   if (!verrou) t.textColor = couleur;
   t.lineLimit = lignes;
   return t;
@@ -71,16 +72,57 @@ function symbole(parent, nom, cote, couleur = TEINTE.doux) {
   if (!verrou) image.tintColor = couleur;
   return image;
 }
-/** Première ligne d'un widget : son symbole, son nom, et un mot à droite. */
+/** Première ligne d'un widget : le logo de Lookout (ou le symbole du widget), son nom en petites capitales, et un mot à droite. */
+let logo = null;
 function entete(nom, droite = '') {
   const ligne = widget.addStack();
   ligne.centerAlignContent();
-  symbole(ligne, GENRES[genre].icone, 12, TEINTE.bleu);
-  ligne.addSpacer(5);
-  texte(ligne, String(nom).toUpperCase(), 11, TEINTE.bleu, 1, true);
+  if (logo) {
+    const image = ligne.addImage(logo);
+    image.imageSize = new Size(16, 16);
+    image.cornerRadius = 4;
+  } else symbole(ligne, GENRES[genre].icone, 13, TEINTE.bleu);
+  ligne.addSpacer(7);
+  texte(ligne, String(nom).toUpperCase(), 11, TEINTE.doux, 1, 'moyen');
   ligne.addSpacer();
   if (droite) texte(ligne, droite, 12, TEINTE.doux);
-  widget.addSpacer(6);
+  widget.addSpacer(8);
+}
+/** Une image réduite à un carré, coupée au centre : une photo de presse entière pèserait trop pour un widget. */
+async function vignette(adresse, cote) {
+  if (!adresse) return null;
+  try {
+    const demande = new Request(adresse);
+    demande.timeoutInterval = 5;
+    const image = await demande.loadImage(), { width, height } = image.size, echelle = Math.max(cote / width, cote / height);
+    const toile = new DrawContext();
+    toile.size = new Size(cote, cote);
+    toile.opaque = true;
+    toile.respectScreenScale = true;
+    toile.drawImageInRect(image, new Rect((cote - width * echelle) / 2, (cote - height * echelle) / 2, width * echelle, height * echelle));
+    return toile.getImage();
+  } catch { return null; }
+}
+/** Une nouvelle : son titre sur deux lignes, son média et son âge dessous, sa photo à droite. Un toucher ouvre l'article. */
+function nouvelle(article, { corps, cote, meta }) {
+  const ligne = widget.addStack();
+  ligne.centerAlignContent();
+  if (article.link) ligne.url = article.link;
+  const bloc = ligne.addStack();
+  bloc.layoutVertically();
+  texte(bloc, article.title, corps, TEINTE.texte, 2, 'moyen');
+  const sous = [article.source, depuis(article.date)].filter(Boolean).join(' · ');
+  if (meta && sous) {
+    bloc.addSpacer(2);
+    texte(bloc, sous, 11, TEINTE.doux);
+  }
+  ligne.addSpacer();
+  if (article.vignette) {
+    ligne.addSpacer(10);
+    const image = ligne.addImage(article.vignette);
+    image.imageSize = new Size(cote, cote);
+    image.cornerRadius = 10;
+  }
 }
 const vide = (message) => { texte(widget, message, 12, TEINTE.doux, 3); };
 
@@ -114,6 +156,26 @@ if (!d) {
   } catch { d = null; }
 }
 
+// Écran d'accueil, widget moyen ou grand : la photo de chaque nouvelle, et le logo de Lookout en tête des titres.
+const actualites = !verrou && GENRES[genre].show.includes('news'), entetesPortail = PORTAIL ? { Authorization: `Basic ${Data.fromString(PORTAIL).toBase64String()}` } : {};
+if (actualites && taille !== 'small' && d?.headlines) {
+  const cote = taille === 'large' ? 54 : genre === 'titres' ? 46 : 36;
+  await Promise.all(d.headlines.map(async (article) => { article.vignette = await vignette(article.image, cote); }));
+}
+if (actualites && genre === 'titres') {
+  const fichier = fichiers.joinPath(fichiers.cacheDirectory(), 'lookout-logo.png');
+  try {
+    if (fichiers.fileExists(fichier)) logo = fichiers.readImage(fichier);
+    else {
+      const demande = new Request(`${ADRESSE}/lookout-180.png`);
+      demande.headers = entetesPortail;
+      demande.timeoutInterval = 5;
+      logo = await demande.loadImage();
+      fichiers.writeImage(fichier, logo);
+    }
+  } catch { logo = null; }
+}
+
 const anglais = d?.lang === 'en', langue = anglais ? 'en-CA' : 'fr-CA', L = (fr, en) => (anglais ? en : fr), maintenant = new Date();
 const heure = (ms) => new Date(ms).toLocaleTimeString(langue, { hour: 'numeric', minute: '2-digit' });
 /** Il y a combien de temps : « 12 min », « 3 h », « 2 j ». */
@@ -132,6 +194,7 @@ const jourDe = (ms) => {
 };
 /** Le symbole d'un ciel, d'après son code de l'OMM. */
 function ciel(code, jour = true) {
+  if (code == null) return 'cloud.fill';
   if (code === 0) return jour ? 'sun.max.fill' : 'moon.stars.fill';
   if (code <= 2) return jour ? 'cloud.sun.fill' : 'cloud.moon.fill';
   if (code === 3) return 'cloud.fill';
@@ -151,43 +214,63 @@ const prochain = (e) => `${quand(e, maintenant, anglais)} · ${e.title}`;
 // --- Écran d'accueil : un dessin par widget ---
 const DESSINS = {
   resume() {
-    const ligne = widget.addStack();
+    // En tête : le temps qu'il fait, son symbole plutôt que des mots coupés, et les extrêmes du jour.
+    const w = d.weather, ligne = widget.addStack();
     ligne.centerAlignContent();
-    if (d.weather) texte(ligne, `${d.weather.temperature}°${d.weather.condition ? ` ${d.weather.condition}` : ''}`, 15, TEINTE.bleu);
+    if (w) {
+      symbole(ligne, ciel(w.code, w.isDay !== false && w.isDay !== 0), taille === 'small' ? 17 : 19, TEINTE.bleu);
+      ligne.addSpacer(6);
+      texte(ligne, `${w.temperature}°`, taille === 'small' ? 19 : 21, TEINTE.texte, 1, true);
+      if (taille !== 'small' && w.condition) {
+        ligne.addSpacer(8);
+        texte(ligne, w.condition, 13, TEINTE.doux);
+      }
+    } else texte(ligne, 'LOOKOUT', 11, TEINTE.doux, 1, 'moyen');
     ligne.addSpacer();
-    if (d.weather?.high != null) texte(ligne, `${d.weather.high}° / ${d.weather.low}°`, 12, TEINTE.doux);
-    widget.addSpacer(6);
+    if (w?.high != null) texte(ligne, `${w.high}° / ${w.low}°`, taille === 'small' ? 11 : 12, TEINTE.doux);
+    widget.addSpacer(taille === 'small' ? 6 : 8);
     if (d.next) {
-      texte(widget, prochain(d.next), 12, TEINTE.ambre);
-      widget.addSpacer(4);
+      texte(widget, prochain(d.next), 12, TEINTE.ambre, 1, 'moyen');
+      widget.addSpacer(taille === 'small' ? 5 : 8);
     }
     if (d.notFound) texte(widget, introuvable(), 12, TEINTE.doux, 2);
-    for (const titre of d.headlines ?? []) {
-      texte(widget, titre.title, 12, TEINTE.texte, 2);
-      widget.addSpacer(3);
+    const titres = d.headlines ?? [];
+    if (taille === 'small') {
+      // Sans rendez-vous à montrer, les titres prennent la place : trois lignes chacun.
+      for (const article of titres.slice(0, 2)) {
+        texte(widget, article.title, 12, TEINTE.texte, d.next ? 2 : 3, 'moyen');
+        widget.addSpacer(6);
+      }
+      return;
     }
+    titres.forEach((article, i) => {
+      if (i) widget.addSpacer(taille === 'large' ? 10 : 7);
+      nouvelle(article, taille === 'large' ? { corps: 15, cote: 54, meta: true } : { corps: 13, cote: 36, meta: false });
+    });
   },
   titres() {
     entete(d.news ?? L('Titres', 'Headlines'));
     if (!d.headlines?.length) return vide(d.notFound ? introuvable() : L('Aucun titre pour l’instant.', 'No headlines yet.'));
-    for (const article of d.headlines) {
-      const bloc = widget.addStack();
-      bloc.layoutVertically();
-      // Dans un widget moyen ou grand, chaque titre ouvre son article ; un petit widget n'a qu'une destination.
-      if (article.link && taille !== 'small') bloc.url = article.link;
-      texte(bloc, article.title, taille === 'large' ? 13 : 12, TEINTE.texte, 2, taille === 'large');
-      if (taille === 'large') texte(bloc, [article.source, depuis(article.date)].filter(Boolean).join(' · '), 10, TEINTE.doux);
-      widget.addSpacer(taille === 'large' ? 7 : 4);
+    if (taille === 'small') {
+      // Un petit widget n'a qu'une destination et pas la place d'une photo : deux titres, sur trois lignes.
+      for (const article of d.headlines.slice(0, 2)) {
+        texte(widget, article.title, 13, TEINTE.texte, 3, 'moyen');
+        widget.addSpacer(7);
+      }
+      return;
     }
+    d.headlines.forEach((article, i) => {
+      if (i) widget.addSpacer(taille === 'large' ? 11 : 8);
+      nouvelle(article, { corps: taille === 'large' ? 15 : 14, cote: taille === 'large' ? 54 : 46, meta: true });
+    });
   },
   agenda() {
     entete('Agenda', d.weather ? `${d.weather.temperature}°` : '');
     if (!d.events?.length) return vide(L('Rien à l’agenda.', 'Nothing on the agenda.'));
     for (const rendezVous of d.events) {
-      texte(widget, quand(rendezVous, maintenant, anglais), 10, TEINTE.ambre, 1, true);
-      texte(widget, rendezVous.title, 13);
-      if (taille === 'large' && rendezVous.location) texte(widget, rendezVous.location, 10, TEINTE.doux);
-      widget.addSpacer(taille === 'large' ? 7 : 4);
+      texte(widget, rendezVous.title, 14, TEINTE.texte, 1, 'moyen');
+      texte(widget, [quand(rendezVous, maintenant, anglais), taille === 'small' ? '' : rendezVous.location].filter(Boolean).join(' · '), 11, TEINTE.ambre);
+      widget.addSpacer(taille === 'large' ? 9 : 5);
     }
   },
   meteo() {
@@ -296,9 +379,9 @@ const DESSINS = {
     if (!d.moments) return vide(L('« L’année » n’est pas activée dans Lookout.', 'Yearbook is not turned on in Lookout.'));
     if (!d.moments.length) return vide(L('Aucun moment noté pour l’instant.', 'No moments recorded yet.'));
     for (const moment of d.moments) {
-      texte(widget, [dateCourte(moment.date), moment.category].filter(Boolean).join(' · '), 10, TEINTE.ambre, 1, true);
-      texte(widget, moment.title, 12, TEINTE.texte, 2);
-      widget.addSpacer(5);
+      texte(widget, moment.title, 13, TEINTE.texte, 2, 'moyen');
+      texte(widget, [dateCourte(moment.date), moment.category].filter(Boolean).join(' · '), 11, TEINTE.doux);
+      widget.addSpacer(7);
     }
   },
 };
@@ -356,6 +439,13 @@ if (!d || d.error) {
     DESSINS[genre]();
     widget.addSpacer();   // le contenu reste en haut
     if (horsLigne) texte(widget, `${L('Hors ligne', 'Offline')} · ${jourDe(d.updatedAt)} ${heure(d.updatedAt)}`, 9, TEINTE.doux);
+    else if (actualites && taille === 'large') {
+      // Au pied d'un grand widget de nouvelles : l'heure de ces titres.
+      const pied = widget.addStack();
+      pied.addSpacer();
+      texte(pied, `Lookout · ${L('mis à jour à', 'updated at')} ${heure(d.updatedAt)}`, 10, TEINTE.doux);
+      pied.addSpacer();
+    }
   }
 }
 // iOS décide du moment ; ceci n'est qu'un souhait. Un match en cours ou un trajet vieillit vite.

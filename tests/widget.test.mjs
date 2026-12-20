@@ -44,20 +44,24 @@ test('ce que les widgets reçoivent : rendez-vous à venir, jours de prévision,
 
 const SCRIPT = fs.readFileSync(new URL('../public/scriptable.txt', import.meta.url), 'utf8');
 /** Exécute le script avec de faux objets de Scriptable. Renvoie { texts, asked, shown, files }. `files` : ce que l'iPhone a gardé. */
-async function runScript(answer, { now, script = SCRIPT, family = 'medium', parameter = null, files = new Map() }) {
-  const texts = [], asked = {}, symbols = [], links = [];
+async function runScript(answer, { now, script = SCRIPT, family = 'medium', parameter = null, files = new Map(), images = true }) {
+  const texts = [], asked = {}, symbols = [], links = [], fetched = [];
   // Un bloc accepte tout ce que Scriptable offre (addSpacer, layoutVertically…) ; seuls les textes et les images sont notés.
   const block = () => new Proxy({}, { get: (own, name) => (name in own ? own[name] : name === 'addText' ? (text) => { texts.push(text); return block(); } : name === 'addStack' ? block
     : name === 'addImage' ? (image) => { symbols.push(image); return {}; } : typeof name === 'symbol' || name === 'then' ? undefined : () => {}), set: (own, name, value) => { own[name] = value; if (name === 'url') links.push(value); return true; } });
   class FakeDate extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } }
-  class Request { constructor(url) { asked.url = url; } async loadJSON() { asked.headers = this.headers; if (answer instanceof Error) throw answer; return answer; } }
+  // La première demande est celle des données ; les suivantes vont chercher des images (photos, logo).
+  class Request { constructor(url) { this.url = url; asked.url ??= url; } async loadJSON() { asked.headers = this.headers; if (answer instanceof Error) throw answer; return structuredClone(answer); }
+    async loadImage() { fetched.push(this.url); if (!images) throw new Error('image'); return { size: { width: 1200, height: 800 }, from: this.url }; } }
   let shown = null;
   const context = { config: { widgetFamily: family, runsInWidget: true }, args: { widgetParameter: parameter }, ListWidget: function ListWidget() { return block(); }, Color: class { static dynamic() { return {}; } }, Request, Date: FakeDate, JSON,
-    Font: { systemFont() {}, semiboldSystemFont() {} }, SFSymbol: { named: (name) => ({ image: name }) }, Size: class {},
-    FileManager: { local: () => ({ cacheDirectory: () => '/cache', joinPath: (a, b) => `${a}/${b}`, fileExists: (path) => files.has(path), readString: (path) => files.get(path), writeString: (path, text) => files.set(path, text) }) },
+    Font: { systemFont() {}, semiboldSystemFont() {}, mediumSystemFont() {} }, SFSymbol: { named: (name) => ({ image: name }) }, Size: class {}, Rect: class {}, Promise, Math,
+    DrawContext: class { drawImageInRect(image) { this.image = image; } getImage() { return `photo:${this.image.from}`; } },
+    FileManager: { local: () => ({ cacheDirectory: () => '/cache', joinPath: (a, b) => `${a}/${b}`, fileExists: (path) => files.has(path), readString: (path) => files.get(path), writeString: (path, text) => files.set(path, text),
+      readImage: (path) => files.get(path), writeImage: (path, image) => files.set(path, 'logo') }) },
     Data: { fromString: (text) => ({ toBase64String: () => Buffer.from(text).toString('base64') }) }, Script: { setWidget(w) { shown = w; }, complete() {} } };
   await vm.runInNewContext(`(async () => {${script}\n})()`, context);
-  return { texts, asked, shown, symbols, links, files };
+  return { texts, asked, shown, symbols, links, files, fetched };
 }
 const local = (...parts) => new Date(...parts).getTime();   // l'iPhone raisonne à son heure
 const reply = (next, lang = 'fr') => ({ lang, open: 'https://lookout.test', headlines: [{ title: 'Une nouvelle' }], weather: { temperature: 3, condition: 'Couvert', high: 5, low: -2 }, next });
@@ -78,7 +82,7 @@ test('le script : le jour du rendez-vous est dit quand ce n’est pas aujourd’
 test('le script : clé dans l’en-tête, portail facultatif, panne dite', async () => {
   const now = local(2026, 11, 16, 9, 0), filled = SCRIPT.replace(/^const CLE = .*$/m, "const CLE = 'ma-cle';").replace(/^const PORTAIL = .*$/m, "const PORTAIL = 'a:b';");
   const { asked, texts, shown } = await runScript(reply(null), { now, script: filled, family: 'large' });
-  assert.equal(asked.url, 'https://lookout.example.com/widget?show=news,weather,next&n=7');
+  assert.equal(asked.url, 'https://lookout.example.com/widget?show=news,weather,next&n=4');
   assert.deepEqual({ ...asked.headers }, { 'X-Lookout-Key': 'ma-cle', Authorization: `Basic ${Buffer.from('a:b').toString('base64')}` });
   assert.ok(texts.includes('Une nouvelle') && shown);
   assert.ok((await runScript(new Error('réseau'), { now })).texts.some((x) => /ne répond pas/.test(x)));
@@ -101,8 +105,8 @@ const draw = (parameter, family = 'medium', answer = FULL, extra = {}) => runScr
 
 test('le script : le mot du champ « Parameter » choisit le widget, et ce qu’il demande à Lookout', async () => {
   const asked = async (parameter, family) => (await draw(parameter, family)).asked.url.split('?')[1];
-  assert.equal(await asked(null), 'show=news,weather,next&n=3');
-  assert.equal(await asked('titres', 'large'), 'show=news&n=6');
+  assert.equal(await asked(null), 'show=news,weather,next&n=2');
+  assert.equal(await asked('titres', 'large'), 'show=news&n=4');
   assert.equal(await asked(' Agenda ', 'small'), 'show=events,weather&n=3');
   assert.equal(await asked('météo'), 'show=weather,forecast&n=4');
   assert.equal(await asked('commute'), 'show=commutes&n=4');
@@ -110,21 +114,22 @@ test('le script : le mot du champ « Parameter » choisit le widget, et ce qu’
   assert.equal(await asked('podcast'), 'show=podcast&n=4');
   assert.equal(await asked('year', 'accessoryRectangular'), 'show=moments&n=2');
   // Les titres d'une page ou d'une section : son nom après le mot, ou seul (le résumé, avec ses titres).
-  assert.equal(await asked('titres Actualités'), 'show=news&n=3&from=Actualit%C3%A9s');
-  assert.equal(await asked('Headlines  Le monde '), 'show=news&n=3&from=Le%20monde');
-  assert.equal(await asked('Actualités'), 'show=news,weather,next&n=3&from=Actualit%C3%A9s');
+  assert.equal(await asked('titres Actualités'), 'show=news&n=2&from=Actualit%C3%A9s');
+  assert.equal(await asked('Headlines  Le monde '), 'show=news&n=2&from=Le%20monde');
+  assert.equal(await asked('Actualités'), 'show=news,weather,next&n=2&from=Actualit%C3%A9s');
   assert.equal(await asked('meteo Québec'), 'show=weather,forecast&n=4');
 });
 
 test('le script : chaque widget montre ses données, dans chaque taille', async () => {
   const has = async (parameter, family, ...wanted) => { const { texts } = await draw(parameter, family); for (const x of wanted) assert.ok(texts.some((text) => (x instanceof RegExp ? x.test(text) : text === x)), `${parameter} ${family} : ${x} absent de ${JSON.stringify(texts)}`); return texts; };
   await has('titres', 'medium', 'L’ESSENTIEL', 'Une nouvelle', 'Une autre');
-  await has('titres', 'large', 'Média · 30 min', 'Journal');
+  await has('titres', 'large', 'Média · 30 min', 'Journal', /^Lookout · mis à jour à 0?8/);
+  await has('titres', 'medium', 'Média · 30 min');
   // Moyen ou grand : chaque titre ouvre son article ; petit : le widget n'a qu'une destination.
   assert.ok((await draw('titres', 'medium')).links.includes('https://media.test/1'));
   assert.deepEqual((await draw('titres', 'small')).links, ['https://lookout.test']);
-  await has('agenda', 'medium', 'AGENDA', '-3°', /^14\D+30$/, 'Dentiste', /^Demain 10/, 'Réunion');
-  await has('agenda', 'large', 'Clinique');
+  await has('agenda', 'medium', 'AGENDA', '-3°', /^14\D+30 · Clinique$/, 'Dentiste', /^Demain 10/, 'Réunion');
+  await has('agenda', 'small', /^14\D+30$/);
   await has('meteo', 'small', '-3°', 'Neige', '↑ -1°  ↓ -9°', 'Québec');
   const week = await has('meteo', 'medium', 'Auj.', 'jeu', '-2°', '-13°');
   assert.equal(week.filter((x) => /^(Auj\.|jeu|ven|sam|dim)$/.test(x)).length, 5);
@@ -137,8 +142,32 @@ test('le script : chaque widget montre ses données, dans chaque taille', async 
   await has('balado', 'medium', 'BALADO', 'Le balado du jour', 'Aujourd’hui · 12 min');
   await has('annee', 'medium', 'L’ANNÉE', /^14 déc\.? · Québec$/, 'Une tempête paralyse la région');
   assert.deepEqual((await draw('annee')).links, ['https://lookout.test/#annee']);
+  // Le résumé : la température et son symbole plutôt que des mots coupés, le rendez-vous, puis les titres.
+  const summary = await draw(null, 'small');
+  assert.deepEqual([summary.texts.slice(0, 3), summary.symbols], [['-3°', '-1° / -9°', summary.texts[2]], ['cloud.snow.fill']]);
+  assert.match(summary.texts[2], /^14\D+30 · Dentiste$/);
+  await has(null, 'medium', '-3°', 'Neige', 'Une nouvelle', 'Une autre');
+  await has(null, 'large', 'Média · 30 min', /^Lookout · mis à jour/);
   // En anglais, les mots du script suivent la langue du profil.
   assert.ok((await draw('podcast', 'medium', { ...FULL, lang: 'en' })).texts.includes('Today · 12 min'));
+});
+
+test('le script : la photo de chaque nouvelle et le logo, en moyen et en grand ; sans eux, le widget tient quand même', async () => {
+  const withPhoto = { ...FULL, headlines: [{ ...FULL.headlines[0], image: 'https://media.test/photo.jpg' }, { ...FULL.headlines[1], image: null }] };
+  const medium = await draw('titres', 'medium', withPhoto);
+  assert.deepEqual(medium.fetched, ['https://media.test/photo.jpg', 'https://lookout.example.com/lookout-180.png']);
+  // Le logo en tête, puis la photo réduite de la première nouvelle ; la seconde n'en a pas.
+  assert.deepEqual(medium.symbols.map((x) => x.from ?? x), ['https://lookout.example.com/lookout-180.png', 'photo:https://media.test/photo.jpg']);
+  // Le logo est gardé : il n'est pas redemandé à chaque mise à jour.
+  assert.deepEqual((await draw('titres', 'medium', withPhoto, { files: medium.files })).fetched, ['https://media.test/photo.jpg']);
+  // Un petit widget et l'écran verrouillé ne vont chercher aucune photo.
+  assert.deepEqual((await draw('titres', 'small', withPhoto, { files: medium.files })).fetched, []);
+  assert.deepEqual((await draw('titres', 'accessoryRectangular', withPhoto)).fetched, []);
+  assert.deepEqual((await draw('resume', 'large', withPhoto)).fetched, ['https://media.test/photo.jpg']);
+  assert.deepEqual((await draw('meteo', 'medium', withPhoto)).fetched, []);
+  // Photos et logo en panne : les titres, et le symbole du widget à la place du logo.
+  const bare = await draw('titres', 'medium', withPhoto, { images: false });
+  assert.deepEqual([bare.symbols, bare.texts.includes('Une nouvelle')], [['newspaper.fill'], true]);
 });
 
 test('le script : rien à montrer se dit, sans planter', async () => {
@@ -202,6 +231,10 @@ test('la route /widget : sa propre clé, qui n’ouvre rien d’autre', async (t
   assert.equal(status, 200);
   assert.deepEqual(body.headlines.map((x) => x.title), ['Nouvelle numéro 1', 'Nouvelle numéro 2']);
   assert.deepEqual([body.weather, body.next], [null, null]);
+  // Chaque titre dit son média, son heure, son adresse et sa photo (ici, le fil n'en donne pas) ; le logo se lit sans session.
+  assert.deepEqual(Object.keys(body.headlines[0]).sort(), ['date', 'image', 'link', 'source', 'title']);
+  assert.equal(body.headlines[0].image, null);
+  assert.equal((await ask('/lookout-180.png', { headers: { cookie: '' } })).status, 200);
   // Chaque widget ne reçoit que ce qu'il demande ; sans rien demander, la réponse d'avant.
   assert.deepEqual(Object.keys(body).sort(), ['headlines', 'lang', 'news', 'next', 'open', 'updatedAt', 'weather']);
   const parts = async (show) => (await ask(`/widget?show=${show}`, { headers: { cookie: '', 'x-lookout-key': key } })).body;
@@ -230,7 +263,7 @@ test('la route /widget : sa propre clé, qui n’ouvre rien d’autre', async (t
 });
 
 test('la route /widget : les titres d’une page ne viennent que de ses fils, les plus couverts d’abord', async (t) => {
-  const item = (title, link, minutes) => `<item><title>${title}</title><link>http://${link}</link><pubDate>${new Date(Date.now() - minutes * 60e3).toUTCString()}</pubDate></item>`;
+  const item = (title, link, minutes) => `<item><title>${title}</title><link>http://${link}</link><enclosure url="http://${link}.jpg" type="image/jpeg"/><pubDate>${new Date(Date.now() - minutes * 60e3).toUTCString()}</pubDate></item>`;
   const rss = (name, ...items) => ({ type: 'application/rss+xml', body: `<?xml version="1.0"?><rss version="2.0"><channel><title>${name}</title>${items.join('')}</channel></rss>` });
   const feeds = { '/journal': rss('Journal', item('Le budget du Québec est déposé à l’Assemblée nationale', 'journal.test/1', 120), item('Une nouvelle locale sans écho', 'journal.test/2', 10)),
     '/gazette': rss('Gazette', item('Budget du Québec déposé à l’Assemblée nationale : ce qu’il faut savoir', 'gazette.test/1', 90)), '/sport': rss('Sport', item('Victoire du Canadien 3 à 2 en prolongation', 'sport.test/1', 1)) };
@@ -250,4 +283,6 @@ test('la route /widget : les titres d’une page ne viennent que de ses fils, le
   assert.deepEqual(await titles(`&from=${encodeURIComponent(home.name)}`), [home.name, 'budget', 'Une nouvelle locale']);
   assert.deepEqual(await titles('&from=sports'), ['Sports', 'Victoire du Canadien']);
   assert.deepEqual(await titles('&from=hockey'), ['Hockey', 'Victoire du Canadien']);
+  // La photo de la nouvelle accompagne son titre.
+  assert.equal((await ask('/widget?show=news&from=hockey', { headers: { cookie: '', 'x-lookout-key': key } })).body.headlines[0].image, 'http://sport.test/1.jpg');
 });

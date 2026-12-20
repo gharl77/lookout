@@ -2,6 +2,20 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.30
+
+### Français
+
+- **Widgets pour l'iPhone, nouveau visuel** : chaque nouvelle montre son titre sur deux lignes, son média et son âge dessous, et sa photo à droite ; le logo de Lookout est en tête des titres. Un moyen montre deux nouvelles, un grand quatre.
+- Le résumé affiche la température avec son symbole plutôt qu'un mot coupé, et le petit widget utilise toute sa hauteur.
+- Les autres widgets (agenda, année…) reprennent la même présentation : le titre d'abord, le détail en gris dessous.
+
+### English
+
+- **iPhone widgets, new look**: each story shows its title on two lines, its outlet and age below, and its photo on the right; Lookout's logo heads the headlines. A medium widget shows two stories, a large one four.
+- The summary shows the temperature with its symbol rather than a truncated word, and the small widget uses its full height.
+- The other widgets (agenda, yearbook…) follow the same layout: the title first, the detail in grey below.
+
 ## 2026.12.29
 
 ### Français

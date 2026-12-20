@@ -1012,7 +1012,7 @@ Le même script fait huit widgets. Touchez longuement un widget, *Modifier le wi
 | Mot | Ce que le widget montre |
 | --- | --- |
 | `resume` (ou rien) | La météo, le prochain rendez-vous et les titres |
-| `titres` | Les titres ; en moyen ou en grand, chaque titre ouvre son article |
+| `titres` | Les titres, avec leur média, leur âge et leur photo ; en moyen ou en grand, chaque titre ouvre son article |
 | `agenda` | Les prochains rendez-vous, avec la température |
 | `meteo` | Le temps qu'il fait et les cinq prochains jours |
 | `trajets` | Vos trajets, en minutes |
@@ -1023,6 +1023,8 @@ Le même script fait huit widgets. Touchez longuement un widget, *Modifier le wi
 Les titres viennent de *L'essentiel*, qui classe tous vos fils ensemble : un soir de matchs, le sport peut y prendre toute la place.
 Pour les titres d'une seule page ou d'une seule section, ajoutez son nom après le mot : `titres Actualités`, `resume Actualités`. Pour
 une page, le widget montre les nouvelles dont le plus de médias parlent parmi ses fils, puis ses articles les plus récents.
+
+Les photos sont demandées par l'iPhone aux sites des médias, comme quand vous ouvrez un article ; un petit widget n'en montre pas.
 
 Chacun existe en petit, en moyen et en grand, et sur l'écran verrouillé (rectangle, ligne ou rond) : ajoutez-y un widget Scriptable
 et choisissez le même script. Sans réseau, un widget montre les dernières données reçues, avec leur heure. Lancé dans Scriptable, le

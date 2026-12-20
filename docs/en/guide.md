@@ -971,7 +971,7 @@ The same script makes eight widgets. Long-press a widget, *Edit Widget*, then ty
 | Word | What the widget shows |
 | --- | --- |
 | `summary` (or nothing) | The weather, the next appointment and the headlines |
-| `headlines` | The headlines; in medium or large, each headline opens its article |
+| `headlines` | The headlines, with their outlet, age and photo; in medium or large, each headline opens its article |
 | `agenda` | The next appointments, with the temperature |
 | `weather` | Current conditions and the next five days |
 | `commute` | Your commutes, in minutes |
@@ -982,6 +982,8 @@ The same script makes eight widgets. Long-press a widget, *Edit Widget*, then ty
 Headlines come from *Biggest stories*, which ranks all your feeds together: on a game night, sports can take all the room. For the
 headlines of a single page or section, add its name after the word: `headlines News`, `summary News`. For a page, the widget shows the
 stories most outlets cover among its feeds, then its latest articles.
+
+Photos are requested by the iPhone from the outlets' sites, as when you open an article; a small widget shows none.
 
 Each comes in small, medium and large, and on the Lock Screen (rectangle, line or circle): add a Scriptable widget there and choose the
 same script. Without a network, a widget shows the last data it received, with its time. Run inside Scriptable, the script offers a
