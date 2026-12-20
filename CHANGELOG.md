@@ -2,6 +2,20 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.27
+
+### Français
+
+- **L'année** est maintenant une page, et non une fenêtre : les moments de l'année défilent mois après mois, avec un repère des mois sur le côté (en bande sur un téléphone), des catégories en couleur avec leur nombre, et une recherche.
+- La page a son adresse (`#annee/2026`) : le bouton Retour du navigateur ramène au tableau de bord, et elle se garde en signet.
+- Un moment retiré s'annule depuis le message qui s'affiche ; les mois vides de suite tiennent en une ligne.
+
+### English
+
+- **Yearbook** is now a page, not a window: the year's moments scroll month after month, with a month index on the side (a strip on a phone), coloured categories with their count, and a search.
+- The page has its own address (`#annee/2026`): the browser's Back button returns to the dashboard, and it can be bookmarked.
+- Removing a moment can be undone from the message that appears; consecutive empty months fit on one line.
+
 ## 2026.12.26
 
 ### Français

@@ -1456,7 +1456,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       y.enabled && group('Catégories', [
         h('div', { class: 'line wrap' }, h('span', { class: 'lbl' }, 'Catégories'), h('div', { class: 'ctl' }, categories)),
         line('Moments par mois, dans chaque catégorie', seg(y, 'count', YEAR_COUNTS.map((n) => [n, String(n)]))),
-      ], 'Séparées par des virgules, huit au plus. Un changement refait le mois en cours ; les mois finis gardent leurs moments, à moins de les refaire depuis la fenêtre « L’année ».'),
+      ], 'Séparées par des virgules, huit au plus. Un changement refait le mois en cours ; les mois finis gardent leurs moments, à moins de les refaire depuis la page « L’année ».'),
       y.enabled && group('Choix des moments', [
         line('Laisser Claude choisir et résumer', toggle(y, 'claude', { label: 'Laisser Claude choisir et résumer', rerender: true })),
         y.claude && !hasKey && h('div', { class: 'line' }, h('span', { class: 'lbl' }, 'Aucune clé Anthropic : en attendant, les moments sont classés selon la couverture.'), h('button', { class: 'btn', type: 'button', onClick: () => { ui.tab = 'digest'; render(); } }, 'Résumé par courriel')),

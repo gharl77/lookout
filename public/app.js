@@ -20,7 +20,7 @@ import { openNotices } from './notices.js';
 import { enablePull } from './pull.js';
 import { openSaved, askKeep } from './saved.js';
 import { openPodcast } from './podcast.js';
-import { openYear } from './year.js';
+import { mountYear } from './year.js';
 import { playAudio } from './player.js';
 import { accentColors } from './colors.js';
 import { merge, adopt } from './merge.js';
@@ -612,17 +612,61 @@ function podcastDialog() {
   closeOverlays();
   openPodcast({ queue: () => state.podcastQueue, setQueue: applyPodcastQueue, link: articleLink, settings: () => openSettings(app, { tab: 'podcast' }) });
 }
-// --- L'année : les moments marquants de chaque mois ---
+// --- L'année : les moments marquants de chaque mois, sur leur propre page (« #annee », ou « #annee/2026 ») ---
+const YEAR_HASH = /^#annee(?:\/(\d{4}))?$/;
+let yearPage = null, yearPushed = false, boardScroll = 0;
 function applyYear() {
   const button = $('btn-year');
   button.hidden = !state.config?.year?.enabled || Boolean(app.viewing);
   if (!button.firstChild) button.append(sfIcon('calendar'));
+  syncYear();
 }
-function yearDialog() {
-  if (hasOverlay()) return;
-  openYear({ load: (year) => api(`/api/year${year ? `?year=${encodeURIComponent(year)}` : ''}`), build: (month) => api('/api/year/build', { method: 'POST', body: { month } }),
-    hide: (month, id, restore = null) => api('/api/year/moment', { method: 'POST', body: { month, id, ...(restore ? { restore } : {}) } }), settings: () => openSettings(app, { tab: 'year' }) });
+/** Ouvre la page de l'année ou revient au tableau de bord, selon l'adresse. */
+function syncYear() {
+  const asked = YEAR_HASH.exec(location.hash), wanted = Boolean(asked) && Boolean(state.config?.year?.enabled) && !app.viewing && !app.display;
+  if (wanted && yearPage) return yearPage.show(asked[1]);
+  if (wanted === Boolean(yearPage)) return;
+  const page = $('year-page'), board = $('main');
+  if (wanted) {
+    boardScroll = window.scrollY;
+    closeOverlays();
+    board.hidden = true;
+    page.hidden = false;
+    document.body.classList.add('in-year');
+    yearPage = mountYear(page, { year: asked[1] ?? '', back: leaveYear, toast: (message, label, action) => showToast(message, label ?? t('OK'), action ?? (() => {})),
+      load: (year) => api(`/api/year${year ? `?year=${encodeURIComponent(year)}` : ''}`), build: (month) => api('/api/year/build', { method: 'POST', body: { month } }),
+      hide: (month, id, restore = null) => api('/api/year/moment', { method: 'POST', body: { month, id, ...(restore ? { restore } : {}) } }), settings: () => openSettings(app, { tab: 'year' }),
+      // L'année montrée reste dans l'adresse, sans ajouter d'étape au bouton Retour.
+      onYear: (year) => { if (yearPage && YEAR_HASH.test(location.hash)) history.replaceState(history.state, '', `${location.pathname}${location.search}#annee/${year}`); } });
+    window.scrollTo(0, 0);
+    yearPage.focus();
+  } else {
+    yearPage.close();
+    yearPage = null;
+    yearPushed = false;
+    page.hidden = true;
+    board.hidden = false;
+    document.body.classList.remove('in-year');
+    scheduleLayout();
+    window.scrollTo(0, boardScroll);
+    if ($('btn-year').offsetParent) $('btn-year').focus({ preventScroll: true });
+  }
+  $('btn-year').setAttribute('aria-pressed', String(Boolean(yearPage)));
+  countPages();   // le titre de l'onglet dit où l'on est
 }
+function enterYear() {
+  if (yearPage) return leaveYear();
+  yearPushed = true;
+  location.hash = '#annee';
+}
+/** Retour au tableau de bord : par le bouton Retour du navigateur quand la page a été ouverte d'ici, pour ne pas la laisser derrière. */
+function leaveYear() {
+  if (yearPushed) return history.back();
+  history.replaceState(history.state, '', location.pathname + location.search);
+  syncYear();
+}
+window.addEventListener('hashchange', syncYear);
+window.addEventListener('popstate', syncYear);
 function savedDialog() {
   if (hasOverlay()) return;
   api('/api/saved').then((list) => { if (offlineSince === null) applySaved(withGestes(list)); }).catch(() => {});   // une page a pu être gardée d'ailleurs
@@ -1592,7 +1636,7 @@ function endSwipe() {
 }
 document.addEventListener('touchstart', (e) => {
   endSwipe();
-  if (e.touches.length !== 1 || !state.config || state.editing || app.display || hasOverlay() || pages().length < 2 || general().swipePages === false) return;
+  if (e.touches.length !== 1 || !state.config || yearPage || state.editing || app.display || hasOverlay() || pages().length < 2 || general().swipePages === false) return;
   const { clientX: x, clientY: y } = e.touches[0];
   // Les bords de l'écran sont au système (revenir en arrière) ; un curseur, un champ, un texte sélectionné ont leur propre geste.
   if (x < 28 || x > innerWidth - 28 || e.target.closest('input, textarea, select, .note-grip, #pages, #topbar, #layer, .player, .toast') || !(document.getSelection()?.isCollapsed ?? true) || scrollsSideways(e.target)) return;
@@ -1623,7 +1667,7 @@ document.addEventListener('touchend', () => {
 });
 document.addEventListener('touchcancel', endSwipe);
 
-enablePull({ allowed: (target) => Boolean(state.config) && !state.editing && !app.display && !hasOverlay() && !drag && !target.closest('input, textarea, select, .note-grip, #pages, #layer, .player, .toast'),
+enablePull({ allowed: (target) => Boolean(state.config) && !yearPage && !state.editing && !app.display && !hasOverlay() && !drag && !target.closest('input, textarea, select, .note-grip, #pages, #layer, .player, .toast'),
   refresh: () => { refreshAll(); sync(); }, busy: () => state.loading.size > 0 });
 
 function showPage(id) {
@@ -2034,7 +2078,7 @@ function countPages() {
   paintCounts();
   // Dans le titre de l'onglet : « (12) Lookout ».
   const total = general().showBadge !== false && !app.viewing && !app.display ? [...pageCounts.entries()].filter(([id]) => pages().some((p) => p.id === id)).reduce((n, [, count]) => n + count, 0) : 0;
-  document.title = total ? `(${total > 99 ? '99+' : total}) Lookout` : 'Lookout';
+  document.title = `${total ? `(${total > 99 ? '99+' : total}) ` : ''}${yearPage ? `${t('L’année')} · ` : ''}Lookout`;
 }
 /** Pastille de l'icône de l'app : les notifications reçues depuis la dernière visite. On vient de les voir. */
 function clearBadge() {
@@ -2528,7 +2572,7 @@ function renderUserButton() {
     { label: state.unseen ? t('Notifications ({0})', state.unseen) : 'Notifications', icon: icon('bell'), action: noticesDialog },
     { label: 'Historique de lecture', icon: icon('history'), action: historyDialog },
     !app.viewing && { label: state.podcastQueue.length ? t('Balado ({0})', state.podcastQueue.length) : 'Balado', icon: sfIcon('headphones'), action: podcastDialog },
-    phone() && !app.viewing && state.config.year?.enabled && { label: 'L’année', icon: sfIcon('calendar'), action: yearDialog },
+    phone() && !app.viewing && state.config.year?.enabled && { label: 'L’année', icon: sfIcon('calendar'), action: enterYear },
     phone() && { label: 'Organiser', icon: icon('grid'), action: () => setEditing(!state.editing) },
     phone() && { label: 'Réglages', icon: icon('gear'), action: () => openSettings(app) },
     phone() && '-',
@@ -2568,7 +2612,7 @@ $('btn-edit').addEventListener('click', () => setEditing(!state.editing));
 $('btn-settings').addEventListener('click', () => openSettings(app));
 $('btn-saved').addEventListener('click', savedDialog);
 $('btn-podcast').addEventListener('click', podcastDialog);
-$('btn-year').addEventListener('click', yearDialog);
+$('btn-year').addEventListener('click', enterYear);
 $('btn-readall').append(icon('check-on'));
 $('btn-readall').addEventListener('click', markPageRead);
 $('btn-all').append(icon('list'));
@@ -2580,7 +2624,7 @@ document.addEventListener('keydown', (e) => {
   // defaultPrevented : cet Échap vient de fermer une fenêtre (ui.js), il ne quitte pas aussi le mode affichage
   if (e.key === 'Escape' && app.display && !e.defaultPrevented && !hasOverlay() && !document.fullscreenElement) return stopDisplay();
   if (hasOverlay() || e.target.matches?.('input, textarea, select')) return;
-  if (!state.config) return;
+  if (!state.config || yearPage) return;   // les raccourcis sont ceux du tableau de bord
   const chord = e.metaKey || e.ctrlKey, single = !chord && !e.altKey && general().singleKeys !== false;
   if ((e.key === '/' && single) || (e.key === 'k' && chord)) { e.preventDefault(); if (!app.display) searchDialog(); }
   if (e.key === ',' && chord) { e.preventDefault(); openSettings(app); }

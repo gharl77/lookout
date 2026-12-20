@@ -979,9 +979,10 @@ mêmes clés (Claude et voix Google).
 ## L'année
 
 *Réglages → L'année.* Les moments marquants de chaque mois, gardés d'année en année et rangés par catégorie. Le bouton **L'année**
-(calendrier) de la barre du haut, ou le menu du compte sur un téléphone, ouvre l'année en douze mois : choisissez un mois pour voir
-ses moments, avec leur date, une phrase et les médias qui en ont parlé ; les pastilles filtrent par catégorie, et les flèches changent
-d'année.
+(calendrier) de la barre du haut, ou le menu du compte sur un téléphone, ouvre une page : les moments de l'année, mois après mois,
+avec leur date, une phrase et les médias qui en ont parlé. Le repère des mois (sur le côté, ou en bande sur un téléphone) mène à
+un mois ; les pastilles filtrent par catégorie, la recherche trouve un moment, et les flèches changent d'année. La page a sa propre
+adresse (`#annee/2026`) : elle se garde en signet, et le bouton Retour du navigateur ramène au tableau de bord.
 
 - **D'où ça vient.** Plusieurs fois par jour, Lookout note les sujets les plus couverts de tous vos fils d'articles (deux cents par
   mois au plus). L'archive ne contient donc que ce que vos médias couvrent, et elle commence le jour où vous l'activez ; si la semaine
@@ -991,7 +992,7 @@ d'année.
   [résumé par courriel](#résumé-par-courriel), à raison d'un appel par semaine. La date et les sources d'un moment viennent toujours
   de vos fils, jamais du modèle.
 - **Sans Claude**, ou sans clé : les sujets les plus couverts de chaque page sont gardés tels quels, et la page tient lieu de catégorie.
-- **Retirer un moment** (×) : il ne reviendra pas, même si le mois est refait. **Refaire ce mois** choisit de nouveau ses moments,
+- **Retirer un moment** (×) : il ne reviendra pas, même si le mois est refait. **Refaire** (flèche en rond, à côté du nom du mois) choisit de nouveau ses moments,
   par exemple après avoir changé les catégories ; un mois fini ne se refait que tant que ses sujets sont sur le serveur.
 
 Les moments font partie de la sauvegarde complète.

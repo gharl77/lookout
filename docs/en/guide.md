@@ -939,8 +939,10 @@ disagree. It shows in *Podcast* as "One story: …", like other episodes; it nee
 ## Yearbook
 
 *Settings → Yearbook.* The highlights of each month, kept year after year and sorted by category. The **Yearbook** button (calendar)
-in the top bar, or the account menu on a phone, opens the year as twelve months: pick a month to see its moments, with their date, one
-sentence and the outlets that covered them; the pills filter by category, and the arrows change the year.
+in the top bar, or the account menu on a phone, opens a page: the year's moments, month after month, with their date, one sentence
+and the outlets that covered them. The month index (on the side, or as a strip on a phone) jumps to a month; the pills filter by
+category, the search finds a moment, and the arrows change the year. The page has its own address (`#annee/2026`): it can be
+bookmarked, and the browser's Back button returns to the dashboard.
 
 - **Where it comes from.** Several times a day, Lookout records the most covered topics of all your article feeds (two hundred a
   month at most). The archive therefore only holds what your outlets cover, and it starts the day you turn it on; if the weekly review
@@ -950,7 +952,7 @@ sentence and the outlets that covered them; the pills filter by category, and th
   [email summary](#email-summary), one call a week. A moment's date and sources always come from your feeds, never from the model.
 - **Without Claude**, or without a key: the most covered topics of each page are kept as they are, and the page stands in for the
   category.
-- **Removing a moment** (×): it will not come back, even if the month is redone. **Redo this month** picks its moments again, for
+- **Removing a moment** (×): it will not come back, even if the month is redone. **Redo** (circular arrow, next to the month's name) picks its moments again, for
   instance after changing the categories; a finished month can only be redone while its topics are on the server.
 
 The moments are part of the full backup.
