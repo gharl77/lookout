@@ -3,7 +3,7 @@ import { h, raw, icon, sfIcon, badge, fmt, SF_NAMES, t, tn, api, passkeysOffered
 import { signOut } from './auth.js';
 import { getLang } from './i18n.js';
 import { KINDS, SWATCHES, FEED_CATALOG, catalogSources, LEAGUES, PROVIDER_LABELS, REFRESH_CHOICES, template, feedSource, league as newLeague, commuteRoute, calendarSource, REMIND_CHOICES, HYDRO_OFFERS, HYDRO_RADIUS, seedSection, hassEntity, stockSymbol, YOUTUBE_REFRESH, newPage, uuid, SECRET_MASK, MIN_PASSWORD, digestRole,
-  categorySection, youtubeSection, youtubeFeedURL, youtubeChannelID, parseSubscriptions, SUMMARY_MODELS, searcher, completeURL, parseOPML, buildOPML, sectionFromFeeds, movePageIn, removePageFrom, LIMITS, linkItem, imageItem, mailAccount, LOCAL_KINDS, GLANCE_ITEMS, NOTICE_KINDS, PODCAST_VOICES, PODCAST_LENGTHS, PODCAST_KEEP } from './shared.js';
+  categorySection, youtubeSection, youtubeFeedURL, youtubeChannelID, parseSubscriptions, SUMMARY_MODELS, searcher, completeURL, parseOPML, buildOPML, sectionFromFeeds, movePageIn, removePageFrom, LIMITS, linkItem, imageItem, mailAccount, LOCAL_KINDS, GLANCE_ITEMS, NOTICE_KINDS, PODCAST_VOICES, PODCAST_LENGTHS, PODCAST_KEEP, YEAR_COUNTS, fold } from './shared.js';
 import { searchFeeds, followDialog } from './finder.js';
 import { moreEditors } from './settings-more.js';
 
@@ -1441,6 +1441,27 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
   // --- Balado ---
   // Préférences des épisodes (voix, format, durée), conservation, balado du résumé du jour et fil pour les apps de balados.
   let podcastFeed = null, podcastNote = null, sampleAudio = null;
+  function yearPane() {
+    const y = config().year, d = config().digest, hasKey = Boolean(app.sharedKeys?.anthropicKey || d.anthropicKey);
+    const categories = h('input', { class: 'field', type: 'text', value: y.categories.join(', '), maxlength: '300', 'aria-label': 'Catégories', autocomplete: 'off',
+      onChange: (e) => {
+        const list = [...new Map(e.target.value.split(/[,;\n]/).map((x) => x.trim().slice(0, 30)).filter(Boolean).map((x) => [fold(x), x])).values()].slice(0, LIMITS.categories);
+        if (list.length) { y.categories = list; commit(); }
+        render();
+      } });
+    return pane('Les moments marquants de chaque mois, gardés d’année en année et rangés par catégorie. Le bouton « L’année » (calendrier) de la barre du haut les montre.',
+      group('Archive', [
+        line('Garder les moments marquants', toggle(y, 'enabled', { label: 'Garder les moments marquants', rerender: true })),
+      ], 'Plusieurs fois par jour, Lookout note les sujets les plus couverts de vos fils d’articles ; les moments de chaque mois en sont tirés. L’archive commence le jour où vous l’activez.'),
+      y.enabled && group('Catégories', [
+        h('div', { class: 'line wrap' }, h('span', { class: 'lbl' }, 'Catégories'), h('div', { class: 'ctl' }, categories)),
+        line('Moments par mois, dans chaque catégorie', seg(y, 'count', YEAR_COUNTS.map((n) => [n, String(n)]))),
+      ], 'Séparées par des virgules, huit au plus. Un changement refait le mois en cours ; les mois finis gardent leurs moments, à moins de les refaire depuis la fenêtre « L’année ».'),
+      y.enabled && group('Choix des moments', [
+        line('Laisser Claude choisir et résumer', toggle(y, 'claude', { label: 'Laisser Claude choisir et résumer', rerender: true })),
+        y.claude && !hasKey && h('div', { class: 'line' }, h('span', { class: 'lbl' }, 'Aucune clé Anthropic : en attendant, les moments sont classés selon la couverture.'), h('button', { class: 'btn', type: 'button', onClick: () => { ui.tab = 'digest'; render(); } }, 'Résumé par courriel')),
+      ], 'Claude range les sujets dans vos catégories et résume chaque moment : chaque semaine pour le mois en cours, puis une dernière fois quand le mois finit, avec la clé Anthropic du résumé par courriel. Sans lui, les sujets les plus couverts de chaque page sont gardés tels quels, et la page tient lieu de catégorie.'));
+  }
   function podcastPane() {
     const p = config().podcast, d = config().digest;
     if (podcastFeed === null) { podcastFeed = ''; api('/api/podcast').then((x) => { podcastFeed = x.feed; if (ui.tab === 'podcast') render(); }).catch(() => {}); }
@@ -2273,6 +2294,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
       ['reading', 'Lecture et filtres', () => sfIcon('newspaper.fill'), 'articles lus lecteur mots masquer évidence mots-clés suivis doublons sujets regroupés historique garder page raccourci iphone partage favoris read reader words hide highlight keywords duplicates topics history save page shortcut share bookmarklet'],
       ['digest', 'Résumé par courriel', () => sfIcon('bolt.fill'), 'résumé du jour matin courriel email claude anthropic quotidien digest daily summary morning'],
       ['podcast', 'Balado', () => sfIcon('headphones'), 'balado podcast voix voice écouter listen émission show google text-to-speech fil rss feed apple podcasts overcast'],
+      ['year', 'L’année', () => sfIcon('calendar'), 'année calendrier moments marquants archive mois catégories québec canada monde sport rétrospective year calendar highlights archive months categories world sports look back'],
       ['notifications', 'Notifications', () => sfIcon('bell.fill'), 'alertes matchs articles iphone appareil heures calmes ne pas déranger résumé du matin mots-clés rappels pluie pastille icône buts journal alerts games device quiet hours do not disturb morning summary keywords reminders rain badge icon goals log'] ] },
     { title: 'Compte', items: [
       ['account', 'Mon compte', () => icon('user'), 'mot de passe déconnexion session clé d’accès appareils face id touch id assistant claude mcp clé mcp ia password sign out passkey devices ai mcp key'],
@@ -2286,7 +2308,7 @@ export function openSettings(app, { sectionID = null, tab = null } = {}) {
     { title: null, items: [['about', 'À propos', () => sfIcon('tag.fill'), 'version licence github license']] },
   ];
   const PANES = { sections: sectionsTab, general: generalPane, appearance: appearancePane, reading: readingPane, digest: digestPane, podcast: podcastPane, notifications: notificationsPane,
-    display: displayPane, account: accountTab, data: dataTab, users: usersTab, server: serverPane, keys: keysPane, health: healthTab, backup: backupPane, about: aboutPane };
+    year: yearPane, display: displayPane, account: accountTab, data: dataTab, users: usersTab, server: serverPane, keys: keysPane, health: healthTab, backup: backupPane, about: aboutPane };
   const labelOf = (id) => NAV.flatMap((g) => g.items).find((item) => item[0] === id)?.[1] ?? '';
   if (!PANES[ui.tab] || (!admin && ['users', 'keys', 'health', 'backup'].includes(ui.tab))) ui.tab = 'sections';
 

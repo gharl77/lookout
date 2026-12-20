@@ -208,6 +208,7 @@ Four ways, from simplest to most complete.
 **Full backup** (*Settings → Backup*)
 - Your password is asked again to download as well as to restore.
 - The file contains API keys in clear text and password hashes: keep it somewhere safe.
+- It also holds each profile's [Yearbook](guide.md#yearbook) moments. On restore, a month missing from the server comes back; a month already there is left alone.
 - **Restore** replaces the whole installation. Everyone must sign in again with the password they had when the
   backup was made.
 - The data in place is not deleted: it is moved to `data/avant-restauration-<date>/`.
@@ -253,7 +254,7 @@ something.
 | Image tag | Content |
 |---|---|
 | `latest` | Latest official release |
-| `2026.12.25` | A specific release |
+| `2026.12.26` | A specific release |
 | `test` | Development branch, to try things before a release |
 
 ## What the data folder holds
@@ -276,6 +277,7 @@ something.
 | `bindings.json` | Servers each token was used with (hashes only) |
 | `podcasts/<id>/` | The profile's podcasts: episodes (MP3 and transcript, kept as long as the profile chose), the queue of articles for the next one and the private feed token |
 | `week/` | Weekly review: one JSON file per profile, with the topics noted over the last eight days. Deleted with the profile; rebuilds itself if lost |
+| `year/<id>/` | Yearbook: one JSON file per month and per profile, with its highlights and the topics they are drawn from (200 at most). Deleted with the profile. The highlights go into the full backup; the topics do not |
 | `podcast-samples/` | The voice samples heard in *Settings → Podcast*, made once per voice |
 | `pages.json` | Watched pages: the text of each one's last reading (60,000 characters at most) and its last change; forgotten thirty days after its last reading |
 | `rules.json` | When each profile's automatic rules last ran |

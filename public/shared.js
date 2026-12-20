@@ -1027,6 +1027,7 @@ export const IMAGE_SECONDS = [10, 30, 60, 300, 900, 3600];
 /** Ce qu'une section peut contenir au plus. L'interface s'arrête là et le dit : rien ne se perd sans un mot. */
 export const LIMITS = { bangs: 30, pages: 20, links: 60, images: 20, notes: 500, noteItem: 300, note: 20000, mailboxes: 8, entities: 60, symbols: 40, places: 6, services: 8, metrics: 40, shows: 60, labels: 8, rules: 30, stops: 8,
   book: 20, books: 5,       // articles d'un livre EPUB, et livres faits d'un coup
+  categories: 8,            // catégories de « L'année »
   sections: 200, tabs: 100, feeds: 2000, routes: 30, leagues: 60 };   // sections et onglets : bornes de sûreté, bien au-delà d'un usage réel
 /** Sections dont les données sont des articles (L'essentiel à part) : fils, API JSON, et dossiers d'infolettres. */
 export const articleSection = (s) => s.kind === 'feed' || s.kind === 'api' || (s.kind === 'mail' && s.mail?.letters === true);
@@ -1211,6 +1212,12 @@ export const PODCAST_LENGTHS = [5, 10, 20];
 export const PODCAST_KEEP = [7, 30, 90, 0];
 /** Préférences du balado : deux voix, format (conversation à deux ou un seul animateur), durée, conservation, balado du résumé du jour. */
 const PODCAST = { voices: ['Aoede', 'Charon'], format: 'duo', minutes: 10, keepDays: 30, daily: false };
+/**
+ * L'année : les moments marquants de chaque mois, rangés par catégorie. `count` : moments gardés par mois dans chaque catégorie ;
+ * `claude` : Claude les choisit et les résume (avec la clé du résumé par courriel), sinon la couverture seule décide.
+ */
+export const YEAR_COUNTS = [3, 5, 10];
+const YEAR = { enabled: false, categories: ['Québec', 'Canada', 'Monde', 'Sport'], count: 5, claude: true };
 /** Comment une section entre dans le résumé : matière des points, liste de vidéos, coup d'œil — ou pas du tout (null). */
 export const digestRole = (s) => (s.kind === 'feed' ? (s.feed.youtube ? 'videos' : 'points') : s.kind === 'api' ? 'points'
   : ['weather', 'calendar', 'commute', 'sports'].includes(s.kind) ? 'glance' : null);
@@ -1523,6 +1530,9 @@ export function normalize(input) {
   if (!PODCAST_KEEP.includes(podcast.keepDays)) podcast.keepDays = PODCAST.keepDays;
   podcast.daily = Boolean(podcast.daily);
   config.podcast = { voices: podcast.voices, format: podcast.format, minutes: podcast.minutes, keepDays: podcast.keepDays, daily: podcast.daily };
+  const year = { ...YEAR, ...(input.year && typeof input.year === 'object' ? input.year : {}) };
+  const categories = [...new Map((Array.isArray(year.categories) ? year.categories : []).map((x) => String(x ?? '').trim().slice(0, 30)).filter(Boolean).map((x) => [fold(x), x])).values()].slice(0, LIMITS.categories);
+  config.year = { enabled: Boolean(year.enabled), categories: categories.length ? categories : [...YEAR.categories], count: YEAR_COUNTS.includes(year.count) ? year.count : YEAR.count, claude: year.claude !== false };
   return config;
 }
 

@@ -864,6 +864,82 @@ try {
   await call('/api/config', 'PUT', { ...after45, general: { ...after45.general, readerEmail: '' } });
   await call('/api/shared-keys', 'PUT', { anthropicKey: '', googleTtsKey: '' });
 
+  step('L’année');
+  await browser.open('/', 600);
+  await settled();
+  check('le bouton « L’année » n’est pas là tant qu’elle n’est pas activée', await run(`return document.getElementById('btn-year').hidden`));
+  await run(`document.getElementById('btn-settings').click()`);
+  await until(`document.querySelector('.s-nav-item')`, 'réglages');
+  await run(`[...document.querySelectorAll('.s-nav-item')].find((x) => x.textContent.trim() === 'L’année').click()`);
+  await until(`document.querySelector('.settings input[aria-label="Garder les moments marquants"]')`, 'volet de l’année');
+  await run(`document.querySelector('.settings input[aria-label="Garder les moments marquants"]').click()`);
+  await until(`document.querySelector('.settings input[aria-label="Catégories"]')`, 'catégories');
+  check('les catégories proposées : Québec, Canada, Monde, Sport', (await run(`return document.querySelector('.settings input[aria-label="Catégories"]').value`)) === 'Québec, Canada, Monde, Sport');
+  check('sans clé Anthropic, on le dit', await run(`return document.querySelector('.settings').textContent.includes('Aucune clé Anthropic')`));
+  await audit('réglages de l’année');
+  for (let i = 0; i < 40 && !(await call('/api/config')).year.enabled; i++) await sleep(150);
+  check('l’année s’active depuis les réglages', (await call('/api/config')).year.enabled === true);
+  await press('Escape');
+  await until(`!document.querySelector('.settings') && !document.getElementById('btn-year').hidden`, 'bouton de l’année');
+  await run(`document.getElementById('btn-year').click()`);
+  await until(`document.querySelectorAll('.year-dialog .year-month').length === 12`, 'les douze mois');
+  await until(`document.querySelector('.year-dialog .year-moment')`, 'premiers moments', 60000);
+  const thisMonth = new Date().toLocaleDateString('en-CA').slice(0, 7), moments = `document.querySelectorAll('.year-dialog .year-moment').length`;
+  check('douze mois, celui en cours choisi, avec son nombre de moments', await run(`const on = document.querySelector('.year-dialog .year-month.on'); return on.dataset.month === '${thisMonth}' && on.getAttribute('aria-pressed') === 'true' && Number(on.querySelector('b').textContent) === ${moments}`));
+  check('un moment a sa date, son titre et ses médias, en liens', await run(`return [...document.querySelectorAll('.year-dialog .year-moment')].every((x) => x.querySelector('.year-when').textContent.trim() && x.querySelector('.a-title').textContent.trim() && [...x.querySelectorAll('.a-meta a')].length && [...x.querySelectorAll('.a-meta a')].every((a) => /^https?:/.test(a.href) && a.rel.includes('noopener')))`));
+  check('sans Claude, la fenêtre le dit', await run(`return document.querySelector('.year-dialog .year-note').textContent.includes('sans Claude')`), await run(`return document.querySelector('.year-dialog .year-note').textContent`));
+  await audit('l’année');
+  const had = await run(`return ${moments}`), firstTitle = await run(`return document.querySelector('.year-dialog .year-moment .a-title').textContent`);
+  await run(`document.querySelector('.year-dialog .year-moment [data-act=remove]').click()`);
+  await until(`${moments} === ${had - 1} && document.querySelector('.year-dialog .year-undo')`, 'moment retiré');
+  check('un moment se retire', !(await run(`return [...document.querySelectorAll('.year-dialog .year-moment .a-title')].map((x) => x.textContent)`)).includes(firstTitle));
+  await run(`[...document.querySelectorAll('.year-dialog .actions button')].find((x) => x.textContent.trim() === 'Refaire ce mois').click()`);
+  await until(`!document.querySelector('.year-dialog .year-note').textContent.includes('en cours…') && ${moments} >= 1`, 'mois refait');
+  check('refaire le mois ne ramène pas un moment retiré', !(await run(`return [...document.querySelectorAll('.year-dialog .year-moment .a-title')].map((x) => x.textContent)`)).includes(firstTitle));
+  const kept = await run(`return ${moments}`);
+  await run(`document.querySelector('.year-dialog .year-moment [data-act=remove]').click()`);
+  await until(`document.querySelector('.year-dialog .year-undo')`, 'retrait à annuler');
+  await run(`document.querySelector('.year-dialog .year-undo').click()`);
+  await until(`${moments} === ${kept}`, 'moment remis');
+  check('« Annuler » remet le moment retiré', true);
+  const chipsNow = await run(`return [...document.querySelectorAll('.year-dialog .chips .pill')].map((x) => x.textContent)`);
+  if (chipsNow.length > 2) {
+    await run(`document.querySelectorAll('.year-dialog .chips .pill')[1].click()`);
+    await until(`document.querySelectorAll('.year-dialog .chips .pill')[1].getAttribute('aria-pressed') === 'true'`, 'catégorie choisie');
+    check('une catégorie ne montre que ses moments', await run(`return ${moments} >= 1 && ${moments} < ${kept} && !document.querySelector('.year-dialog .year-when .label-tag')`), chipsNow);
+  }
+  await run(`document.querySelector('.year-dialog .year-month[data-month="${thisMonth.slice(0, 4)}-01"]').click()`);
+  await until(`document.querySelector('.year-dialog .year-month.on').dataset.month.endsWith('-01')`, 'janvier');
+  if (!thisMonth.endsWith('-01')) check('un mois sans relevé le dit', await run(`return ${moments} === 0 && document.querySelector('.year-dialog .year-empty').textContent.includes('Rien de noté')`));
+  await press('Escape');
+  await until(`!document.querySelector('.year-dialog')`, 'année fermée');
+  // Catégories et années : la réponse du serveur est remplacée ici (tests/year.test.mjs essaie pour vrai les moments choisis par Claude).
+  await run(`window.realFetch = window.fetch; window.fetch = (url, options) => { const u = String(url); if (!u.includes('/api/year')) return window.realFetch(url, options);
+    const year = /year=(\\d+)/.exec(u)?.[1] ?? '2026', m = (id, date, category, title) => ({ id: id.repeat(16), date, category, title, text: title + ', en une phrase.', sources: [{ name: 'Média', link: 'https://media.invalid/' + id, title }], outlets: 2, days: 2 });
+    const months = year === '2025' ? [{ month: '2025-03', moments: [m('a', '2025-03-02', 'Sport', 'Une coupe gagnée')], days: 3, builtAt: 1, plain: false, final: true, candidates: 9 }]
+      : [{ month: '2026-01', moments: [m('b', '2026-01-14', 'Québec', 'Un premier ministre démissionne'), m('c', '2026-01-20', 'Monde', 'Un sommet'), m('d', '2026-01-25', 'Québec', 'Une course à la direction')], days: 20, builtAt: 1, plain: false, final: true, candidates: 50 }];
+    return Promise.resolve(new Response(JSON.stringify({ year, years: ['2025', '2026'], today: '2026-12-19', enabled: true, claude: true, categories: ['Québec', 'Canada', 'Monde', 'Sport'], months }), { headers: { 'Content-Type': 'application/json' } })); };
+    document.getElementById('btn-year').click();`);
+  await until(`document.querySelector('.year-dialog .year-month[data-month="2026-01"] b')?.textContent === '3'`, 'année d’essai');
+  const pill = (name) => `[...document.querySelectorAll('.year-dialog .chips .pill')].find((x) => x.textContent === '${name}')`;
+  await run(`document.querySelector('.year-dialog .year-month[data-month="2026-01"]').click()`);
+  await until(`${moments} === 3`, 'janvier 2026');
+  check('les catégories des réglages sont offertes, et chaque moment porte la sienne', await run(`return [...document.querySelectorAll('.year-dialog .chips .pill')].map((x) => x.textContent).join() === 'Tout,Québec,Canada,Monde,Sport' && [...document.querySelectorAll('.year-dialog .year-when .label-tag')].map((x) => x.textContent).join() === 'Québec,Monde,Québec'`));
+  check('les moments d’un mois sont dans l’ordre des dates, avec la note « Choisis et résumés par Claude »', await run(`return [...document.querySelectorAll('.year-dialog .year-when')].map((x) => x.firstChild.textContent).join() === '14 janv.,20 janv.,25 janv.' && document.querySelector('.year-dialog .year-note').textContent.includes('Choisis et résumés par Claude')`), await run(`return [...document.querySelectorAll('.year-dialog .year-when')].map((x) => x.firstChild.textContent)`));
+  await run(`${pill('Québec')}.click()`);
+  await until(`${moments} === 2`, 'catégorie Québec');
+  check('une catégorie ne montre que ses moments, et le calendrier compte les siens', await run(`return ${pill('Québec')}.getAttribute('aria-pressed') === 'true' && document.querySelector('.year-dialog .year-month.on b').textContent === '2' && [...document.querySelectorAll('.year-dialog .year-moment .a-title')].every((x) => !x.textContent.includes('sommet'))`));
+  await audit('l’année, par catégorie');
+  await run(`document.querySelector('.year-dialog .year-nav button').click()`);
+  await until(`document.querySelector('.year-dialog .year-nav b').textContent === '2025'`, 'année précédente');
+  check('l’année précédente s’ouvre sur son dernier mois noté, la catégorie gardée', await run(`return document.querySelector('.year-dialog .year-month.on').dataset.month === '2025-03' && ${moments} === 0 && document.querySelector('.year-dialog .year-empty').textContent.includes('Rien dans cette catégorie') && document.querySelector('.year-dialog .year-nav button').disabled`));
+  await run(`${pill('Tout')}.click()`);
+  await until(`${moments} === 1`, 'tout 2025');
+  check('« Tout » montre de nouveau tous les moments', await run(`return document.querySelector('.year-dialog .year-moment .a-title').textContent === 'Une coupe gagnée'`));
+  await run(`window.fetch = window.realFetch`);
+  await press('Escape');
+  await until(`!document.querySelector('.year-dialog')`, 'année fermée');
+
   step('Téléphone');
   await browser.viewport(390, 844, 2, true);
   await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true });
@@ -873,6 +949,7 @@ try {
   check('les boutons d’un article ne sont jamais sur son titre', await run(`return [...document.querySelectorAll('.article-row')].every((row) => { const t = row.querySelector('.row-link').getBoundingClientRect(); return [...row.querySelectorAll('.row-save')].filter((x) => x.getClientRects().length).every((x) => { const b = x.getBoundingClientRect(); return b.top >= t.bottom - 1 || b.left >= t.right - 1; }); })`));
   await run(`document.getElementById('btn-user').click()`);
   await until(`document.querySelector('.menu')`, 'menu du compte');
+  check('« L’année » est dans le menu du compte', await run(`return document.querySelector('.menu').textContent.includes('L’année')`));
   check('« Réglages » et « Organiser » sont dans le menu du compte', await run(`const text = document.querySelector('.menu').textContent; return text.includes('Réglages') && text.includes('Organiser')`));
   await press('Escape');
 

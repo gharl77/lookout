@@ -1,7 +1,7 @@
 # Lookout
 
 [![Docker image](https://github.com/gharl77/lookout/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/lookout/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.12.25-blue)
+![Version](https://img.shields.io/badge/version-2026.12.26-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platforms](https://img.shields.io/badge/platforms-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
@@ -69,6 +69,7 @@ without editing a single file.
 | Images and cameras | Any self-updating image: webcam, camera on the local network, map | No |
 | Notes and lists | A free note or a checklist you can reorder, with due dates and reminders, on all your devices | No |
 | Unread mail | Your IMAP or JMAP mailboxes, read-only; a newsletter folder is read like a feed, in the reader | App password |
+| Yearbook | The highlights of each month, kept year after year and sorted by category (Québec, Canada, World, Sports or your own); chosen by Claude, or by coverage without a key | Optional |
 | Email summary | The essentials of your pages and sections every morning, plus a weekly review each week, by Claude (Anthropic API); set up in Settings, no card | Yes, billed per use |
 
 ## Quick start
@@ -173,7 +174,7 @@ The container runs as UID/GID `1000:1000` and must be able to write to `/data`.
 | Tag | Description |
 |---|---|
 | `latest` | Latest build of the `main` branch |
-| `2026.12.25` | A specific release |
+| `2026.12.26` | A specific release |
 | `test` | Development branch, to try things before a release |
 
 Images are built for `linux/amd64` and `linux/arm64`.

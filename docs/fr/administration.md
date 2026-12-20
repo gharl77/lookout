@@ -218,6 +218,7 @@ Quatre moyens, du plus simple au plus complet.
 **Sauvegarde complète** (*Réglages → Sauvegarde*)
 - Votre mot de passe est redemandé pour télécharger comme pour restaurer.
 - Le fichier contient les clés d'API en clair et les empreintes des mots de passe : gardez-le en lieu sûr.
+- Il contient aussi les moments de [L'année](guide.md#lannée) de chaque profil. À la restauration, un mois absent du serveur revient ; un mois déjà là n'est pas touché.
 - **Restaurer** remplace toute l'installation. Tout le monde doit se reconnecter avec le mot de passe qu'il
   avait au moment de la sauvegarde.
 - Les données en place ne sont pas supprimées : elles sont déplacées dans `data/avant-restauration-<date>/`.
@@ -263,7 +264,7 @@ si vous êtes en train de faire quelque chose.
 | Étiquette d'image | Contenu |
 |---|---|
 | `latest` | Dernière version officielle |
-| `2026.12.25` | Une version précise |
+| `2026.12.26` | Une version précise |
 | `test` | Branche de développement, pour essayer avant une version |
 
 ## Ce que contient le dossier de données
@@ -286,6 +287,7 @@ si vous êtes en train de faire quelque chose.
 | `bindings.json` | Serveurs à qui chaque jeton a servi (empreintes seulement) |
 | `podcasts/<id>/` | Balados du profil : épisodes (MP3 et transcription, gardés aussi longtemps que le profil l'a choisi), file d'articles du prochain épisode et jeton du fil privé |
 | `week/` | Semaine en revue : un fichier JSON par profil, avec les sujets notés des huit derniers jours. Supprimé avec le profil ; se refait de lui-même s'il est perdu |
+| `year/<id>/` | L'année : un fichier JSON par mois et par profil, avec ses moments marquants et les sujets dont ils sont tirés (200 au plus). Supprimé avec le profil. Les moments entrent dans la sauvegarde complète ; les sujets, non |
 | `podcast-samples/` | Extraits de voix entendus dans *Réglages → Balado*, faits une fois par voix |
 | `pages.json` | Pages suivies : le texte de la dernière lecture de chacune (60 000 caractères au plus) et son dernier changement ; oubliée trente jours après sa dernière lecture |
 | `rules.json` | Moment du dernier passage des règles automatiques de chaque profil |

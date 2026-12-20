@@ -49,7 +49,8 @@ import { initTransit, fetchTransit, searchStops, pruneTransit } from './lib/tran
 import { MCP_VERSIONS, answerMCP, parseFailure, runTool } from './lib/mcp.js';
 import { fetchTop, topSections, coverageOf } from './lib/top.js';
 import { readArticle } from './lib/reader.js';
-import { summarizeArticle, translateHeadlines, translateArticle, fetchEdition, compareCoverage, writePodcastScript, answerQuestion } from './lib/summary.js';
+import { summarizeArticle, translateHeadlines, translateArticle, fetchEdition, fetchMoments, compareCoverage, writePodcastScript, answerQuestion } from './lib/summary.js';
+import { YearArchive, plainMoments, chosenMoments, cleanMoment, OFFERED } from './lib/year.js';
 import { WeekJournal } from './lib/week.js';
 import { relevantArticles } from './lib/ask.js';
 import { Podcasts, VOICES, MAX_ARTICLES, hostsFor, speakAll, speakLine, mp3Part, feedXML, byteRange, chaptersOf, chapterTag, episodeTitle } from './lib/podcast.js';
@@ -131,7 +132,16 @@ const accounts = (() => {
 })();
 // Sauvegarde automatique de toute l'installation, chaque nuit (data/backups/, quatorze jours gardés), recopiée dans un
 // second dossier si on en donne un : un autre disque ou un partage réseau, au cas où celui-ci tomberait en panne.
-const backups = new Backups(DATA, accounts, 14, process.env.LOOKOUT_BACKUP_DIR || '');
+const archive = new YearArchive(path.join(DATA, 'year'));   // moments marquants de chaque mois, gardés pour de bon
+/** La sauvegarde complète : les comptes et leurs réglages, et les moments de l'année de chaque profil. */
+const fullBackup = () => { const backup = accounts.exportAll(); return { ...backup, year: Object.fromEntries(backup.users.map((u) => [u.id, archive.export(u.id)])) }; };
+/** Restaure une sauvegarde complète. Les mois de l'année qu'elle contient reviennent là où le disque n'en a pas. */
+function restoreBackup(backup) {
+  const done = accounts.restoreAll(backup);
+  for (const [id, months] of Object.entries(backup.year && typeof backup.year === 'object' ? backup.year : {})) if (accounts.user(id)) archive.restore(id, months);
+  return done;
+}
+const backups = new Backups(DATA, { get hasUsers() { return accounts.hasUsers; }, exportAll: fullBackup, tell: (...args) => accounts.tell?.(...args) }, 14, process.env.LOOKOUT_BACKUP_DIR || '');
 backups.start();
 const updates = new Updates(VERSION, () => accounts.hasUsers && accounts.server.checkUpdates !== false);
 updates.start();
@@ -240,7 +250,7 @@ function assemble(body, current) {
   const sent = new Map(body.sections.map((s) => [s?.id, s])), stored = new Map(current.sections.map((s) => [s.id, s]));
   // Chaque section une fois : un identifiant répété copierait autant de fois une section gardée (des réglages énormes).
   const order = [...new Set(body.order.filter((id) => typeof id === 'string'))];
-  return { general: current.general, pages: current.pages, digest: current.digest, podcast: current.podcast, ...body, sections: order.map((id) => sent.get(id) ?? stored.get(id)).filter(Boolean) };
+  return { general: current.general, pages: current.pages, digest: current.digest, podcast: current.podcast, year: current.year, ...body, sections: order.map((id) => sent.get(id) ?? stored.get(id)).filter(Boolean) };
 }
 
 // Une section YouTube laissée à l'intervalle « par défaut » est interrogée une fois l'heure : chaque mise à jour
@@ -569,18 +579,91 @@ async function journalTick() {
       const owner = accounts.user(listed.id);
       if (!owner) continue;
       const config = accounts.profile(listed.id).config, digest = config.digest;
-      if (digest.weekly === 'off' || !digest.sections.length || Date.now() - (journalAt.get(owner.id) ?? 0) < JOURNAL_EVERY) continue;
+      const week = digest.weekly !== 'off' && digest.sections.length > 0, year = config.year.enabled;
+      if ((!week && !year) || Date.now() - (journalAt.get(owner.id) ?? 0) < JOURNAL_EVERY) continue;
       journalAt.set(owner.id, Date.now());
       try {
         await requestLang.run(accounts.languageOf(owner, config), async () => {
-          const draft = await collectEdition(digest, config, (section) => loadSection(section, config));
-          if (accounts.user(owner.id)) journal.record(owner.id, dayKey(), draft.pages);   // supprimé pendant la lecture : rien à noter
+          let draft = null;
+          if (week) {
+            draft = await collectEdition(digest, config, (section) => loadSection(section, config));
+            if (accounts.user(owner.id)) journal.record(owner.id, dayKey(), draft.pages);   // supprimé pendant la lecture : rien à noter
+          }
+          if (year) { await yearRecord(owner, config, draft); await yearDue(owner, config); }
         });
-      } catch (error) { console.warn(`Semaine en revue, relevé de « ${owner.name} » : ${error.message}`); }
+      } catch (error) { console.warn(`Relevé des sujets de « ${owner.name} » : ${error.message}`); }
     }
   } finally { journalBusy = false; }
 }
 setTimeout(() => { journalTick().catch(() => {}); setInterval(() => { journalTick().catch((error) => console.error('Semaine en revue :', error)); }, 10 * 60e3).unref(); }, 90e3).unref();
+
+// --- L'année ---
+// Le journal oublie ses sujets après huit jours. L'archive garde, pour chaque mois, les plus couverts, et en tire les moments
+// marquants : par Claude chaque semaine puis une dernière fois le mois fini, ou sans lui, à chaque relevé, selon la couverture.
+const YEAR_EVERY = 7 * 86400e3, YEAR_RETRY = 6 * 3600e3;
+const yearFailed = new Map(), yearBusy = new Set(), yearRedo = new Set();   // « profil|mois » -> { at, tries } ; profils en cours ; profils dont les réglages ont changé
+const yearLimits = new Limiter({ window: 3600e3, lock: 3600e3 });   // dix mois refaits par heure
+/** Sections dont l'archive note les sujets : tous les fils d'articles en service, sauf les vidéos. */
+const yearSections = (config) => config.sections.filter((s) => s.enabled !== false && (s.kind === 'feed' || s.kind === 'api') && !s.feed?.youtube).map((s) => s.id);
+/** La clé Anthropic dont l'année se sert (celle du résumé par courriel, ou la clé partagée), ou rien. */
+function yearAccess(owner, config) {
+  if (!config.year.claude) return null;
+  try { const access = anthropicAccess(config.digest, owner); return access.key ? access : null; } catch { return null; }
+}
+/** Note les sujets du moment dans l'archive. `draft` : le relevé que la semaine en revue vient de faire, s'il porte sur les mêmes sections. */
+async function yearRecord(owner, config, draft = null) {
+  const digest = config.digest, wanted = yearSections(config);
+  if (!wanted.length) return 0;
+  // Premier relevé : ce que le journal de la semaine tient encore entre dans l'archive.
+  if (!archive.months(owner.id).length) for (const [day, topics] of Object.entries(journal.all(owner.id))) archive.record(owner.id, day, [{ topics }]);
+  const same = draft && wanted.length === digest.sections.length && wanted.every((id) => digest.sections.includes(id));
+  const found = same ? draft : await collectEdition({ ...digest, sections: wanted }, config, (section) => loadSection(section, config));
+  return accounts.user(owner.id) ? archive.record(owner.id, dayKey(), found.pages) : 0;
+}
+/** Choisit les moments d'un mois et les enregistre. `final` : le mois est fini. Renvoie l'état du mois. */
+async function yearBuild(owner, config, month, final = false) {
+  const { candidates, hidden } = archive.candidates(owner.id, month), year = config.year, access = candidates.length ? yearAccess(owner, config) : null;
+  if (access) {
+    const offered = candidates.slice(0, OFFERED);
+    const result = await fetchMoments({ model: access.model, categories: year.categories, count: year.count, month }, access.key, offered, access.payer ? (spent) => recordUsage(access.payer, spent) : null);
+    archive.setMoments(owner.id, month, chosenMoments(offered, result.moments, year.categories, year.count, hidden), { plain: false, final, model: result.model });
+  } else archive.setMoments(owner.id, month, plainMoments(candidates, year.count, hidden), { plain: true, final });
+  return archive.month(owner.id, month);
+}
+/** Ce qui est dû après un relevé : le mois en cours (chaque semaine avec Claude, chaque fois sans lui) et les mois finis pas encore arrêtés. */
+async function yearDue(owner, config) {
+  if (yearBusy.has(owner.id)) return;
+  yearBusy.add(owner.id);
+  try {
+    const now = Date.now(), current = dayKey().slice(0, 7), redo = yearRedo.delete(owner.id), claude = Boolean(yearAccess(owner, config));
+    for (const month of archive.months(owner.id).slice(-3)) {
+      const state = archive.month(owner.id, month), past = month < current, key = `${owner.id}|${month}`, failed = yearFailed.get(key);
+      if (state.final || !state.candidates) continue;
+      if (!past && claude && !redo && state.builtAt && !state.plain && now - state.builtAt < YEAR_EVERY) continue;
+      if (claude && failed && now - failed.at < YEAR_RETRY && !redo) continue;
+      try {
+        await yearBuild(owner, config, month, past);
+        yearFailed.delete(key);
+        if (claude) console.log(`L'année de « ${owner.name} » : moments de ${month} choisis.`);
+      } catch (error) {
+        // Claude en panne : la couverture seule fait le mois en attendant. Un mois fini n'est pas redemandé sans fin.
+        const tries = (failed?.tries ?? 0) + 1, giveUp = past && (error.billed || tries >= 3);
+        yearFailed.set(key, { at: now, tries });
+        if (!state.moments.length || giveUp) archive.setMoments(owner.id, month, plainMoments(archive.candidates(owner.id, month).candidates, config.year.count, archive.candidates(owner.id, month).hidden), { plain: true, final: giveUp });
+        console.warn(`L'année de « ${owner.name} », ${month} : ${error.message}`);
+      }
+    }
+  } finally { yearBusy.delete(owner.id); }
+}
+/** Réglages de l'année changés : un relevé tout de suite à l'activation, et le mois en cours refait si ses catégories ne valent plus. */
+function holdYear(userID, previous, next) {
+  if (!next.enabled) return;
+  const changed = !previous.enabled || previous.count !== next.count || previous.claude !== next.claude || previous.categories.join('|') !== next.categories.join('|');
+  if (!changed) return;
+  yearRedo.add(userID);
+  journalAt.delete(userID);
+  setTimeout(() => { journalTick().catch((error) => console.error("L'année :", error)); }, 500).unref();
+}
 
 /** Le contenu de la semaine en revue : les sujets des sept derniers jours, choisis et résumés par Claude. */
 async function produceWeek(owner, config) {
@@ -1565,7 +1648,7 @@ async function api(req, res, url) {
     const body = await readBody(req, 30e6);
     // Lire 30 Mo prend du temps : si l'administrateur a été créé entre-temps, cette restauration sans connexion n'a plus lieu.
     if (accounts.hasUsers) throw Object.assign(new UserError('Un administrateur existe déjà'), { status: 403 });
-    const done = accounts.restoreAll(body?.backup);
+    const done = restoreBackup(body?.backup);
     holdDigests();
     trustAll();
     console.log(`Sauvegarde restaurée sur une installation neuve : ${done.users} profil(s).`);
@@ -1677,8 +1760,8 @@ async function api(req, res, url) {
     const body = await readBody(req, 30e6);
     if (!await accounts.checkOwnPassword(user.id, body?.password)) throw new UserError('Mot de passe incorrect');
     // `name` : une sauvegarde automatique gardée sur le serveur, plutôt que l'état actuel ou un fichier envoyé.
-    if (route === 'POST /api/backup') { console.log(`Sauvegarde complète téléchargée par « ${user.name} ».`); return send(res, 200, body?.name ? backups.read(body.name) : accounts.exportAll()); }
-    const done = accounts.restoreAll(body?.name ? backups.read(body.name) : body?.backup);
+    if (route === 'POST /api/backup') { console.log(`Sauvegarde complète téléchargée par « ${user.name} ».`); return send(res, 200, body?.name ? backups.read(body.name) : fullBackup()); }
+    const done = restoreBackup(body?.name ? backups.read(body.name) : body?.backup);
     cache.clear();
     cacheDirty = true;
     holdDigests();
@@ -1785,7 +1868,7 @@ async function api(req, res, url) {
       accounts.copyProfile(body?.from, id);
       return send(res, 200, { ok: true });
     }
-    if (req.method === 'DELETE' && !userRoute[2]) { accounts.remove(id, user.id); notices.forget(id); podcasts.forget(id); journal.forget(id); journalAt.delete(id); return send(res, 200, { ok: true }); }
+    if (req.method === 'DELETE' && !userRoute[2]) { accounts.remove(id, user.id); notices.forget(id); podcasts.forget(id); journal.forget(id); archive.forget(id); journalAt.delete(id); return send(res, 200, { ok: true }); }
   }
   // Déconnecter un appareil d'un profil (`session`), ou tous (le sien compris, sauf l'appareil qui fait la demande).
   const signOutRoute = /^\/api\/users\/([^/]+)\/signout$/.exec(url.pathname);
@@ -1805,6 +1888,33 @@ async function api(req, res, url) {
     if (user.role === 'admin') accounts.noteAddress(publicOrigin(req));
     return send(res, 200, ownConfig());
   }
+  // --- L'année : les moments marquants de chaque mois ---
+  if (route === 'GET /api/year') {
+    const months = archive.months(user.id), today = dayKey(), years = [...new Set([...months.map((m) => m.slice(0, 4)), today.slice(0, 4)])].sort();
+    const year = years.includes(q.get('year')) ? q.get('year') : years.at(-1), config = profile.config;
+    return send(res, 200, { year, years, today, enabled: config.year.enabled, categories: config.year.categories, claude: Boolean(yearAccess(user, config)),
+      months: months.filter((m) => m.startsWith(year)).map((m) => archive.month(user.id, m)) });
+  }
+  if (route === 'POST /api/year/build') {
+    const body = await readBody(req, 1e4), month = String(body?.month ?? ''), config = profile.config, current = dayKey().slice(0, 7);
+    if (!config.year.enabled) throw new UserError("L'année n'est pas activée : voyez Réglages → L'année");
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month > current) throw new UserError('Mois inconnu');
+    if (yearBusy.has(user.id)) throw new UserError('Un mois est déjà en préparation');
+    if (!yearLimits.take([[`year:${user.id}`, 10]])) throw new UserError('Trop de mois refaits cette heure-ci : réessayez plus tard');
+    yearBusy.add(user.id);
+    try {
+      // Le mois en cours : un relevé d'abord, pour partir des sujets du moment.
+      if (month === current) { await yearRecord(user, config); journalAt.set(user.id, Date.now()); }
+      if (!archive.month(user.id, month).candidates) throw new UserError('Rien de noté pour ce mois');
+      return send(res, 200, await yearBuild(user, config, month, month < current));
+    } finally { yearBusy.delete(user.id); }
+  }
+  if (route === 'POST /api/year/moment') {
+    const body = await readBody(req, 1e4), month = String(body?.month ?? ''), id = String(body?.id ?? '');
+    if (!archive.months(user.id).includes(month) || !/^[0-9a-f]{16}$/.test(id)) throw new UserError('Moment inconnu');
+    const restore = body.restore && typeof body.restore === 'object' ? cleanMoment(body.restore, id) : null;
+    return send(res, 200, { moments: archive.hide(user.id, month, id, restore) });
+  }
   if (route === 'PUT /api/config') {
     const body = await readBody(req), current = profile.config;
     if (!body || typeof body !== 'object' || !Array.isArray(body.sections)) return send(res, 400, { error: t("Ce fichier n'est pas une configuration Lookout valide.") });
@@ -1822,6 +1932,7 @@ async function api(req, res, url) {
     holdDigest(user.id, current.digest, next.digest);
     holdDailyPodcast(user.id, current.podcast, next.podcast, current.digest, next.digest);
     holdWeekly(user.id, current.digest, next.digest);
+    holdYear(user.id, current.year, next.year);
     removed.note(user.id, current, next);
     const before = q.get('replace') === '1' ? accounts.keepVersion(user.id, 'importation') : null, saved = accounts.saveConfig(user.id, next);
     if (typeof body.ticket === 'string' && body.ticket) tickets.set(user.id, [...tickets.get(user.id) ?? [], body.ticket.slice(0, 60)].slice(-40));

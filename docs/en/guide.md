@@ -20,6 +20,7 @@ the [administration guide](administration.md); for external services and their k
 - [Automatic rules](#automatic-rules)
 - [Email summary](#email-summary)
 - [Notifications](#notifications)
+- [Yearbook](#yearbook)
 - [iPhone widget](#iphone-widget)
 - [Assistant (MCP)](#assistant-mcp)
 - [Display mode](#display-mode)
@@ -935,6 +936,25 @@ allowed.
 tell), *Tell it as a podcast* prepares an episode on that one story: what happened, then outlet by outlet what each adds and where they
 disagree. It shows in *Podcast* as "One story: …", like other episodes; it needs the same keys (Claude and Google voices).
 
+## Yearbook
+
+*Settings → Yearbook.* The highlights of each month, kept year after year and sorted by category. The **Yearbook** button (calendar)
+in the top bar, or the account menu on a phone, opens the year as twelve months: pick a month to see its moments, with their date, one
+sentence and the outlets that covered them; the pills filter by category, and the arrows change the year.
+
+- **Where it comes from.** Several times a day, Lookout records the most covered topics of all your article feeds (two hundred a
+  month at most). The archive therefore only holds what your outlets cover, and it starts the day you turn it on; if the weekly review
+  was already running, its last eight days go in straight away.
+- **With Claude.** It sorts the topics into your categories (Québec, Canada, World and Sports to start with; eight at most) and
+  summarizes each moment: every week for the current month, then one last time when the month ends. It uses the Anthropic key of the
+  [email summary](#email-summary), one call a week. A moment's date and sources always come from your feeds, never from the model.
+- **Without Claude**, or without a key: the most covered topics of each page are kept as they are, and the page stands in for the
+  category.
+- **Removing a moment** (×): it will not come back, even if the month is redone. **Redo this month** picks its moments again, for
+  instance after changing the categories; a finished month can only be redone while its topics are on the server.
+
+The moments are part of the full backup.
+
 ## iPhone widget
 
 *Settings → My account → iPhone widget.* The headlines of *Biggest stories* (or of your first feed section), the weather of your first
@@ -1003,6 +1023,7 @@ answer, the header says so and saving is tried again.
 | Preferences | General | Language, units, greeting and glance, offline copy, single-key shortcuts, web search (engine and “!” shortcuts), default update interval |
 | | Reading and filters | Dim read articles; duplicates; history; saving a page from elsewhere; built-in reader; hidden words and followed keywords in every feed; automatic rules |
 | | Email summary | Time, days, address, pages and sections covered, model, spending this month; send now |
+| | Yearbook | Keep the highlights, categories, number of moments per month, choice by Claude |
 | | Notifications | Subscribe this device and choose what it receives; log; choose what triggers a notification; number of new items; quiet hours; morning summary |
 | Account | My account | Password, passkeys, sign-out, signed-in devices, an assistant's MCP key, iPhone widget key |
 | | My data | Export, import or reset your own configuration; go back to a previous version; export or import your feeds (OPML) |

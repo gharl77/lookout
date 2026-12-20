@@ -20,6 +20,7 @@ voir [Sources et clés](sources.md).
 - [Règles automatiques](#règles-automatiques)
 - [Résumé par courriel](#résumé-par-courriel)
 - [Notifications](#notifications)
+- [L'année](#lannée)
 - [Widget pour l'iPhone](#widget-pour-liphone)
 - [Assistant (MCP)](#assistant-mcp)
 - [Mode affichage](#mode-affichage)
@@ -975,6 +976,26 @@ médias de vos fils racontent), *Raconter en balado* prépare un épisode sur ce
 que chacun ajoute, et où ils se contredisent. Il apparaît dans *Balado* sous « Une nouvelle : … », comme les autres épisodes ; il demande les
 mêmes clés (Claude et voix Google).
 
+## L'année
+
+*Réglages → L'année.* Les moments marquants de chaque mois, gardés d'année en année et rangés par catégorie. Le bouton **L'année**
+(calendrier) de la barre du haut, ou le menu du compte sur un téléphone, ouvre l'année en douze mois : choisissez un mois pour voir
+ses moments, avec leur date, une phrase et les médias qui en ont parlé ; les pastilles filtrent par catégorie, et les flèches changent
+d'année.
+
+- **D'où ça vient.** Plusieurs fois par jour, Lookout note les sujets les plus couverts de tous vos fils d'articles (deux cents par
+  mois au plus). L'archive ne contient donc que ce que vos médias couvrent, et elle commence le jour où vous l'activez ; si la semaine
+  en revue tournait déjà, ses huit derniers jours y entrent d'emblée.
+- **Avec Claude.** Il range les sujets dans vos catégories (Québec, Canada, Monde et Sport au départ ; huit au plus) et résume chaque
+  moment : chaque semaine pour le mois en cours, puis une dernière fois quand le mois finit. Il se sert de la clé Anthropic du
+  [résumé par courriel](#résumé-par-courriel), à raison d'un appel par semaine. La date et les sources d'un moment viennent toujours
+  de vos fils, jamais du modèle.
+- **Sans Claude**, ou sans clé : les sujets les plus couverts de chaque page sont gardés tels quels, et la page tient lieu de catégorie.
+- **Retirer un moment** (×) : il ne reviendra pas, même si le mois est refait. **Refaire ce mois** choisit de nouveau ses moments,
+  par exemple après avoir changé les catégories ; un mois fini ne se refait que tant que ses sujets sont sur le serveur.
+
+Les moments font partie de la sauvegarde complète.
+
 ## Widget pour l'iPhone
 
 *Réglages → Mon compte → Widget pour l'iPhone.* Les titres de *L'essentiel* (ou de votre première section de fils), la météo de votre
@@ -1046,6 +1067,7 @@ répond pas, l'en-tête le signale et l'enregistrement est retenté.
 | Préférences | Général | Langue, unités, message d'accueil et coup d'œil, copie hors connexion, raccourcis à une touche, recherche web (moteur et raccourcis « ! »), intervalle de mise à jour par défaut |
 | | Lecture et filtres | Atténuer les articles lus ; doublons ; historique ; garder une page d'ailleurs ; lecteur intégré ; mots masqués et mots-clés suivis dans tous les fils ; règles automatiques |
 | | Résumé par courriel | Heure, jours, adresse, pages et sections couvertes, modèle, dépense du mois ; envoi immédiat |
+| | L'année | Garder les moments marquants, catégories, nombre de moments par mois, choix par Claude |
 | | Notifications | Abonner cet appareil et choisir ce qu'il reçoit ; journal ; choisir ce qui déclenche une notification ; nombre de nouveautés ; heures calmes ; résumé du matin |
 | Compte | Mon compte | Mot de passe, clés d'accès, déconnexion, appareils connectés, clé MCP d'un assistant, clé du widget de l'iPhone |
 | | Mes données | Exporter, importer ou réinitialiser sa propre configuration ; revenir à une version précédente ; exporter ou importer ses fils (OPML) |

@@ -2,6 +2,22 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.26
+
+### Français
+
+- **L'année** : un calendrier des moments marquants de chaque mois, gardés d'année en année et rangés par catégorie (Québec, Canada, Monde, Sport, ou les vôtres). Il s'active dans *Réglages → L'année* ; le bouton au calendrier de la barre du haut l'ouvre.
+- Claude choisit et résume les moments, chaque semaine puis une dernière fois quand le mois finit, avec la clé du résumé par courriel. Sans clé, les sujets les plus couverts de chaque page sont gardés tels quels.
+- La date et les sources d'un moment viennent de vos fils. L'archive commence le jour où elle est activée.
+- Un moment se retire ; un mois se refait. Les moments entrent dans la sauvegarde complète.
+
+### English
+
+- **Yearbook**: a calendar of each month's highlights, kept year after year and sorted by category (Québec, Canada, World, Sports, or your own). Turn it on in *Settings → Yearbook*; the calendar button in the top bar opens it.
+- Claude chooses and summarizes the moments, every week then one last time when the month ends, with the email summary's key. Without a key, the most covered topics of each page are kept as they are.
+- A moment's date and sources come from your feeds. The archive starts the day it is turned on.
+- A moment can be removed; a month can be redone. The moments are part of the full backup.
+
 ## 2026.12.25
 
 ### Français

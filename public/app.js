@@ -20,6 +20,7 @@ import { openNotices } from './notices.js';
 import { enablePull } from './pull.js';
 import { openSaved, askKeep } from './saved.js';
 import { openPodcast } from './podcast.js';
+import { openYear } from './year.js';
 import { playAudio } from './player.js';
 import { accentColors } from './colors.js';
 import { merge, adopt } from './merge.js';
@@ -81,6 +82,8 @@ function applyLanguage() {
   $('btn-settings').title = t('Configurer les sections et les sources');
   $('btn-saved').title = t('À lire plus tard');
   $('btn-podcast').title = t('Balado');
+  $('btn-year').title = t('L’année');
+  $('btn-year').setAttribute('aria-label', t('L’année'));
   $('btn-podcast').setAttribute('aria-label', t('Balado'));
   $('btn-readall').title = t('Tout marquer comme lu sur cette page ( M )');
   $('btn-readall').setAttribute('aria-label', t('Tout marquer comme lu sur cette page'));
@@ -608,6 +611,17 @@ function podcastDialog() {
   if (app.viewing) return;
   closeOverlays();
   openPodcast({ queue: () => state.podcastQueue, setQueue: applyPodcastQueue, link: articleLink, settings: () => openSettings(app, { tab: 'podcast' }) });
+}
+// --- L'année : les moments marquants de chaque mois ---
+function applyYear() {
+  const button = $('btn-year');
+  button.hidden = !state.config?.year?.enabled || Boolean(app.viewing);
+  if (!button.firstChild) button.append(sfIcon('calendar'));
+}
+function yearDialog() {
+  if (hasOverlay()) return;
+  openYear({ load: (year) => api(`/api/year${year ? `?year=${encodeURIComponent(year)}` : ''}`), build: (month) => api('/api/year/build', { method: 'POST', body: { month } }),
+    hide: (month, id, restore = null) => api('/api/year/moment', { method: 'POST', body: { month, id, ...(restore ? { restore } : {}) } }), settings: () => openSettings(app, { tab: 'year' }) });
 }
 function savedDialog() {
   if (hasOverlay()) return;
@@ -2135,6 +2149,7 @@ function renderAll() {
   // Un changement de langue touche aussi les textes fournis par le serveur (erreurs, états des matchs).
   if (applyLanguage() && state.data.size) refreshAll();
   applyTheme();
+  applyYear();
   scheduleDisplay();
   keepFocus(drawPage);
   scheduleLayout();
@@ -2513,6 +2528,7 @@ function renderUserButton() {
     { label: state.unseen ? t('Notifications ({0})', state.unseen) : 'Notifications', icon: icon('bell'), action: noticesDialog },
     { label: 'Historique de lecture', icon: icon('history'), action: historyDialog },
     !app.viewing && { label: state.podcastQueue.length ? t('Balado ({0})', state.podcastQueue.length) : 'Balado', icon: sfIcon('headphones'), action: podcastDialog },
+    phone() && !app.viewing && state.config.year?.enabled && { label: 'L’année', icon: sfIcon('calendar'), action: yearDialog },
     phone() && { label: 'Organiser', icon: icon('grid'), action: () => setEditing(!state.editing) },
     phone() && { label: 'Réglages', icon: icon('gear'), action: () => openSettings(app) },
     phone() && '-',
@@ -2552,6 +2568,7 @@ $('btn-edit').addEventListener('click', () => setEditing(!state.editing));
 $('btn-settings').addEventListener('click', () => openSettings(app));
 $('btn-saved').addEventListener('click', savedDialog);
 $('btn-podcast').addEventListener('click', podcastDialog);
+$('btn-year').addEventListener('click', yearDialog);
 $('btn-readall').append(icon('check-on'));
 $('btn-readall').addEventListener('click', markPageRead);
 $('btn-all').append(icon('list'));

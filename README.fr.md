@@ -1,7 +1,7 @@
 # Lookout
 
 [![Image Docker](https://github.com/gharl77/lookout/actions/workflows/docker.yml/badge.svg)](https://github.com/gharl77/lookout/actions/workflows/docker.yml)
-![Version](https://img.shields.io/badge/version-2026.12.25-blue)
+![Version](https://img.shields.io/badge/version-2026.12.26-blue)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 ![Plateformes](https://img.shields.io/badge/plateformes-linux%2Famd64%20%7C%20linux%2Farm64-lightgrey)
 
@@ -69,6 +69,7 @@ ordre, leur taille, leurs sources — sans rien écrire dans un fichier.
 | Images et caméras | Toute image qui se met à jour : webcam, caméra du réseau local, carte | Non |
 | Notes et listes | Une note libre ou une liste à cocher, à réordonner, avec échéances et rappels, sur tous vos appareils | Non |
 | Courriels non lus | Vos boîtes IMAP ou JMAP, en lecture seule ; un dossier d'infolettres se lit comme un fil, dans le lecteur | Mot de passe d'application |
+| L'année | Les moments marquants de chaque mois, gardés d'année en année et rangés par catégorie (Québec, Canada, Monde, Sport ou les vôtres) ; choisis par Claude, ou selon la couverture sans clé | Facultative |
 | Résumé par courriel | L'essentiel de vos pages et sections chaque matin, plus une semaine en revue chaque semaine, par Claude (API d'Anthropic) ; se règle dans les réglages, sans carte | Oui, payante à l'usage |
 
 ## Démarrage rapide
@@ -176,7 +177,7 @@ Le conteneur tourne avec l'UID/GID `1000:1000` et doit pouvoir écrire dans `/da
 | Étiquette | Description |
 |---|---|
 | `latest` | Dernière construction de la branche `main` |
-| `2026.12.25` | Une version précise |
+| `2026.12.26` | Une version précise |
 | `test` | Branche de développement, pour essayer avant une version |
 
 Les images sont construites pour `linux/amd64` et `linux/arm64`.
