@@ -175,7 +175,6 @@ The container runs as UID/GID `1000:1000` and must be able to write to `/data`.
 |---|---|
 | `latest` | Latest build of the `main` branch |
 | `2026.12.34` | A specific release |
-| `test` | Development branch, to try things before a release |
 
 Images are built for `linux/amd64` and `linux/arm64`.
 

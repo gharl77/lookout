@@ -178,7 +178,6 @@ Le conteneur tourne avec l'UID/GID `1000:1000` et doit pouvoir écrire dans `/da
 |---|---|
 | `latest` | Dernière construction de la branche `main` |
 | `2026.12.34` | Une version précise |
-| `test` | Branche de développement, pour essayer avant une version |
 
 Les images sont construites pour `linux/amd64` et `linux/arm64`.
 

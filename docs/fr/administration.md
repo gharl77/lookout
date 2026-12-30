@@ -265,7 +265,6 @@ si vous êtes en train de faire quelque chose.
 |---|---|
 | `latest` | Dernière version officielle |
 | `2026.12.34` | Une version précise |
-| `test` | Branche de développement, pour essayer avant une version |
 
 ## Ce que contient le dossier de données
 
