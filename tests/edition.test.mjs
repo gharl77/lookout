@@ -1,7 +1,7 @@
 // Résumé par courriel : sujets et vidéos regroupés par page, appel au modèle simulé, gabarit du courriel.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectEdition, renderEmail, dayKey, LOGO_CID, share } from '../lib/edition.js';
+import { collectEdition, renderEmail, dayKey, sendingMoved, LOGO_CID, share } from '../lib/edition.js';
 import { fetchEdition } from '../lib/summary.js';
 import { buildMessage } from '../lib/mail.js';
 import { newSection, youtubeSection, normalize, newPage } from '../public/shared.js';
@@ -114,4 +114,14 @@ test('les sujets proposés au modèle sont répartis entre toutes les pages', ()
   assert.deepEqual(share([0, 30, 0], 90), [0, 30, 0]);
   assert.deepEqual(share([], 90), []);
   assert.equal(share([7, 7, 7], 10).reduce((a, b) => a + b), 10);
+});
+
+test('envoi quotidien : l’heure changée, ou le jour d’aujourd’hui tout juste coché, le font attendre demain', () => {
+  const base = { time: '07:00', days: [1, 2, 3] };
+  assert.equal(sendingMoved(base, { ...base }, 2), false);
+  assert.equal(sendingMoved(base, { ...base, time: '08:00' }, 2), true);
+  assert.equal(sendingMoved(base, { ...base, days: [1, 2, 3, 4] }, 4), true);    // aujourd'hui vient d'être coché
+  assert.equal(sendingMoved(base, { ...base, days: [1, 2, 3, 5] }, 4), false);   // un autre jour coché
+  assert.equal(sendingMoved(base, { ...base, days: [1, 2] }, 3), false);         // aujourd'hui décoché
+  assert.equal(sendingMoved(null, base, 1), true);                               // rien avant
 });

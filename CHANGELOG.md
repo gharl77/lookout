@@ -2,6 +2,32 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.34
+
+### Français
+
+Les derniers constats mineurs des deux revues.
+
+- **Résumé et balado du jour** : cocher le jour d'aujourd'hui après l'heure d'envoi ne fait plus partir (et facturer) l'envoi dans la minute ; il attend demain, comme pour une heure changée.
+- **Couverture comparée** : la copie gardée tient compte du texte des articles, plus seulement de leur longueur.
+- **Dates en français** : « 1er décembre 2026 » est lu comme une date.
+- **Suivre un site ou un sujet** : « Annuler » pendant la recherche n'ajoute plus la section à l'arrivée de la réponse.
+- **Accueil** : fermer la fenêtre à l'étape des équipes termine l'accueil avec les choix déjà faits, au lieu de laisser un état à moitié appliqué.
+- **Widgets, météo** : les jours de prévision se nomment au fuseau de l'endroit, même si le téléphone est ailleurs. Le script Scriptable est à recopier.
+- **Hors ligne** : la page n'est mise en copie qu'une fois tous ses fichiers reçus.
+
+### English
+
+The last minor findings of the two reviews.
+
+- **Daily digest and podcast**: ticking today's day after the sending time no longer sends (and bills) within the minute; it waits for tomorrow, as when the time is changed.
+- **Compared coverage**: the cached copy depends on the text of the articles, no longer only on their length.
+- **French dates**: "1er décembre 2026" is read as a date.
+- **Follow a site or a topic**: "Cancel" during the search no longer adds the section when the answer arrives.
+- **Welcome**: closing the window at the teams step finishes the welcome with the choices already made, instead of leaving a half-applied state.
+- **Widgets, weather**: forecast days are named in the place's time zone, even when the phone is elsewhere. The Scriptable script must be copied again.
+- **Offline**: the page is cached only once all its files have been received.
+
 ## 2026.12.33
 
 ### Français

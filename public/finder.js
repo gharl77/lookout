@@ -47,8 +47,10 @@ export function followDialog(onAdd) {
       status.textContent = t('Recherche…');
       try {
         const feeds = await searchFeeds(typed);
+        if (!input.isConnected) return;   // fenêtre fermée pendant la recherche (« Annuler », Échap) : rien n'est ajouté
         if (feeds.length) add(typed, feeds); else status.textContent = '';
       } catch (error) {
+        if (!input.isConnected) return;
         status.replaceChildren(document.createTextNode(`${error.message} `), ...(error.page ? [h('button', { class: 'btn small', type: 'button', onClick: () => add(typed, [error.page]) }, 'Suivre ses liens')]
           : error.suggestion ? [h('button', { class: 'btn small', type: 'button', onClick: () => add(typed, [error.suggestion]) }, 'Ajouter quand même')] : []));
       } finally { button.disabled = false; }

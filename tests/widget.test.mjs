@@ -338,3 +338,11 @@ test('la route /widget : les titres d’une page ne viennent que de ses fils, le
   // La photo de la nouvelle accompagne son titre.
   assert.equal((await ask('/widget?show=news&from=hockey', { headers: { cookie: '', 'x-lookout-key': key } })).body.headlines[0].image, 'http://sport.test/1.jpg');
 });
+
+test('météo : les jours de prévision se nomment au fuseau de l’endroit, pas à celui du téléphone', async () => {
+  // Minuit à Tokyo (UTC+9) : la veille en matinée pour un téléphone à Toronto, qui nommerait chaque jour un jour trop tôt.
+  const tokyo = (d) => Date.UTC(2026, 11, d - 1, 15);
+  const answer = { ...FULL, weather: { ...FULL.weather, timeZone: 'Asia/Tokyo', forecast: [16, 17, 18, 19, 20].map((d) => ({ date: tokyo(d), high: 1, low: 0, code: 3, condition: 'Couvert', pop: 0 })) } };
+  const { texts } = await runScript(answer, { now: tokyo(16) + 3600e3, family: 'medium', parameter: 'meteo' });
+  assert.deepEqual(texts.filter((x) => /^(Auj\.|lun|mar|mer|jeu|ven|sam|dim)$/.test(x)), ['Auj.', 'jeu', 'ven', 'sam', 'dim']);
+});

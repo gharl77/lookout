@@ -88,8 +88,11 @@ async function page(event) {
       event.waitUntil((async () => {
         const shelf = await store, html = await copy.text(), files = [...new Set(html.match(/v\/[0-9a-f]{12}\/[\w.-]+/g) ?? [])].map((f) => new URL(f, key).href);
         if (!shelf) return;
+        // Les fichiers d'abord, la page ensuite : une coupure entre les deux laisse la copie d'avant entière, pas une page sans ses fichiers.
+        let whole = true;
+        for (const file of files) if (!await shelf.match(file)) { const got = await fetch(file); if (got.ok) await shelf.put(file, got); else whole = false; }
+        if (!whole) return;
         await shelf.put(key, new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': copy.headers.get('Content-Security-Policy') ?? '' } }));
-        for (const file of files) if (!await shelf.match(file)) { const got = await fetch(file); if (got.ok) await shelf.put(file, got); }
         // Les fichiers des versions précédentes ne servent plus.
         for (const old of await shelf.keys()) if (/\/v\/[0-9a-f]{12}\//.test(old.url) && !files.includes(old.url)) await shelf.delete(old);
       })().catch(() => {}));

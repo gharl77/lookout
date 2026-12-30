@@ -204,7 +204,12 @@ const depuis = (ms) => {
   const minutes = Math.max(0, Math.round((maintenant - ms) / 60e3));
   return minutes < 60 ? `${minutes} min` : minutes < 1440 ? `${Math.round(minutes / 60)} h` : `${Math.round(minutes / 1440)} ${L('j', 'd')}`;
 };
-const jourCourt = (ms) => new Date(ms).toLocaleDateString(langue, { weekday: 'short' }).replace('.', '');
+// `zone` : le fuseau de l'endroit, pour une prévision — son minuit tombe la veille pour un téléphone plus à l'ouest.
+const jourCourt = (ms, zone) => {
+  let nom;
+  try { nom = new Date(ms).toLocaleDateString(langue, { weekday: 'short', ...(zone ? { timeZone: zone } : {}) }); } catch (e) { nom = new Date(ms).toLocaleDateString(langue, { weekday: 'short' }); }
+  return nom.replace('.', '');
+};
 /** « 2026-12-19 » → « 19 déc. » */
 const dateCourte = (date) => { const [a, m, j] = String(date).split('-').map(Number); return new Date(a, m - 1, j).toLocaleDateString(langue, { day: 'numeric', month: 'short' }); };
 /** Le jour d'un moment passé : « Aujourd’hui », « Hier », « 17 déc. ». */
@@ -316,7 +321,7 @@ const DESSINS = {
       return;
     }
     widget.addSpacer(8);
-    const jours = (w.forecast ?? []).slice(0, 5), nomDe = (jour, i) => (i ? jourCourt(jour.date) : L('Auj.', 'Today'));
+    const jours = (w.forecast ?? []).slice(0, 5), nomDe = (jour, i) => (i ? jourCourt(jour.date, w.timeZone) : L('Auj.', 'Today'));
     if (taille === 'large') {
       for (const [i, jour] of jours.entries()) {
         const ligne = widget.addStack();

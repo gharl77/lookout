@@ -15,7 +15,7 @@ export function runOnboarding(app) {
   const ALL_LEAGUES = [...LEAGUES.espn.map(([name, path]) => ({ key: `espn|${path}`, name, make: () => newLeague(t(name), path) })),
     ...LEAGUES.cfl.map(([name, code]) => ({ key: `cfl|${code}`, name, make: () => newLeague(t(name), code, 'cfl') })),
     ...LEAGUES.hockeytech.map(([name, code, key]) => ({ key: `hockeytech|${code}`, name, make: () => newLeague(t(name), code, 'hockeytech', key) }))];
-  let step = 0, applied = false;
+  let step = 0, applied = false, ended = false;
 
   /** Reporte les réponses dans les réglages (une seule fois, avant le choix des équipes). */
   function apply() {
@@ -36,6 +36,7 @@ export function runOnboarding(app) {
     }
   }
   function finish(close) {
+    ended = true;
     apply();
     config.general.onboarded = true;
     app.commit();
@@ -119,5 +120,6 @@ export function runOnboarding(app) {
     }
     draw();
     return [body, foot];
-  }, { cls: 'dialog wide onboarding' });
+  // Fermée à l'étape des équipes (Échap, clic à côté) : les réponses sont déjà dans les réglages, l'accueil est donc fini.
+  }, { cls: 'dialog wide onboarding', onClose: () => { if (applied && !ended) { ended = true; config.general.onboarded = true; app.commit(); app.renderAll(); app.refreshAll(); } } });
 }

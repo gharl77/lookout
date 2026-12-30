@@ -56,6 +56,9 @@ test('la comparaison est demandée une fois, et chaque média reçoit ce qu’il
   await compareCoverage(pages, 'claude-haiku-5-5', 'cle-de-test', (u) => usage.push(u));
   assert.equal(calls.length, 1);
   assert.equal(usage.length, 1);
+  // Un article réécrit, de la même longueur : ce n'est plus la même comparaison, la copie ne sert pas.
+  await compareCoverage([{ ...pages[0], text: 'Texto un. '.repeat(100) }, pages[1]], 'claude-haiku-5-5', 'cle-de-test', (u) => usage.push(u));
+  assert.equal(calls.length, 2);
   await assert.rejects(compareCoverage(pages.slice(0, 1), 'claude-haiku-5-5', 'cle'), /deux médias/);
   await assert.rejects(compareCoverage(pages, 'claude-haiku-5-5', ''), /Clé Anthropic manquante/);
   globalThis.fetch = async () => new Response(JSON.stringify({ model: 'claude-haiku-5-5', stop_reason: 'end_turn', usage: {}, content: [{ type: 'text', text: '{"summary": []}' }] }), { status: 200 });

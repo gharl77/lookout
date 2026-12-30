@@ -54,7 +54,7 @@ import { YearArchive, plainMoments, chosenMoments, cleanMoment, OFFERED } from '
 import { WeekJournal } from './lib/week.js';
 import { relevantArticles } from './lib/ask.js';
 import { Podcasts, VOICES, MAX_ARTICLES, hostsFor, speakAll, speakLine, mp3Part, feedXML, byteRange, chaptersOf, chapterTag, episodeTitle } from './lib/podcast.js';
-import { collectEdition, renderEmail, dayKey, LOGO_CID } from './lib/edition.js';
+import { collectEdition, renderEmail, dayKey, sendingMoved, LOGO_CID } from './lib/edition.js';
 import { sendMail, checkAddress } from './lib/mail.js';
 import { buildEpub, xml as xmlSafe } from './lib/epub.js';
 import { nextEvent, upcoming, forecast, gamesFor, commutes, partsOf } from './lib/widget.js';
@@ -327,11 +327,11 @@ function nextDigest(digest, state, now = new Date()) {
   return Math.max(now.getTime(), new Date(day.getFullYear(), day.getMonth(), day.getDate(), Math.floor(at / 60), at % 60).getTime());
 }
 /**
- * Résumé activé, complété ou remis à une heure déjà passée aujourd'hui : le premier envoi attend demain. Sans cela, il
+ * Résumé activé, complété, remis à une heure déjà passée aujourd'hui, ou jour d'aujourd'hui coché après l'heure : le premier envoi attend demain. Sans cela, il
  * partirait (et serait facturé) dans la minute, pendant qu'on règle encore l'heure ou l'adresse.
  */
 function holdDigest(userID, before, after) {
-  if (!digestReady(after) || (digestReady(before) && before.time === after.time)) return;
+  if (!digestReady(after) || (digestReady(before) && !sendingMoved(before, after))) return;
   const { heldDay, ...state } = digestState(userID), past = minutesNow() >= digestMinutes(after);
   // L'heure remise plus tard dans la journée lève l'attente : l'envoi d'aujourd'hui aura lieu.
   if (past || heldDay) saveDigestState(userID, past ? { ...state, heldDay: dayKey() } : state);
@@ -561,7 +561,7 @@ const dailyReady = (podcast, digest) => Boolean(podcast?.daily && digest?.sectio
  * comme le courriel. `previous` : le résumé d'avant.
  */
 function holdDailyPodcast(userID, before, after, previous, digest) {
-  if (!dailyReady(after, digest) || (dailyReady(before, previous) && previous.time === digest.time)) return;
+  if (!dailyReady(after, digest) || (dailyReady(before, previous) && !sendingMoved(previous, digest))) return;
   if (minutesNow() >= digestMinutes(digest)) podcasts.dailyDay(userID, dayKey());
 }
 
@@ -1554,7 +1554,7 @@ async function widget(req, res, url) {
     const out = { updatedAt: now, lang, open: publicOrigin(req) };
     if (show.has('news')) Object.assign(out, { news: fromPage ? t(fromPage.name) : news ? t(news.title) : null, headlines, ...(from && !fromPage && !news ? { notFound: true } : {}) });
     if (show.has('weather') || show.has('forecast')) out.weather = w ? { place: sky.title ? t(sky.title) : null, temperature: Math.round(w.temperature), condition: label(w.code), code: w.code, isDay: w.isDay, high: today ? Math.round(today.high) : null, low: today ? Math.round(today.low) : null,
-      units: config.general.units === 'imperial' ? 'F' : 'C',
+      units: config.general.units === 'imperial' ? 'F' : 'C', ...(w.timeZone ? { timeZone: w.timeZone } : {}),
       ...(show.has('forecast') ? { forecast: forecast(w.days, now, 5, w.timeZone).map((d) => ({ date: d.date, high: Math.round(d.high), low: Math.round(d.low), code: d.code, condition: label(d.code), pop: Math.round(d.pop ?? 0) })) } : {}) } : null;
     if (show.has('next')) out.next = next ? event(next) : null;
     if (show.has('events')) out.events = upcoming(agendaPayload?.events, agendaPayload?.zone, now, wanted).map(event);

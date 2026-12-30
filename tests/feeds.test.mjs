@@ -59,6 +59,9 @@ test('dates : fuseaux abrégés, mois français, valeurs absurdes', () => {
   assert.equal(iso('Mon, 30 Nov 2026 10:00:00 EST'), '2026-11-30T15:00:00.000Z');
   assert.equal(iso('Mon, 30 Nov 2026 10:00:00 +0530'), '2026-11-30T04:30:00.000Z');
   assert.equal(iso('mardi 25 août 2026 10:00:00 GMT'), '2026-08-25T10:00:00.000Z');
+  // Le premier du mois s'écrit « 1er ».
+  assert.equal(iso('mardi 1er décembre 2026 10:00:00 GMT'), '2026-12-01T10:00:00.000Z');
+  assert.equal(iso('1er janvier 2027 08:30:00 GMT'), '2027-01-01T08:30:00.000Z');
   assert.equal(iso('0001-01-01T00:00:00Z'), null);
   assert.equal(iso('hier'), null);
   assert.equal(parseDate(1796000000), 1796000000000);
