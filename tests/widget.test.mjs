@@ -221,6 +221,14 @@ test('le script : sans réseau, les dernières données reçues, et l’heure o�
   assert.deepEqual([...files.keys()], ['/cache/lookout-trajets.json']);
   const { texts } = await draw('trajets', 'medium', new Error('réseau'), { files });
   assert.ok(texts.includes('19 min') && texts.some((x) => /^Hors ligne · Aujourd’hui 0?8/.test(x)), JSON.stringify(texts));
+  // Sur l'écran verrouillé aussi, la copie se dit : des minutes de trajet d'hier ne passent pas pour celles de maintenant.
+  const offline = async (family) => (await draw('trajets', family, new Error('réseau'), { files })).texts;
+  assert.deepEqual(await offline('accessoryInline'), ['Hors ligne · Maison vers Bureau · 19 min']);
+  const lines = await offline('accessoryRectangular'), round = await offline('accessoryCircular');
+  assert.deepEqual(lines.slice(0, 2), ['Maison vers Bureau', '19 min']);
+  assert.match(lines[2] ?? '', /^Hors ligne · Aujourd’hui 0?8/, JSON.stringify(lines));
+  assert.equal(round[0], '19');
+  assert.match(round[1] ?? '', /^0?8\D/, JSON.stringify(round));
   // Chaque widget a sa copie : celle des trajets ne sert pas aux titres.
   assert.ok((await draw('titres', 'medium', new Error('réseau'), { files })).texts.some((x) => /ne répond pas/.test(x)));
   // Une copie vieillit : le lendemain, le rendez-vous fini et la journée entière passée n'y sont plus, ni la prévision de la veille.
@@ -233,6 +241,20 @@ test('le script : sans réseau, les dernières données reçues, et l’heure o�
   await draw('meteo', 'large', old, { files });
   const sky = (await stale('meteo')).texts;
   assert.deepEqual(sky.filter((x) => / \/ /.test(x)), ['17° / 0°', '18° / 0°'], JSON.stringify(sky));
+  // Les écarts du jour ne sont pas ceux de la veille : ceux de la prévision d'aujourd'hui, gardée dans la copie.
+  assert.ok(sky.includes('↑ 17°  ↓ 0°') && !sky.includes('↑ -1°  ↓ -9°'), JSON.stringify(sky));
+  // Les matchs aussi vieillissent : celui d'hier soir n'est plus « en cours », ni en direct ni à venir ; un résultat reste vrai.
+  const team = (abbreviation, score = '') => ({ abbreviation, score }), game = (state, date, away, home, detail = '') => ({ league: 'LNH', state, detail, date, away, home });
+  await draw('match', 'large', { ...FULL, games: [game('live', day(16, 19), team('MTL', '1'), team('BOS', '0'), '2e'), game('scheduled', day(16, 20), team('TOR'), team('OTT')),
+    game('scheduled', day(17, 19), team('VAN'), team('CGY')), game('final', day(15, 19), team('NYR', '2'), team('DET', '4'), 'Final')] }, { files });
+  const ice = (await stale('match')).texts.join(' | ');
+  assert.ok(!/En cours|MTL|TOR/.test(ice) && /VAN/.test(ice) && /NYR/.test(ice), ice);
+  // Chaque taille garde ce qu'elle a demandé : le petit agenda ne remplace pas les six rendez-vous du grand par ses trois.
+  const sizes = new Map(), six = { ...FULL, events: Array.from({ length: 6 }, (_, i) => ({ title: `RV ${i + 1}`, start: local(2026, 11, 16, 10 + i), end: local(2026, 11, 16, 11 + i), allDay: false })) };
+  await draw('agenda', 'large', six, { files: sizes });
+  await draw('agenda', 'small', { ...six, events: six.events.slice(0, 3) }, { files: sizes });
+  const kept = async (family) => (await draw('agenda', family, new Error('réseau'), { files: sizes })).texts.filter((x) => /^RV /.test(x)).length;
+  assert.deepEqual([await kept('small'), await kept('large')], [3, 6]);
   // Une réponse d'erreur (clé retirée) n'écrase pas la copie.
   await draw('trajets', 'medium', { error: 'Clé inconnue / Unknown key' }, { files });
   assert.match(files.get('/cache/lookout-trajets.json'), /Maison vers Bureau/);

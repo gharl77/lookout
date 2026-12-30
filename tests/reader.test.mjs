@@ -156,3 +156,10 @@ test('un site qui a refusé deux articles en une heure est tenu pour fermé : le
   assert.equal(own.fromFeed, true);
   assert.deepEqual(texts(own), [para(1)]);
 });
+
+test('une page sans image annoncée n’a pas d’image : son adresse n’en tient pas lieu', () => {
+  const page = (head) => extract(`<html><head><title>Un titre</title>${head}</head><body><article><p>${'mot '.repeat(120)}</p></article></body></html>`, 'https://exemple.test/a/article');
+  assert.equal(page('').image, null);
+  assert.equal(page('<meta property="og:image" content="">').image, null);
+  assert.equal(page('<meta property="og:image" content="/une.jpg">').image, 'https://exemple.test/une.jpg');
+});

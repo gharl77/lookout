@@ -20,6 +20,14 @@ test('une figure de milliers d’images cherche sa légende une seule fois', () 
   assert.ok(page.blocks.some((b) => b.caption === 'La légende'));
 });
 
+test('des figures imbriquées par milliers ne relancent pas chacune la recherche jusqu’à leur fermeture', () => {
+  const deep = 60000, text = `<p>${'mot '.repeat(100)}</p>`;
+  fast('figures imbriquées', () => extract(`<article>${text}${'<figure><img src="/i.jpg">'.repeat(deep)}${'</figure>'.repeat(deep)}</article>`, 'https://site.test/a'), 1500);
+  // La légende d'une figure est la sienne : celle d'une figure qu'elle contient ne lui revient pas.
+  const page = extract(`<article>${text}<figure><img src="/dehors.jpg" width="800"><figure><img src="/dedans.jpg" width="800"><figcaption>Dedans</figcaption></figure></figure></article>`, 'https://site.test/a');
+  assert.deepEqual(page.blocks.filter((b) => b.type === 'img').map((b) => [b.src, b.caption]), [['https://site.test/dehors.jpg', undefined], ['https://site.test/dedans.jpg', 'Dedans']]);
+});
+
 test('des liens imbriqués par milliers ne bloquent pas la lecture des liens d’une page', () => {
   const html = `${'<a href="/section/article-long-titre">'.repeat(20000)}Un titre d’article assez long pour compter${'</a>'.repeat(20000)}`;
   fast('liens imbriqués', () => pageLinks(html, 'https://site.test/'), 1500);

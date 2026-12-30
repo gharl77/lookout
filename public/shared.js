@@ -1545,14 +1545,16 @@ function digestFromLegacy(legacy, sections) {
     anthropicKey: o.anthropicKey, focus: o.focus, points: legacy.maxItems };
 }
 
+/** Un calendrier venu de Home Assistant dépend de la section qu'il désigne : son adresse et son jeton comptent (`sections` : celles du profil). */
+const homeOf = (c, sections) => { const home = c.type === 'hass' && c.home ? sections?.find((x) => x.kind === 'hass' && x.id === c.home) : null; return home ? [home.hass.url, home.hass.token] : []; };
 /** Empreinte des réglages qui exigent de retélécharger les données (pas la présentation). */
-export function fetchSignature(s, units) {
+export function fetchSignature(s, units, sections = null) {
   const data = s.kind === 'feed' ? s.feed.sources : s.kind === 'weather' ? [s.weather.latitude, s.weather.longitude, s.weather.showAlerts, s.weather.showAir, s.weather.observed, s.weather.places.map((x) => [x.id, x.latitude, x.longitude])]
     : s.kind === 'commute' ? { ...s.commute, alertOn: undefined, alertStart: undefined, alertEnd: undefined, alertDays: undefined, alertExtra: undefined }
     : s.kind === 'sports' ? [s.sports.leagues.map((l) => [l.id, l.path, l.enabled, l.provider, l.key]), s.sports.showYesterday, s.sports.showUpcoming, s.sports.apiSportsKey,
       s.sports.showStandings, s.sports.leagues.map((l) => l.teams.map((x) => x.id)), s.sports.tv, s.sports.showGoals]
     : s.kind === 'releases' ? { ...s.releases, notifyShows: undefined }
-    : s.kind === 'calendar' ? [s.calendar.calendars.map((c) => [c.id, c.url, c.enabled, c.name, c.colorHex, ...(c.type === 'ics' ? [] : [c.type, c.user, c.password, c.home, c.only])]), s.calendar.days, s.calendar.showEnded, s.calendar.games, s.calendar.leaveFrom, s.calendar.leaveMargin, s.calendar.weather, units]
+    : s.kind === 'calendar' ? [s.calendar.calendars.map((c) => [c.id, c.url, c.enabled, c.name, c.colorHex, ...(c.type === 'ics' ? [] : [c.type, c.user, c.password, c.home, c.only, ...homeOf(c, sections)])]), s.calendar.days, s.calendar.showEnded, s.calendar.games, s.calendar.leaveFrom, s.calendar.leaveMargin, s.calendar.weather, units]
     : s.kind === 'hass' ? [s.hass.url, s.hass.token, s.hass.entities.map((e) => [e.id, e.entity, e.enabled]), s.hass.showHistory]
     : s.kind === 'standings' ? [s.standings.leagues.map((l) => [l.id, l.name, l.path, l.enabled, l.provider, l.key, l.teams.map((x) => x.id)]), s.standings.showStandings, s.standings.showLeaders, s.standings.showTeams, s.standings.upcoming, s.standings.grouping, s.maxItems]
     : s.kind === 'stocks' ? [s.stocks.symbols.map((x) => [x.id, x.symbol, x.enabled]), s.stocks.curve]
@@ -1571,3 +1573,11 @@ export function fetchSignature(s, units) {
     : [s.api, s.title];
   return JSON.stringify([s.kind, units, data]);
 }
+
+/** Gestes de la liste « À lire plus tard » envoyés d'un coup, au plus : le serveur n'en applique pas davantage par demande. */
+export const MAX_GESTURES = 300;
+/**
+ * Le prochain lot de gestes en attente à envoyer : un article ouvert part seul ; les autres ensemble, jusqu'au prochain article
+ * ouvert, sans dépasser ce que le serveur applique — la suite part au lot suivant, au lieu d'être tenue pour reçue.
+ */
+export const nextGestures = (waiting) => (waiting[0]?.opened ? [waiting[0]] : waiting.slice(0, Math.min(MAX_GESTURES, waiting.findIndex((g) => g.opened) >>> 0)));

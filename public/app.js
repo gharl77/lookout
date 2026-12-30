@@ -4,7 +4,7 @@ import { showAuth, showPasswordChange, signOut } from './auth.js';
 import { runOnboarding } from './onboarding.js';
 import { setLangProvider, resolveLang, getLang } from './i18n.js';
 import { cardBody, refreshImages, refreshNotes, shownArticles, setRankProvider, setTopicProvider, setCoverageProvider, weatherShown, WMO } from './cards.js';
-import { KINDS, LOCAL_KINDS, TEXT_SIZES, FEED_CATALOG, articleSection, template, youtubeSection, categorySection, newPage, fetchSignature, youtubeVideoID, articleFilter, articleKeys, placeStories, topicClusters, outletsOf, searcher, fold, uuid, movePageIn, removePageFrom, seedSection, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES, webSearch, LIMITS } from './shared.js';
+import { nextGestures, KINDS, LOCAL_KINDS, TEXT_SIZES, FEED_CATALOG, articleSection, template, youtubeSection, categorySection, newPage, fetchSignature, youtubeVideoID, articleFilter, articleKeys, placeStories, topicClusters, outletsOf, searcher, fold, uuid, movePageIn, removePageFrom, seedSection, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES, webSearch, LIMITS } from './shared.js';
 import { openSettings, refreshSettings } from './settings.js';
 import { openRadar } from './radar.js';
 import { openBulletin } from './bulletin.js';
@@ -331,15 +331,16 @@ async function loadSection(id, force = false, { silent = false } = {}) {
   askedAt.set(id, Date.now());
   // Sans bruit (une carte « en direct » redemandée toutes les trente secondes) : rien ne tourne à l'écran.
   if (silent) quiet.add(id); else { state.loading.add(id); renderCard(id); updateToolbar(); }
-  let payload;
+  let payload, failed = false;
   const turn = gestures.get(id);
   // « force » : mise à jour immédiate demandée pour cette section seulement (le serveur la limite à une par minute).
   try { payload = await api(`/api/section/${encodeURIComponent(id)}${force ? '?force=1' : ''}`); }
-  catch (error) { payload = { ...(state.data.get(id) ?? {}), error: error.message, sourceErrors: {} }; }
+  catch (error) { failed = true; payload = { ...(state.data.get(id) ?? {}), error: error.message, sourceErrors: {} }; }
   if (silent) quiet.delete(id);
   if (state.signatures.get(id) !== signature) return;   // une demande plus récente est en cours
   if (gestures.get(id) !== turn) { state.loading.delete(id); renderCard(id); return updateToolbar(); }   // un geste fait entre-temps en sait plus
-  noteRead(payload.articles);
+  // Demande ratée : la copie d'avant ne sait rien de ce qu'on a lu depuis, elle ne remet pas ces articles en non lus.
+  if (!failed) noteRead(payload.articles);
   state.data.set(id, payload);
   dataChanged();
   state.loading.delete(id);
@@ -544,7 +545,7 @@ async function sendGestes() {
   gestesBusy = true;
   try {
     while (waitingGestes.length) {
-      const [first] = waitingGestes, batch = first.opened ? [first] : waitingGestes.slice(0, waitingGestes.findIndex((g) => g.opened) >>> 0);
+      const [first] = waitingGestes, batch = nextGestures(waitingGestes);
       const list = first.opened ? await api('/api/history', { method: 'POST', body: { add: first.opened, at: first.at } }) : await api('/api/saved', { method: 'POST', body: { changes: batch.map(({ add, remove, label }) => (add ? { add } : label ? { label } : { remove })) } });
       sentGestes(batch);   // ceux-là seulement : d'autres ont pu s'ajouter (ou être repris de l'appareil) pendant l'envoi
       storeGestes();

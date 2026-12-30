@@ -93,3 +93,14 @@ test('Seerr : une demande terminée est disponible, même si le média a été r
   const { media } = await fetchMedia(options([service('seerr', base)]), { now: NOW });
   assert.deepEqual(media.requests.map((x) => [x.title, x.status]).sort(), [['Nord', 'partial'], ['Orbite', 'available']]);
 });
+
+test('une date de sortie sans heure (minuit UTC) reste à son jour, et celle d’aujourd’hui est gardée', async (t) => {
+  const now = new Date(2026, 11, 30, 20).getTime(), local = (y, m, d) => new Date(y, m, d).getTime();
+  const { base } = await serve(t, {
+    '/radarr/api/v3/calendar': [{ id: 5, title: 'Film du jour', digitalRelease: '2026-12-30T00:00:00Z' }, { id: 6, title: 'Film du jour de l’An', inCinemas: '2027-01-01T00:00:00Z' }, { id: 7, title: 'Film d’hier', digitalRelease: '2026-12-29T00:00:00Z' }],
+    '/bookshelf/api/v1/calendar': [{ id: 7, title: 'Livre du jour', releaseDate: '2026-12-30T00:00:00Z', author: { authorName: 'A' } }, { id: 8, title: 'Livre d’hier', releaseDate: '2026-12-29T00:00:00Z' }],
+  });
+  const { media } = await fetchMedia(options([service('radarr', base), service('bookshelf', base)], { showQueue: false }), { now });
+  assert.deepEqual(media.upcoming.map((x) => [x.title, x.date]).sort((a, b) => a[0].localeCompare(b[0])),
+    [['Film du jour', local(2026, 11, 30)], ['Film du jour de l’An', local(2027, 0, 1)], ['Livre du jour', local(2026, 11, 30)]]);
+});

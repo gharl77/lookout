@@ -7,9 +7,9 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setLangProvider, t } from './public/i18n.js';
-import { defaultConfig, normalize, articleSection, articleFilter, fetchSignature, youtubeFeedURL, youtubeChannelID, youtubeVideoID, articleAddress, fold, YOUTUBE_REFRESH, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES, LOCAL_KINDS, WMO_LABELS, LIMITS } from './public/shared.js';
+import { MAX_GESTURES, defaultConfig, normalize, articleSection, articleFilter, fetchSignature, youtubeFeedURL, youtubeChannelID, youtubeVideoID, articleAddress, fold, YOUTUBE_REFRESH, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES, LOCAL_KINDS, WMO_LABELS, LIMITS } from './public/shared.js';
 import { UserError, checkURL, fetchFile, fetchJSON, isPrivateAddress } from './lib/util.js';
-import { readJSON, writeJSON, writeText, inaccessible, restrict, UnreadableFile, DamagedFile } from './lib/files.js';
+import { readJSON, writeJSON, writeText, pipeFile, inaccessible, restrict, UnreadableFile, DamagedFile } from './lib/files.js';
 import { fetchFeeds, fetchJSONAPI, parseFeed } from './lib/feeds.js';
 import { isGoogleLink, directAddress } from './lib/topics.js';
 import { textOf } from './lib/texts.js';
@@ -31,7 +31,7 @@ import { challenge, verifyRegistration, verifyAssertion, ALGORITHMS } from './li
 import { Updates } from './lib/updates.js';
 import { Push, cleanSubscription } from './lib/push.js';
 import { startWatcher, openingOf, isQuiet, dayLines } from './lib/notify.js';
-import { activeRules, ruledSections, ruleMatches, ruleActions } from './lib/rules.js';
+import { activeRules, ruledSections, ruleMatches, ruleActions, rememberArticles } from './lib/rules.js';
 import { Notices } from './lib/notices.js';
 import { resolveChannel } from './lib/youtube.js';
 import { discover } from './lib/discover.js';
@@ -826,7 +826,7 @@ function sendAudio(req, res, file) {
   const [start, end] = range ?? [0, size - 1];
   res.writeHead(range ? 206 : 200, { ...headers, 'Content-Length': end - start + 1, ...(range ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}) });
   if (req.method === 'HEAD' || !size) return res.end();
-  fs.createReadStream(file, { start, end }).on('error', () => res.destroy()).pipe(res);
+  pipeFile(file, res, { start, end });
 }
 /** Fil privé d'un profil, pour une app de balados : /balado/<jeton>/flux.xml et /balado/<jeton>/<épisode>.mp3. */
 function servePodcastFeed(req, res, url) {
@@ -1033,7 +1033,7 @@ function keyOf(section, config) {
   // L'essentiel dépend des fils des autres sections : il est refait quand l'une d'elles change.
   const followed = section.kind === 'calendar' && section.calendar.games ? JSON.stringify(config.sections.filter((s) => s.kind === 'sports').map((s) => s.sports.leagues.filter((l) => l.enabled !== false).map((l) => [l.provider, l.path, l.teams?.map((x) => x.id)]))) : '';
   const from = section.kind === 'top' ? JSON.stringify([topSections(config, section.top).map((s) => [fetchSignature(s, ''), s.feed.includeKeywords, s.feed.excludeKeywords]), config.general.muteKeywords]) : '';
-  const signature = `${requestLang.getStore() ?? 'fr'}|${fetchSignature(section, config.general.units)}${from}${followed}`;
+  const signature = `${requestLang.getStore() ?? 'fr'}|${fetchSignature(section, config.general.units, config.sections)}${from}${followed}`;
   return `${section.id}|${crypto.createHash('sha256').update(signature).digest('base64url')}`;
 }
 /** Données d'une section telles que la page les reçoit : chaque article dit s'il est lu. `viewed` : un administrateur regarde, rien n'est noté. */
@@ -1336,7 +1336,7 @@ async function epubFor(user, profile, items, part = null) {
   return requestLang.run(lang, () => {
     const day = new Intl.DateTimeFormat(lang === 'en' ? 'en-CA' : 'fr-CA', { dateStyle: 'long' }).format(new Date());
     const title = part ? t('Lookout : lectures du {0} ({1} de {2})', day, part.n, part.of) : articles.length === 1 ? articles[0].title : t('Lookout : lectures du {0}', day);
-    const name = `${part ? `lookout-${new Date().toISOString().slice(0, 10)}-${part.n}` : articles.length === 1 ? fold(title).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'article' : `lookout-${new Date().toISOString().slice(0, 10)}`}.epub`;
+    const name = `${part ? `lookout-${dayKey()}-${part.n}` : articles.length === 1 ? fold(title).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'article' : `lookout-${dayKey()}`}.epub`;
     return { book: buildEpub({ title, lang, articles, labels: { open: t('Lire sur le site'), empty: t('Le texte de cet article n’a pas pu être repris.') } }), name, title, count: articles.length, skipped };
   });
 }
@@ -1674,12 +1674,12 @@ async function api(req, res, url) {
     exists();   // une demande commencée avant la création de l'administrateur ne passe plus une fois lue
     const admin = accounts.create({ name: body?.name, password: body?.password });
     console.log(`Compte administrateur « ${admin.name} » créé.`);
-    return send(res, 200, { user: accounts.describe(admin) }, { 'Set-Cookie': sessionCookie(req, accounts.startSession(admin, req.headers['user-agent'], clientAddress(req))) });
+    return send(res, 200, { user: accounts.describe(admin) }, { 'Set-Cookie': sessionCookie(req, accounts.startSession(admin, req.headers['user-agent'], limitSource(req))) });
   }
   if (route === 'POST /api/auth/login') {
     const body = await readBody(req, 1e5);
     const found = await accounts.login(body?.name, body?.password, limitSource(req));
-    return send(res, 200, { user: accounts.describe(found) }, { 'Set-Cookie': sessionCookie(req, accounts.startSession(found, req.headers['user-agent'], clientAddress(req))) });
+    return send(res, 200, { user: accounts.describe(found) }, { 'Set-Cookie': sessionCookie(req, accounts.startSession(found, req.headers['user-agent'], limitSource(req))) });
   }
   // Connexion par clé d'accès : un défi, puis la réponse signée par l'appareil.
   if (route === 'POST /api/auth/passkey/challenge') return send(res, 200, { challenge: challenge('get', null, Date.now(), limitSource(req)) });
@@ -1717,7 +1717,10 @@ async function api(req, res, url) {
     const body = await readBody(req);
     // Mot de passe provisoire : la personne vient de le saisir pour se connecter, on ne le redemande pas.
     if (!user.mustChangePassword && !await accounts.checkOwnPassword(user.id, body?.current)) throw new UserError('Mot de passe actuel incorrect');
+    const provisional = Boolean(user.mustChangePassword);
     await accounts.update(user.id, { password: body?.next }, token);
+    // Mot de passe redonné (sur le serveur, ou par un administrateur) : le fil de balado d'avant ne sert plus non plus.
+    if (provisional && podcasts.feedToken(user.id, { create: false })) podcasts.feedToken(user.id, { renew: true });
     return send(res, 200, { ok: true });
   }
   // Tant que le mot de passe provisoire n'est pas remplacé, rien d'autre n'est accessible.
@@ -2227,7 +2230,7 @@ async function api(req, res, url) {
     const body = await readBody(req);
     // Gestes faits hors connexion, dans l'ordre : [{ add } ou { remove }].
     if (Array.isArray(body?.changes)) {
-      for (const change of body.changes.slice(0, 300)) { if (change?.add) { accounts.keepArticle(user.id, change.add); keepText(user.id, change.add).catch(() => {}); } else if (change?.remove) accounts.dropArticles(user.id, [String(change.remove)]); else if (change?.label) accounts.labelArticle(user.id, String(change.label.id), change.label.labels); }
+      for (const change of body.changes.slice(0, MAX_GESTURES)) { if (change?.add) { accounts.keepArticle(user.id, change.add); keepText(user.id, change.add).catch(() => {}); } else if (change?.remove) accounts.dropArticles(user.id, [String(change.remove)]); else if (change?.label) accounts.labelArticle(user.id, String(change.label.id), change.label.labels); }
       return send(res, 200, profile.saved);
     }
     if (body?.add) { const saved = accounts.keepArticle(user.id, body.add); keepText(user.id, saved[0]).catch(() => {}); return send(res, 200, saved); }
@@ -2484,6 +2487,7 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
 // de chaque passage est gardé sur disque : après un redémarrage, on reprend là où on en était.
 const RULES_FILE = path.join(DATA, 'rules.json'), RULES_MS = 5 * 60e3;
 let rulesPassed = readJSON(RULES_FILE, { fallback: {} }) ?? {}, rulesBusy = false, textQueue = Promise.resolve();
+const rulesKnown = new Map();   // profil -> Map(section -> mémoire des passages, voir rememberArticles)
 /** Texte d'un article gardé par une règle : un à la fois, en arrière-plan, pour ne pas assaillir les sites d'une rafale. */
 const keepTextLater = (userID, article) => { textQueue = textQueue.then(() => keepText(userID, article)).catch(() => {}); };
 async function rulesTick(now = Date.now()) {
@@ -2494,18 +2498,25 @@ async function rulesTick(now = Date.now()) {
     for (const id of accounts.ids()) {
       if (!accounts.user(id)) continue;   // supprimé pendant le tour
       const { config } = accounts.profile(id), rules = activeRules(config.general);
-      if (!rules.length) continue;
+      if (!rules.length) { rulesKnown.delete(id); continue; }
       // Première fois : rien d'avant ce moment.
-      const since = Number(rulesPassed[id]) || now, taken = [];
+      const since = Number(rulesPassed[id]) || now, taken = [], before = rulesKnown.get(id), memory = new Map();
       for (const section of ruledSections(config, rules)) {
         const payload = await loadSection(section, config, false, true).catch(() => null);
         // Un mot écrit en français vaut aussi pour un article anglais que les cartes montrent traduit.
         const articles = await translatedFor(id, section.kind, payload?.articles ?? [], 20e3);
-        for (const match of ruleMatches(rules, section, articles, config.general, since, now)) taken.push({ ...match, section });
+        // La mémoire des passages (depuis le démarrage) rattrape l'article qu'une autre copie du fil a reçu avant cette section.
+        const known = before?.get(section.id) ?? null;
+        for (const match of ruleMatches(rules, section, articles, config.general, since, now, known)) taken.push({ ...match, section });
+        // Sans mémoire, ce qui est reçu pendant ce passage attend le prochain : il n'y entre pas encore.
+        if (payload) memory.set(section.id, rememberArticles(known, known ? articles : articles.filter((a) => (Number(a.seen) || 0) <= now), now));
+        else if (known) memory.set(section.id, known);
       }
+      rulesKnown.set(id, memory);
       next[id] = now;
       if (taken.length && accounts.user(id)) await applyRules(id, config, taken).catch((error) => console.warn(`Règles automatiques : ${error.message}`));
     }
+    for (const id of rulesKnown.keys()) if (!(id in next)) rulesKnown.delete(id);   // profil supprimé
     if (Object.keys(next).length || Object.keys(rulesPassed).length) writeJSON(RULES_FILE, next);
     rulesPassed = next;
   } finally { rulesBusy = false; }

@@ -1,9 +1,9 @@
 // Échéances des listes, affichage conditionnel des cartes, coup d'œil, et moment reconnu dans un texte.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tidyDue, dueState, dueAt, nextDue, reminderAt, dayOf, dateKey } from '../public/due.js';
+import { tidyDue, dueState, dueAt, nextDue, moveDue, reminderAt, dayOf, dateKey } from '../public/due.js';
 import { inHours, usefulNow, shownAt, glanceOf, whenText, dueText } from '../public/useful.js';
-import { parseWhen } from '../public/when.js';
+import { parseWhen, endAfter } from '../public/when.js';
 import { taskEvents } from '../lib/notify.js';
 import { newSection, normalize, noteItem, metricItem, league, GLANCE_ITEMS } from '../public/shared.js';
 
@@ -146,4 +146,27 @@ test('« Dentiste mardi 14 h » : le moment reconnu, en français et en anglais'
   assert.deepEqual(say('Acheter 3 citrons'), ['Acheter 3 citrons', '', '', '']);
   assert.deepEqual(say('Film à 25 h'), ['Film à 25 h', '', '', '']);
   assert.equal(dateKey(new Date(2026, 11, 1)), '2026-12-01');
+});
+
+test('nouveau rendez-vous : la fin proposée suit le début d’une heure, sans jamais lui être égale en fin de soirée', () => {
+  assert.deepEqual(['09:00', '09:30', '22:15', '23:00', '23:40'].map(endAfter), ['10:00', '10:30', '23:15', '23:59', '23:59']);
+});
+
+test('cochée mois après mois, l’échéance du 31 revient au 31 ; un 29 février annuel retrouve son 29', () => {
+  // Chaque coche reporte l'élément, le jour même de son échéance.
+  const chain = (first, repeat, times) => { const x = tidyDue({ due: first, repeat }), seen = []; for (let i = 0; i < times; i++) { moveDue(x, nextDue(x, dayOf(x.due).getTime() + 12 * 3600e3)); seen.push(x.due); } return [seen, x]; };
+  assert.deepEqual(chain('2027-01-31', 'month', 5)[0], ['2027-02-28', '2027-03-31', '2027-04-30', '2027-05-31', '2027-06-30']);
+  assert.deepEqual(chain('2027-01-30', 'month', 3)[0], ['2027-02-28', '2027-03-30', '2027-04-30']);
+  assert.deepEqual(chain('2028-02-29', 'year', 4)[0], ['2029-02-28', '2030-02-28', '2031-02-28', '2032-02-29']);
+  // Le jour d'origine n'est gardé que tant qu'il sert, et ne survit pas à une date choisie à la main.
+  const [, kept] = chain('2027-01-31', 'month', 1);
+  assert.equal(kept.dueDay, 31);
+  assert.equal('dueDay' in chain('2027-01-31', 'month', 2)[1], false);
+  assert.equal('dueDay' in tidyDue({ ...kept, due: '2027-02-15' }), false);
+  assert.equal(nextDue({ ...kept, due: '2027-02-15' }, new Date(2027, 1, 15, 12).getTime()), '2027-03-15');
+  assert.equal('dueDay' in tidyDue({ ...kept, repeat: 'week' }), false);
+  // Les réglages rangés par le serveur le gardent.
+  const section = newSection('notes');
+  section.notes.items = [{ ...noteItem('Loyer'), ...kept }];
+  assert.equal(normalize({ sections: [section] }).sections[0].notes.items[0].dueDay, 31);
 });

@@ -22,3 +22,8 @@ test('un texte inconnu est rendu tel quel, un texte connu garde ses espaces', ()
   assert.equal(inEnglish(() => tr(' Météo ')), ' Weather ');
   assert.equal(tr(' Météo '), ' Météo ');
 });
+
+test('les phrases d’un rendez-vous sans durée, et le « à » entre ses heures, existent en anglais', () => {
+  for (const key of ['{0}, à {1}', 'à']) assert.ok(key in EN, key);
+  assert.equal(inEnglish(() => t('{0}, à {1}', 'Monday, January 4', '2:00 p.m.')), 'Monday, January 4, at 2:00 p.m.');
+});

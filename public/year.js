@@ -38,16 +38,28 @@ export function mountYear(root, { load, build, hide, settings, back, toast, year
   const shown = (month) => { const has = searcher(view.query); return month.moments.filter((m) => (view.category === null || m.category === view.category) && (!has || has(`${m.title} ${m.text} ${m.category} ${m.sources.map((s) => s.name).join(' ')}`))); };
   const nameOf = (key, form = 'long') => fmt.date(dayOf(`${key}-15`), { month: form }).replace('.', '');
 
-  const fetchYear = async (wanted) => {
+  // Deux demandes peuvent se croiser (une année choisie pendant le rafraîchissement d'attente, deux clics) : seule la réponse
+  // de la dernière s'affiche. `quiet` : le rafraîchissement d'attente, qui ne passe pas devant une demande en cours.
+  let asked = 0, waiting = 0;
+  const fetchYear = async (wanted, quiet = false) => {
+    if (quiet && waiting) return;
+    const turn = ++asked;
+    waiting++;
     try {
-      const first = !view.data || view.data.year !== wanted;
-      view.data = await load(wanted);
-      view.error = '';
-      if (first) view.placed = false;
-      if (view.category !== null && !categories().includes(view.category)) view.category = null;
-      onYear(view.data.year);
-    } catch (error) { view.error = error.message; }
-    if (alive) draw();
+      const data = await load(wanted);
+      if (turn === asked) {
+        const first = !view.data || view.data.year !== wanted;
+        view.data = data;
+        view.error = '';
+        if (first) view.placed = false;
+        if (view.category !== null && !categories().includes(view.category)) view.category = null;
+        onYear(view.data.year);
+      }
+    } catch (error) {
+      // Une année déjà affichée reste à l'écran : l'échec se dit quand même, sinon la flèche semble ne rien faire.
+      if (turn === asked) { view.error = error.message; if (view.data && !quiet) toast(error.message); }
+    } finally { waiting--; }
+    if (alive && turn === asked) draw();
   };
   /** Range l'état d'un mois dans l'année affichée — si c'est encore la sienne : on a pu changer d'année pendant l'attente. */
   const place = (key, change) => {
@@ -182,7 +194,7 @@ export function mountYear(root, { load, build, hide, settings, back, toast, year
       mark(target ?? sections[0]?.dataset.month);
     }
     // Tout juste activée : le premier relevé arrive sous peu.
-    if (data.year === current.slice(0, 4) && !monthOf(current).candidates && view.tries < 12) timer = setTimeout(() => { view.tries++; fetchYear(data.year); }, 4000);
+    if (data.year === current.slice(0, 4) && !monthOf(current).candidates && view.tries < 12) timer = setTimeout(() => { view.tries++; fetchYear(data.year, true); }, 4000);
   };
   draw();
   fetchYear(year);

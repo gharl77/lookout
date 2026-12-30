@@ -210,8 +210,20 @@ export function openPodcast({ queue, setQueue, link, settings }) {
       }, 3000);
     };
     const drawEpisodes = () => {
-      if ([...episodes.querySelectorAll('audio')].some((a) => !a.paused)) {
-        for (const e of info.episodes.filter((x) => x.status === 'working')) episodes.querySelector(`[data-id="${CSS.escape(e.id)}"]`)?.replaceWith(episodeRow(e));
+      const playing = [...episodes.querySelectorAll('audio')].find((a) => !a.paused)?.closest('[data-id]');
+      if (playing) {
+        // Une écoute en cours : sa rangée ne bouge pas. Les autres suivent — l'épisode qui vient de finir quitte sa barre
+        // d'avancement, un nouveau paraît, un supprimé s'en va ; une rangée déjà prête garde son lecteur et sa position.
+        const rows = new Map([...episodes.querySelectorAll('[data-id]')].map((row) => [row.dataset.id, row]));
+        let after = episodes.querySelector('h4');
+        for (const e of info.episodes) {
+          const row = rows.get(e.id);
+          rows.delete(e.id);
+          const next = row && (row === playing || (e.status !== 'working' && !row.querySelector('progress'))) ? row : episodeRow(e);
+          if (row && next !== row) row.replaceWith(next); else if (!row) after.after(next);
+          after = next;
+        }
+        for (const row of rows.values()) if (row !== playing) row.remove();
         return;
       }
       episodes.replaceChildren(h('h4', {}, 'Épisodes'), ...(info.episodes.length ? info.episodes.map(episodeRow) : [h('p', {}, 'Aucun épisode pour l’instant.')]));

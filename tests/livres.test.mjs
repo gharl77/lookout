@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { startLookout } from './fixtures/serveur.mjs';
+import { dayIn } from '../public/shared.js';
 
 /** Faux serveur de courriel : garde les messages reçus. */
 async function mailbox(t) {
@@ -89,4 +90,18 @@ test('le balado d’une seule nouvelle : ses médias, sa consigne, son titre', a
   for (let i = 0; i < 100; i++) { last = (await ask('/api/podcast')).body.episodes[0]; if (last.status !== 'working') break; await new Promise((resolve) => setTimeout(resolve, 100)); }
   assert.deepEqual([last.status, last.title], ['ready', 'Une nouvelle : Montréal sous la neige']);
   assert.match(prompts[0], /same story/);
+});
+
+test('le livre de plusieurs articles porte la date d’ici, pas celle de Greenwich', async (t) => {
+  // Un fuseau où, à cette heure-ci, la date n'est pas celle de Greenwich.
+  const zone = new Date().getUTCHours() >= 12 ? 'Pacific/Kiritimati' : 'Etc/GMT+12';
+  const { ask, post, data } = await startLookout(t, { env: { TZ: zone } });
+  await ask('/api/config');
+  const texts = path.join(data, 'profiles', fs.readdirSync(path.join(data, 'profiles'))[0], 'texts');
+  fs.mkdirSync(texts, { recursive: true });
+  for (const id of ['a1', 'a2']) fs.writeFileSync(path.join(texts, `${crypto.createHash('sha256').update(id).digest('hex').slice(0, 24)}.json`), JSON.stringify({ title: id, blocks: [{ type: 'p', text: 'Texte.' }] }));
+  const items = ['a1', 'a2'].map((id) => ({ id, url: `http://127.0.0.1:1/${id}`, title: `Article ${id}`, source: 'Média' }));
+  const before = dayIn(Date.now(), zone), { body } = await post('/api/epub', { items }), after = dayIn(Date.now(), zone);
+  assert.ok([`lookout-${before}.epub`, `lookout-${after}.epub`].includes(body.name), body.name);
+  assert.ok([`lookout-${before}-2.epub`, `lookout-${after}-2.epub`].includes((await post('/api/epub', { items, part: { n: 2, of: 3 } })).body.name));
 });

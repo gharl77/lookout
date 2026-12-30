@@ -201,3 +201,20 @@ test('sur le serveur : activer l’année note les sujets, Claude choisit les mo
   assert.equal(asked.length, 2);
   assert.ok(plain.body.moments.length >= 1 && plain.body.moments.every((m) => m.category === now.pages[0].name), JSON.stringify(plain.body.moments.map((m) => m.category)));
 });
+
+test('un sujet d’hier relevé le 1er reste dans le mois d’hier, daté d’hier', (t) => {
+  const archive = new YearArchive(folder(t));
+  const late = new Date(2026, 11, 31, 15).getTime(), fresh = new Date(2027, 0, 1, 6).getTime();
+  // Le relevé couvre les dernières 24 h : celui du 1er janvier au matin ramène encore les nouvelles du 31 décembre.
+  const count = archive.record('u1', '2027-01-01', [{ name: 'Actualités', topics: [topic('Feux du 31 décembre', ['A', 'B'], { date: late }), topic('Défilé du jour de l’An', ['A'], { date: fresh }), topic('Sujet sans date', ['C'], { date: null })] }]);
+  assert.equal(count, 2, 'le nombre rendu est celui du mois du relevé');
+  assert.deepEqual(archive.candidates('u1', '2027-01').candidates.map((x) => x.title).sort(), ['Défilé du jour de l’An', 'Sujet sans date']);
+  const [fire] = archive.candidates('u1', '2026-12').candidates;
+  assert.equal(fire.title, 'Feux du 31 décembre');
+  assert.equal(fire.first, '2026-12-31');
+  assert.deepEqual(fire.days, ['2026-12-31']);
+  assert.deepEqual(archive.months('u1'), ['2026-12', '2027-01']);
+  // En cours de mois, rien ne change : le sujet d'hier est noté au jour du relevé.
+  archive.record('u1', '2027-01-15', [{ name: 'Actualités', topics: [topic('Verglas', ['A'], { date: new Date(2027, 0, 14, 20).getTime() })] }]);
+  assert.equal(archive.candidates('u1', '2027-01').candidates.find((x) => x.title === 'Verglas').first, '2027-01-15');
+});

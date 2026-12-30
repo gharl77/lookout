@@ -4,7 +4,7 @@ import { joinable, joinLink, placeName } from './event.js';
 import { monthView, canAdd } from './month.js';
 import { openDue } from './duedialog.js';
 import { sparkline, mediaView, photosView, metricsView, refreshPhotos, wikiView, searchView, transitView } from './cards-more.js';
-import { nextDue, dueState } from './due.js';
+import { nextDue, moveDue, dueState } from './due.js';
 import { dueText } from './useful.js';
 import { clock, progressOf, isPlaying } from './player.js';
 import { caretAfter } from './merge.js';
@@ -829,7 +829,7 @@ function notesView(section, ctx) {
   const tick = (item, done) => {
     const next = done && nextDue(item);
     if (!next) return change((o) => { const x = o.items.find((y) => y.id === item.id); if (x) x.done = done; });
-    const put = (o) => { const x = o.items.find((y) => y.id === item.id); if (x) x.due = next; };
+    const put = (o) => { const x = o.items.find((y) => y.id === item.id); if (x) moveDue(x, next); };
     takeAway(t('Fait : {0}. Prochaine fois : {1}', item.text.slice(0, 40), dueText({ ...item, due: next }, fmt)), put);
   };
   const draw = () => {

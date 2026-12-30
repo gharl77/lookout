@@ -206,6 +206,22 @@ test('copie de profil : ni courriel, ni clé, ni prénom de l’autre', async (t
   assert.deepEqual([digest.enabled, digest.emailTo, digest.anthropicKey, digest.time], [true, 'camille@exemple.test', '', '08:15']);
 });
 
+test('copie de profil : l’adresse de la liseuse reste à chacun', (t) => {
+  const { dir, admin } = installation(t), accounts = new Accounts(dir);
+  const config = structuredClone(accounts.profile(admin.id).config);
+  config.general.readerEmail = 'alex@kindle.exemple.test';
+  accounts.saveConfig(admin.id, config);
+  // Profil neuf : rien n'est envoyé à la liseuse d'un autre.
+  const guest = accounts.create({ name: 'Camille', password: PASSWORD, copyFrom: admin.id });
+  assert.equal(accounts.profile(guest.id).config.general.readerEmail ?? '', '');
+  // Profil existant : il garde la sienne.
+  const own = structuredClone(accounts.profile(guest.id).config);
+  own.general.readerEmail = 'camille@kindle.exemple.test';
+  accounts.saveConfig(guest.id, own);
+  accounts.copyProfile(admin.id, guest.id);
+  assert.equal(accounts.profile(guest.id).config.general.readerEmail, 'camille@kindle.exemple.test');
+});
+
 test('mot de passe trop court refusé, et rien n’est changé à moitié', async (t) => {
   const { dir, admin } = installation(t), accounts = new Accounts(dir);
   await assert.rejects(accounts.update(admin.id, { name: 'Nouveau nom', password: 'court12' }), /8 caractères/);
@@ -392,6 +408,22 @@ test('mot de passe oublié : une demande ancienne, abîmée ou pour un compte in
     assert.equal((await accounts.login('Alex', PASSWORD, '10.0.0.2')).id, admin.id);
     assert.ok(!fs.existsSync(file('password-reset.json')));
   }
+});
+
+test('mot de passe oublié : les clés d’avant (widget, MCP, partage) ne servent plus', async (t) => {
+  const real = console.log;
+  console.log = () => {};
+  t.after(() => { console.log = real; });
+  const { dir, admin } = installation(t), accounts = new Accounts(dir);
+  const widget = accounts.createWidgetKey(admin.id), mcp = accounts.createMcpKey(admin.id), keep = accounts.createKeepKey(admin.id);
+  const { password } = prepareReset(dir, 'Alex');
+  await accounts.login('Alex', password, '10.0.0.1');
+  assert.deepEqual([accounts.widgetKey(admin.id), accounts.mcpKey(admin.id), accounts.keepKey(admin.id)], [null, null, null]);
+  // Le nouveau mot de passe choisi, elles ne reviennent pas.
+  await accounts.update(admin.id, { password: 'nouveau-mot-de-passe-5678' });
+  assert.throws(() => accounts.widgetKeyOwner(widget, '10.0.0.1'), /inconnue/);
+  assert.throws(() => accounts.mcpKeyOwner(mcp, '10.0.0.1'), /inconnue/);
+  assert.throws(() => accounts.keepKeyOwner(keep, '10.0.0.1'), /inconnue/);
 });
 
 test('mot de passe oublié : la commande dit quoi faire', (t) => {

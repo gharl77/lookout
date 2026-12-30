@@ -178,3 +178,20 @@ test('une page pleine de « < » sans fin se lit vite (ses liens comme son texte
   pageLines(`<div>${'<b '.repeat(200000)}</div>`);
   assert.ok(performance.now() - started < 3000, `trop lent : ${Math.round(performance.now() - started)} ms`);
 });
+
+test('page suivie plus longue que ce qui est gardé : une ligne ajoutée ou retirée en tête ne fait pas paraître ou disparaître celles du bord', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lookout-pages-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  initPages(dir);
+  const body = Array.from({ length: 900 }, (_, i) => `<p>Ligne ${String(i).padStart(4, '0')} ${'x'.repeat(90)}</p>`).join('');
+  let head = '';
+  const base = await serve(t, { '/longue': (q, r) => html(`${head}${body}`)(q, r) });
+  const options = { pages: [{ ...watchedPage('Longue', `${base}/longue`), id: 'w9' }] };
+  assert.equal((await fetchWatch(options)).pages[0].changedAt, null);
+  head = '<p>Nouvelle ligne en tête</p>';
+  const two = (await fetchWatch(options)).pages[0];
+  assert.deepEqual([two.added, two.removed], [['Nouvelle ligne en tête'], []]);
+  head = '';
+  const three = (await fetchWatch(options)).pages[0];
+  assert.deepEqual([three.added, three.removed], [[], ['Nouvelle ligne en tête']]);
+});

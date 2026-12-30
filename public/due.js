@@ -18,12 +18,24 @@ export function dayOf(key) {
   return dateKey(date) === key ? date : null;
 }
 
+/**
+ * Jour du mois visé par une échéance mensuelle ou annuelle. Reportée au dernier jour d'un mois plus court (le 31 devenu le 28
+ * février, un 29 février devenu le 28), elle garde son jour d'origine dans `dueDay` ; sinon c'est le jour de sa date.
+ */
+function aimedDay(item, start) {
+  const last = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate(), day = Number(item.dueDay);
+  return (item.repeat === 'month' || item.repeat === 'year') && Number.isInteger(day) && day <= 31 && day > start.getDate() && start.getDate() === last ? day : start.getDate();
+}
+
 /** Ramène l'échéance d'un élément à ce qui est permis. Sans date, elle n'a ni heure, ni répétition, ni rappel. */
 export function tidyDue(item) {
   item.due = dayOf(item.due) ? item.due : '';
   item.time = item.due && CLOCK.test(item.time ?? '') ? item.time : '';
   item.repeat = item.due && REPEATS.some(([id]) => id === item.repeat) ? item.repeat : '';
   item.remind = item.due && DUE_REMINDERS.some(([id]) => id === item.remind) ? item.remind : '';
+  // Le jour d'origine ne vaut que tant que la date est restée là où le report l'a mise : une date choisie à la main l'efface.
+  const start = dayOf(item.due), aimed = start ? aimedDay(item, start) : 0;
+  if (aimed && aimed !== start.getDate()) item.dueDay = aimed; else delete item.dueDay;
   return item;
 }
 
@@ -42,6 +54,14 @@ export function dueState(item, now = Date.now()) {
   return item.due === today ? 'today' : item.due === dateKey(next) ? 'tomorrow' : 'later';
 }
 
+/** Reporte une échéance qui se répète à `next` (voir `nextDue`), sans oublier son jour d'origine si le mois d'arrivée est plus court. */
+export function moveDue(item, next) {
+  const from = dayOf(item.due), aimed = from ? aimedDay(item, from) : 0;
+  item.due = next;
+  if (aimed) item.dueDay = aimed;
+  return tidyDue(item);
+}
+
 /** Date suivante d'une échéance qui se répète, après aujourd'hui ; les fois manquées sont passées. Vide si elle ne se répète pas. */
 export function nextDue(item, now = Date.now()) {
   const start = dayOf(item.due);
@@ -50,9 +70,9 @@ export function nextDue(item, now = Date.now()) {
   for (let n = 1; n < 4000; n++) {
     let date;
     if (item.repeat === 'month' || item.repeat === 'year') {
-      // Le 31 : le dernier jour des mois plus courts, sans perdre le 31 pour les suivants.
+      // Le 31 : le dernier jour des mois plus courts, sans perdre le 31 pour les suivants (même après un report, voir `moveDue`).
       const month = start.getMonth() + (item.repeat === 'month' ? n : 12 * n), last = new Date(start.getFullYear(), month + 1, 0).getDate();
-      date = new Date(start.getFullYear(), month, Math.min(start.getDate(), last));
+      date = new Date(start.getFullYear(), month, Math.min(aimedDay(item, start), last));
     } else date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + n * (item.repeat === 'week' ? 7 : item.repeat === 'fortnight' ? 14 : 1));
     if (item.repeat === 'work' && (date.getDay() === 0 || date.getDay() === 6)) continue;
     const key = dateKey(date);

@@ -81,3 +81,13 @@ test('hors connexion : un stockage refusé, ou illisible, ne casse rien', () => 
   assert.deepEqual(Object.keys(store), ['lookout.page'], 'ce qui est illisible est effacé, le reste ne l’est pas');
   release(null, ['x']);
 });
+
+test('gestes en attente : des lots que le serveur applique en entier, un article ouvert part seul', async () => {
+  const { nextGestures, MAX_GESTURES } = await import('../public/shared.js');
+  const waiting = Array.from({ length: 450 }, (_, i) => ({ remove: `a${i}`, at: i }));
+  const sent = [];
+  while (waiting.length) { const batch = nextGestures(waiting); assert.ok(batch.length && batch.length <= MAX_GESTURES); sent.push(batch.length); waiting.splice(0, batch.length); }
+  assert.deepEqual(sent, [300, 150]);   // « Tout retirer » sur 450 articles : rien ne revient
+  const mixed = [{ remove: 'a', at: 1 }, { add: { id: 'b' }, at: 2 }, { opened: { id: 'c' }, at: 3 }, { remove: 'd', at: 4 }];
+  assert.deepEqual([nextGestures(mixed).length, nextGestures(mixed.slice(2)), nextGestures([])], [2, [mixed[2]], []]);
+});

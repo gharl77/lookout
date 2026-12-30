@@ -40,6 +40,35 @@ END:VEVENT`);
   assert.deepEqual(all, ['2026-10-23T13:00:00.000Z', '2026-10-30T13:00:00.000Z', '2026-11-06T14:00:00.000Z']);
 });
 
+test('un vol : le départ et l’arrivée dans deux fuseaux gardent chacun leur heure', () => {
+  const text = ics(`BEGIN:VEVENT
+UID:vol-1
+DTSTART;TZID=America/Toronto:20261230T180000
+DTEND;TZID=Europe/Paris:20261231T070000
+SUMMARY:Toronto – Paris
+END:VEVENT
+BEGIN:VEVENT
+UID:vol-2
+DTSTART;TZID=Europe/Paris:20270110T130000
+DTEND;TZID=America/Toronto:20270110T143000
+SUMMARY:Paris – Toronto
+END:VEVENT
+BEGIN:VEVENT
+UID:vol-3
+DTSTART;TZID=America/Toronto:20270104T180000
+DTEND;TZID=America/Vancouver:20270104T200000
+RRULE:FREQ=WEEKLY;COUNT=2
+SUMMARY:Toronto – Vancouver
+END:VEVENT`);
+  const all = eventsBetween(text, Date.parse('2026-12-29T00:00:00Z'), Date.parse('2027-01-20T00:00:00Z'), ZONE).events.map((e) => [e.title, new Date(e.start).toISOString(), new Date(e.end).toISOString()]).sort((a, b) => a[1].localeCompare(b[1]));
+  assert.deepEqual(all, [
+    ['Toronto – Paris', '2026-12-30T23:00:00.000Z', '2026-12-31T06:00:00.000Z'],
+    ['Toronto – Vancouver', '2027-01-04T23:00:00.000Z', '2027-01-05T04:00:00.000Z'],
+    ['Paris – Toronto', '2027-01-10T12:00:00.000Z', '2027-01-10T19:30:00.000Z'],
+    ['Toronto – Vancouver', '2027-01-11T23:00:00.000Z', '2027-01-12T04:00:00.000Z'],
+  ]);
+});
+
 test('répétition hebdomadaire, exception et occurrence déplacée', () => {
   assert.deepEqual(titles(ics(`BEGIN:VEVENT
 UID:a
@@ -239,4 +268,14 @@ test('fuseau écrit de mille façons : lu sous son nom habituel ; plus de fuseau
   const zoned = events.filter((e) => zones.includes(e.title));
   assert.equal(zoned.length, zones.length);
   for (const e of zoned) assert.equal(hour(e.start, e.title), '10:00', e.title);
+});
+
+test('jour du changement d’heure : « aujourd’hui » commence à minuit, pas une heure plus tard', async (t) => {
+  // Le 1er novembre 2026 à 10 h, heure normale : minuit, lui, était encore à l'heure avancée (4 h UTC).
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-01T15:00:00Z') });
+  const server = http.createServer((q, r) => r.end(ics('BEGIN:VEVENT\nUID:nuit\nDTSTART;TZID=America/Toronto:20261101T001500\nDTEND;TZID=America/Toronto:20261101T004500\nSUMMARY:Après minuit\nEND:VEVENT')));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const options = { calendars: [{ id: 'dst', url: `http://127.0.0.1:${server.address().port}/heure.ics`, enabled: true }], days: 7, showEnded: true };
+  assert.deepEqual((await fetchCalendar(options, ZONE)).events.map((e) => e.title), ['Après minuit']);
 });

@@ -1,7 +1,7 @@
 // Règles automatiques : quels articles une règle prend, une seule fois, et ce qu'on en fait.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { activeRules, ruledSections, ruleMatches, ruleActions } from '../lib/rules.js';
+import { activeRules, ruledSections, ruleMatches, ruleActions, rememberArticles, RULE_MEMORY_MS } from '../lib/rules.js';
 import { normalize, newSection, articleRule } from '../public/shared.js';
 
 const T = 1_800_000_000_000, M = 60e3;
@@ -52,4 +52,27 @@ test('une règle d’une section disparue s’arrête au lieu de s’étendre à
   const config = normalize({ sections: [], general: { rules: [{ ...articleRule('Canadiens'), section: 'disparue' }] } });
   assert.deepEqual([config.general.rules[0].section, config.general.rules[0].enabled], ['', false]);
   assert.equal(activeRules(config.general).length, 0);
+});
+
+test('un article reçu d’abord ailleurs, arrivé en retard dans la section, est pris une fois grâce à la mémoire des passages', () => {
+  const sports = newSection('feed', { title: 'Sports' });
+  const config = normalize({ sections: [sports], general: { rules: [{ ...articleRule('Canadiens'), created: T - 600 * M }] } });
+  const rules = activeRules(config.general), [s] = config.sections, since = T - 5 * M;
+  // Une autre copie du même fil (autre profil, autre langue) l'a reçu il y a 18 minutes ; cette section ne le montre que maintenant.
+  const late = article('a', 'Les Canadiens gagnent en prolongation', T - 18 * M);
+  assert.deepEqual(ruleMatches(rules, s, [late], config.general, since, T), [], 'sans mémoire, seul le moment de réception compte');
+  let known = new Map([['z', T - 5 * M]]);
+  assert.deepEqual(ruleMatches(rules, s, [late], config.general, since, T, known).map((x) => x.article.id), ['a']);
+  known = rememberArticles(known, [late], T);
+  assert.deepEqual(ruleMatches(rules, s, [late], config.general, T, T + 5 * M, known), [], 'une seule fois');
+  // Reçu pendant le passage : pris tout de suite, puisque la mémoire empêche de le reprendre.
+  assert.deepEqual(ruleMatches(rules, s, [article('e', 'Les Canadiens à Boston', T + M)], config.general, since, T, known).map((x) => x.article.id), ['e']);
+  // Ni un article d'avant la règle, ni un vieil article qui reparaît dans le fil.
+  assert.deepEqual(ruleMatches([{ ...rules[0], created: T - 10 * M }], s, [late], config.general, since, T, new Map()), []);
+  assert.deepEqual(ruleMatches(rules, s, [article('v', 'Les Canadiens en 1993', T - RULE_MEMORY_MS - M)], config.general, since, T, new Map()), []);
+});
+
+test('la mémoire des passages oublie après un jour, et garde le premier moment', () => {
+  const known = rememberArticles(new Map([['vieux', T - RULE_MEMORY_MS - M], ['a', T - 10 * M]]), [article('a', 'x', T), article('b', 'y', T)], T);
+  assert.deepEqual([...known], [['a', T - 10 * M], ['b', T]]);
 });

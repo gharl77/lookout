@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
-import { kilometers, outagesNear, plannedNear, zonesOf, within, unzipFirst } from '../lib/hydro.js';
+import { kilometers, outagesNear, plannedNear, zonesOf, within, unzipFirst, fetchHydro } from '../lib/hydro.js';
 import { hydroEvents } from '../lib/notify.js';
 import { newSection, normalize, seedSection, defaultConfig } from '../public/shared.js';
 
@@ -87,4 +87,26 @@ test('réglages : valeurs ramenées à ce qui est permis, lieu repris de la mét
   const config = normalize(defaultConfig()), s = seedSection(newSection('hydro'), config), weather = config.sections.find((x) => x.kind === 'weather').weather;
   assert.deepEqual([s.hydro.locationName, s.hydro.latitude, s.hydro.precise], [weather.locationName, weather.latitude, false]);
   assert.equal(seedSection(newSection('feed'), config).hydro, undefined);
+});
+
+test('contours des pannes non reçus une fois : redemandés au passage suivant, pas oubliés jusqu’à la prochaine version', async (t) => {
+  const kml = '<kml><Document><Placemark id="a"><ExtendedData><Data name="centroid"><value>-71.9,46.8</value></Data></ExtendedData><Polygon><outerBoundaryIs><LinearRing><coordinates>-72.3,46.4,0.0 -71.1,46.4,0.0 -71.1,47.2,0.0 -72.3,47.2,0.0</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark></Document></kml>';
+  const data = deflateRawSync(Buffer.from(kml)), name = Buffer.from('doc.kml');
+  const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(8, 6); local.writeUInt16LE(8, 8); local.writeUInt16LE(name.length, 26);
+  const central = Buffer.alloc(46); central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(8, 10); central.writeUInt32LE(data.length, 20); central.writeUInt16LE(name.length, 28);
+  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt32LE(30 + name.length + data.length, 16);
+  const zip = Buffer.concat([local, name, data, central, name, end]), real = globalThis.fetch;
+  let down = true;
+  t.after(() => { globalThis.fetch = real; });
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (/bisversion\.json/.test(url)) return new Response('"20261230120000"', { status: 200 });
+    if (/bismarkers/.test(url)) return new Response(JSON.stringify({ pannes: [outage(-71.9, 46.8, { clients: 4000 })] }), { status: 200 });
+    if (/bispoly/.test(url)) return down ? new Response('', { status: 503 }) : new Response(zip, { status: 200 });
+    return new Response('', { status: 404 });
+  };
+  const options = { ...HERE, radius: 5, showPlanned: false };
+  assert.deepEqual((await fetchHydro(options)).hydro.outages, [], 'sans contours, la panne dont le centre est loin ne se voit pas');
+  down = false;
+  assert.deepEqual((await fetchHydro(options)).hydro.outages.map((x) => [x.clients, x.inside]), [[4000, true]]);
 });

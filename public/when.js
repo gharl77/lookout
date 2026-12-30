@@ -7,6 +7,8 @@ const indexIn = (lists, word) => lists.findIndex((x) => x.includes(word));
 // Un jour abrégé (« mar », « sam ») n'est reconnu que suivi d'un point : seul, c'est souvent autre chose.
 const LONG = any(DAYS, (x) => x.length > 4 || ['lundi', 'mardi', 'jeudi'].includes(x)), SHORT = any(DAYS, (x) => x.length <= 4 && !['mardi'].includes(x));
 const MONTH = any(MONTHS);
+/** Fin proposée pour un rendez-vous qui commence à `time` (« HH:MM ») : une heure après, et jamais à l'heure du début en fin de soirée. */
+export const endAfter = (time) => { const [hour, minute] = String(time).split(':').map(Number); return hour >= 23 ? '23:59' : `${two(hour + 1)}:${two(minute)}`; };
 const two = (n) => String(n).padStart(2, '0'), keyOf = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 
 /** Heure et minutes d'un passage, ou null : « 14 h 30 », « 14:30 », « 9h », « 2 pm ». */

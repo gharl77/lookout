@@ -2,6 +2,44 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.32
+
+### Français
+
+Corrections trouvées par deux revues indépendantes du code entier.
+
+- **L'année, changement de mois** : le premier du mois, un sujet de la veille reste dans le mois de la veille, à sa date, au lieu d'entrer dans le nouveau mois (les nouvelles du 31 décembre ne passent plus en janvier).
+- **L'essentiel** : un titre qui contient « deal » au sens d'un accord (de paix, commercial, un contrat) n'est plus écarté comme un rabais.
+- **Règles automatiques** : un article qu'une autre copie du même fil (autre profil, autre langue) avait reçu d'abord n'est plus manqué.
+- **Sécurité des comptes** : un mot de passe redonné en ligne de commande retire aussi les clés de widget, MCP et de partage, et le fil de balado est renouvelé au mot de passe suivant ; en IPv6, un appareil déjà connecté n'est plus bloqué par les essais ratés d'un tiers ; copier un profil ne copie plus l'adresse de la liseuse.
+- **Lecteur** : une page aux figures imbriquées par milliers ne fige plus le serveur ; une page sans image ne reçoit plus sa propre adresse comme image.
+- **Balado** : un MP3 interrompu par l'app ne laisse plus de fichier ouvert sur le serveur ; pendant une écoute, la liste des épisodes se met à jour (épisode prêt, ajouté ou supprimé).
+- **À lire plus tard** : plus de 300 gestes d'un coup (« Tout retirer », longue période hors ligne) partent en plusieurs lots, sans rien perdre.
+- **Calendrier** : un rendez-vous dont le début et la fin sont dans deux fuseaux (un vol) finit à la bonne heure ; le début de la journée est juste les jours de changement d'heure ; le match d'une équipe suivie reste à l'agenda jusqu'à sa fin ; la vue mois suit le jour qui change quand la page reste ouverte ; un nouveau rendez-vous créé tard ne finit plus à l'heure où il commence.
+- **Échéances** : une échéance mensuelle au 31 revient au 31 après un mois plus court, au lieu de rester au 28.
+- **Dates d'ici plutôt que de Greenwich** : sorties de films et de livres (Radarr, Bookshelf) au bon jour, premières de séries, nom du fichier EPUB, et la date donnée à Claude dans « Demander à Lookout ».
+- **Sports (API-Sports)** : un match encore en cours à minuit n'est plus figé « en direct » jusqu'au matin.
+- **Widgets hors ligne** : chaque taille a sa copie ; un match commencé depuis plus de quatre heures n'est plus montré « En cours » ; l'écran verrouillé dit « Hors ligne » et l'heure de la copie. Le script Scriptable est à recopier.
+- **Divers** : le calendrier Home Assistant de deux profils copiés ne partage plus sa copie ; un rafraîchissement raté ne remet plus des articles lus en non lus ; L'année n'affiche plus une réponse en retard et dit une erreur au changement d'année ; les contours des pannes Hydro-Québec sont redemandés après un échec ; une page suivie très longue ne signale plus de faux changements ; deux textes manquants en anglais.
+
+### English
+
+Fixes found by two independent reviews of the whole code.
+
+- **Yearbook, month change**: on the first of the month, a story from the day before stays in that day's month, at its date, instead of entering the new month (December 31 news no longer moves to January).
+- **Top stories**: a headline with "deal" meaning an agreement (peace, trade, a contract) is no longer dropped as a sale.
+- **Automatic rules**: an article that another copy of the same feed (another profile, another language) had received first is no longer missed.
+- **Account security**: a password reset from the command line also removes the widget, MCP and sharing keys, and the podcast feed is renewed at the next password; over IPv6, a device already signed in is no longer locked out by someone else's failed attempts; copying a profile no longer copies the e-reader address.
+- **Reader**: a page with thousands of nested figures no longer freezes the server; a page without an image no longer gets its own address as its image.
+- **Podcast**: an MP3 interrupted by the app no longer leaves a file open on the server; while listening, the episode list updates (episode ready, added or deleted).
+- **Read later**: more than 300 actions at once ("Remove all", a long time offline) are sent in several batches, losing nothing.
+- **Calendar**: an event that starts and ends in two time zones (a flight) ends at the right time; the start of the day is right on clock-change days; a followed team's game stays on the agenda until it ends; the month view follows the day when the page stays open; a new event created late no longer ends when it starts.
+- **Due dates**: a monthly due date on the 31st returns to the 31st after a shorter month, instead of staying on the 28th.
+- **Local dates rather than Greenwich**: movie and book releases (Radarr, Bookshelf) on the right day, series premieres, the EPUB file name, and the date given to Claude in "Ask Lookout".
+- **Sports (API-Sports)**: a game still in progress at midnight is no longer frozen "live" until morning.
+- **Widgets offline**: each size has its own copy; a game started more than four hours ago is no longer shown as "Now"; the lock screen says "Offline" and the time of the copy. The Scriptable script must be copied again.
+- **Misc.**: the Home Assistant calendar of two copied profiles no longer shares its cached copy; a failed refresh no longer marks read articles as unread; the yearbook no longer shows a late answer and reports an error when changing year; Hydro-Québec outage outlines are requested again after a failure; a very long watched page no longer reports false changes; two missing English texts.
+
 ## 2026.12.31
 
 ### Français

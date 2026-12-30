@@ -27,6 +27,15 @@ test('un média n’est compté qu’une fois, quels que soient ses fils', () =>
 const QUAKE = [article('Séisme au Chili : au moins douze morts à Valparaiso', 'lapresse.ca'), article('Chili : un séisme fait douze morts près de Valparaiso', 'ledevoir.com'), article('Un puissant séisme secoue Valparaiso, au Chili', 'ici.radio-canada.ca')];
 const RATE = [article('La Banque du Canada abaisse son taux directeur à 2 %', 'lapresse.ca'), article('Taux directeur : la Banque du Canada coupe encore', 'ledevoir.com')];
 
+test('une vraie nouvelle n’est pas prise pour un rabais parce que son titre dit « deal »', () => {
+  const peace = [article('Ukraine and Russia sign peace deal in Geneva', 'bbc.co.uk'), article('Russia and Ukraine reach peace deal after Geneva talks', 'cbc.ca'), article('Peace deal signed by Ukraine and Russia in Geneva', 'theguardian.com')];
+  const shop = [article('Best deals on Samsung TVs this week', 'cnet.com'), article('Samsung TVs: the best deals on TVs this week', 'theverge.com')];
+  const off = [article('Dyson vacuums are 40% off at Amazon today', 'cnet.com'), article('Amazon has Dyson vacuums at 40% off today', 'theverge.com')];
+  const stories = rankStories([...peace, ...shop, ...off], { min: 2, now: NOW });
+  assert.deepEqual(stories.map((a) => a.story.outlets), [3]);
+  assert.match(stories[0].title, /peace deal/i);
+});
+
 test('les nouvelles dont le plus de médias parlent passent devant ; seules, elles n’y sont pas', () => {
   const alone = article('Le chat du premier ministre a disparu', 'lapresse.ca'), sale = [article('Vendredi fou : les meilleures aubaines de téléviseurs Samsung', 'lapresse.ca'), article('Vendredi fou : les aubaines sur les téléviseurs Samsung', 'ledevoir.com')];
   const stories = rankStories([...RATE, ...QUAKE, alone, ...sale], { min: 2, now: NOW });

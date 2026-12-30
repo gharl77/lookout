@@ -2,7 +2,7 @@
 import { h, raw, icon, fmt, t, tn, api, openDialog } from './ui.js';
 import { getLang } from './i18n.js';
 import { openEvent, joinable, joinLink, placeName } from './event.js';
-import { parseWhen } from './when.js';
+import { parseWhen, endAfter } from './when.js';
 
 const two = (n) => String(n).padStart(2, '0');
 const keyOf = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
@@ -34,7 +34,11 @@ export function forgetMonths(id) { for (const key of loaded.keys()) if (key.star
  * rendez-vous ce jour-là, nul si rien ne l'accepte ; `error(message)`.
  */
 export function monthView(section, { events = [], wide = false, add = null, interactive = true } = {}) {
-  const host = h('div', { class: `month${wide ? ' wide' : ''}` }), choice = choices.get(section.id) ?? { month: keyOf(new Date()).slice(0, 7), day: keyOf(new Date()) };
+  const host = h('div', { class: `month${wide ? ' wide' : ''}` }), today = keyOf(new Date()), known = choices.get(section.id);
+  // Un autre jour choisi reste choisi ; le choix resté sur « aujourd'hui » suit le jour qui change (page ouverte depuis la veille).
+  const stale = known && known.today !== today && known.day === known.today && known.month === known.today.slice(0, 7);
+  const choice = known && !stale ? known : { month: today.slice(0, 7), day: today };
+  choice.today = today;
   choices.set(section.id, choice);
   let failure = '';
   const bounds = () => {
@@ -111,13 +115,13 @@ export function openNewEvent(section, day, done) {
     const now = new Date(), start = day && day !== keyOf(now) ? 9 : Math.min(23, now.getHours() + 1), touched = new Set();
     const title = h('input', { class: 'field', maxlength: '300', placeholder: t('Titre — ou « Dentiste mardi 14 h »'), 'aria-label': 'Titre', autofocus: true, autocomplete: 'off' }), hint = h('p', { class: 'a-meta', role: 'status' });
     const date = h('input', { class: 'field', type: 'date', value: day ?? keyOf(now), 'aria-label': 'Date', onInput: () => touched.add('date') });
-    const from = h('input', { class: 'field', type: 'time', value: `${two(start)}:00`, 'aria-label': 'Début', onInput: () => { touched.add('time'); follow(); } }), to = h('input', { class: 'field', type: 'time', value: `${two(Math.min(23, start + 1))}:00`, 'aria-label': 'Fin', onInput: () => touched.add('end') });
+    const from = h('input', { class: 'field', type: 'time', value: `${two(start)}:00`, 'aria-label': 'Début', onInput: () => { touched.add('time'); follow(); } }), to = h('input', { class: 'field', type: 'time', value: endAfter(`${two(start)}:00`), 'aria-label': 'Fin', onInput: () => touched.add('end') });
     const whole = h('input', { class: 'switch', type: 'checkbox', role: 'switch', 'aria-label': 'Toute la journée', onChange: () => { from.disabled = to.disabled = whole.checked; } });
     const place = h('input', { class: 'field', maxlength: '300', placeholder: t('Lieu (facultatif)'), 'aria-label': 'Lieu', autocomplete: 'off' }), notes = h('textarea', { class: 'field', rows: '2', maxlength: '4000', placeholder: t('Notes (facultatif)'), 'aria-label': 'Notes' });
     const calendars = h('select', { class: 'field', 'aria-label': 'Calendrier', disabled: true }, h('option', {}, t('Chargement…'))), problem = h('p', { class: 'form-note error', role: 'alert', hidden: true }), add = h('button', { class: 'btn primary', type: 'submit', disabled: true }, 'Ajouter');
     let list = [], read = { title: '' };
     /** La fin suit le début, d'une heure, tant qu'on n'y touche pas. */
-    const follow = () => { if (touched.has('end') || !from.value) return; const [hour, minute] = from.value.split(':').map(Number); to.value = hour >= 23 ? '23:59' : `${two(hour + 1)}:${two(minute)}`; };
+    const follow = () => { if (!touched.has('end') && from.value) to.value = endAfter(from.value); };
     title.addEventListener('input', () => {
       read = parseWhen(title.value);
       if (read.date && !touched.has('date')) date.value = read.date;

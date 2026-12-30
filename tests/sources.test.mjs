@@ -395,3 +395,31 @@ test('Google : lecture seule demandée, abonnements page par page, connexion exp
   expired = true;
   await assert.rejects(google.refreshAccess('c', 's', 'long'), (e) => e.expired === true);
 });
+
+test('premières de séries : les jours demandés sont ceux d’ici, hier compris', async (t) => {
+  // Le 10 mars à 21 h : à Greenwich, c'est déjà le 11.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2027, 2, 10, 21).getTime() });
+  const asked = network(t, [[/schedule/, []]]);
+  await fetchReleases({ country: 'CA', days: 2, showSeries: true });
+  assert.deepEqual([...new Set(asked.map((x) => new URL(x.url).searchParams.get('date')))].sort(), ['2027-03-09', '2027-03-10', '2027-03-11', '2027-03-12']);
+});
+
+test('API-Sports : après minuit, le match d’hier encore en cours est redemandé, pas figé « en direct » jusqu’au matin', async (t) => {
+  const evening = new Date(2026, 11, 16, 23, 50).getTime(), start = new Date(2026, 11, 16, 22, 0).toISOString();
+  t.mock.timers.enable({ apis: ['Date'], now: evening });
+  let status = 'Q4', calls = 0;
+  network(t, [[/v1\.basketball.*date=2026-12-16/, () => { calls++; return { errors: [], response: [{ id: 70, date: start, status: { short: status }, league: { id: 12 }, scores: { home: { total: 98 }, away: { total: 101 } }, teams: { home: { id: 1, name: 'Lions' }, away: { id: 2, name: 'Aigles' } } }] }; }],
+    [/v1\.basketball/, { errors: [], response: [] }]]);
+  const options = { leagues: [{ id: 'b', name: 'Ligue', path: 'basketball/12', provider: 'apisports', enabled: true, teams: [] }], apiSportsKey: 'cle', showStandings: false };
+  const states = async () => (await fetchSports(options)).games.map((g) => g.state);
+  assert.deepEqual(await states(), ['live']);
+  // Vingt-cinq minutes plus tard, c'est « hier » : la copie n'est gardée six heures que si tout y est fini.
+  status = 'FT';
+  t.mock.timers.setTime(evening + 25 * 60e3);
+  assert.deepEqual(await states(), ['final']);
+  // Une fois fini, le match d'hier ne coûte plus de demande : le forfait gratuit est de 100 par jour.
+  const before = calls;
+  t.mock.timers.setTime(evening + 3 * 3600e3);
+  assert.deepEqual(await states(), ['final']);
+  assert.equal(calls, before);
+});

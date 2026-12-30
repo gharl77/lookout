@@ -1402,6 +1402,8 @@ export const EN = {
   "{0} interruptions planifiées près de chez vous": "{0} planned interruptions near you",
   "Interruption planifiée {0}": "Planned interruption {0}",
   "{0}, de {1} à {2}": "{0}, {1} to {2}",
+  "{0}, à {1}": "{0}, at {1}",
+  "à": "to",
   "Événement de pointe": "Peak demand event",
   "Neige dans {0} min": "Snow in {0} min",
   "Pluie dans {0} min": "Rain in {0} min",

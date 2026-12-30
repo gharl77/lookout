@@ -142,7 +142,9 @@ function quand(next, maintenant, anglais) {
 }
 
 // Ce que Lookout répond est gardé : sans réseau, le widget montre les dernières données plutôt qu'une panne.
-const fichiers = FileManager.local(), copie = fichiers.joinPath(fichiers.cacheDirectory(), `lookout-${genre}${origine ? `-${origine.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : ''}.json`);
+// Une taille qui demande un autre nombre d'éléments a sa propre copie : le petit agenda ne remplace pas les six rendez-vous du grand.
+const combien = GENRES[genre].n[taille];
+const fichiers = FileManager.local(), copie = fichiers.joinPath(fichiers.cacheDirectory(), `lookout-${genre}${combien && combien !== GENRES[genre].n.small ? `-${combien}` : ''}${origine ? `-${origine.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : ''}.json`);
 let d = null, horsLigne = false;
 try {
   const r = new Request(`${ADRESSE}/widget?show=${GENRES[genre].show}&n=${GENRES[genre].n[taille] ?? 4}${origine ? `&from=${encodeURIComponent(origine)}` : ''}`);
@@ -163,6 +165,14 @@ if (horsLigne && d) {
   if (Array.isArray(d.events)) d.events = d.events.filter(dure);
   if (d.next && !dure(d.next)) d.next = null;
   if (Array.isArray(d.weather?.forecast)) d.weather.forecast = d.weather.forecast.filter((jour) => jour.date + 864e5 > present.getTime());
+  // Les écarts d'un autre jour ne sont pas ceux d'aujourd'hui : ceux de la prévision du jour, si la copie l'a, sinon rien.
+  if (d.weather && d.updatedAt && new Date(d.updatedAt).toDateString() !== present.toDateString()) {
+    const auj = (d.weather.forecast ?? []).find((jour) => jour.date <= present.getTime());
+    d.weather.high = auj?.high ?? null;
+    d.weather.low = auj?.low ?? null;
+  }
+  // Un match en direct ou à venir dans la copie, commencé il y a plus de quatre heures, est fini : son pointage n'est plus connu.
+  if (Array.isArray(d.games)) d.games = d.games.filter((g) => g.state === 'final' || !(g.date + 4 * 3600e3 < present.getTime()));
 }
 
 // Écran d'accueil, widget moyen ou grand : la photo de chaque nouvelle, et le logo de Lookout en tête des titres.
@@ -427,17 +437,21 @@ const COURTS = {
 };
 function verrouille() {
   const court = COURTS[genre](), lignes = court.lignes.filter(Boolean);
-  if (famille === 'accessoryInline') return texte(widget, court.une ?? lignes.slice(0, 2).join(' · '), 12);
+  // Sans réseau, la copie se dit ici aussi : des minutes de trajet ou un pointage d'hier ne passent pas pour ceux de maintenant.
+  const copieDe = horsLigne ? `${L('Hors ligne', 'Offline')} · ${jourDe(d.updatedAt)} ${heure(d.updatedAt)}` : null;
+  if (famille === 'accessoryInline') { const une = court.une ?? lignes.slice(0, 2).join(' · '); return texte(widget, horsLigne ? `${L('Hors ligne', 'Offline')} · ${une}` : une, 12); }
   if (famille === 'accessoryCircular') {
     widget.addAccessoryWidgetBackground = true;
     if (!court.rond) return symbole(widget, GENRES[genre].icone, 22);
     texte(widget, court.rond[0], court.rond[0].length > 3 ? 13 : 18, TEINTE.texte, 1, true).centerAlignText();
-    if (court.rond[1]) texte(widget, court.rond[1], 9).centerAlignText();
+    // Sous la valeur, hors ligne : l'heure où elle a été reçue.
+    if (horsLigne || court.rond[1]) texte(widget, horsLigne ? heure(d.updatedAt) : court.rond[1], 9).centerAlignText();
     return null;
   }
   texte(widget, lignes[0], 13, TEINTE.texte, 1, true);
   // Deux lignes seulement : la seconde peut s'étaler.
-  for (const ligne of lignes.slice(1, 3)) texte(widget, ligne, 12, TEINTE.texte, lignes.length === 2 ? 2 : 1);
+  for (const ligne of lignes.slice(1, copieDe ? 2 : 3)) texte(widget, ligne, 12, TEINTE.texte, lignes.length === 2 && !copieDe ? 2 : 1);
+  if (copieDe) texte(widget, copieDe, 10, TEINTE.doux);
   return null;
 }
 

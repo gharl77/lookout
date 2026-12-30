@@ -89,13 +89,23 @@ test('une question choisit les articles qui en parlent, titre d’abord, sans le
   assert.deepEqual(relevantArticles('quoi de neuf ?', articles, { now }), []);
 });
 
+test('la question : « aujourd’hui » et la date des articles sont celles d’ici, pas celles de Greenwich', async () => {
+  const seen = [];
+  globalThis.fetch = replying('Rien de neuf.', seen);
+  // Le 31 décembre à 21 h : à Greenwich, c'est déjà le 1er janvier.
+  const now = new Date(2026, 11, 31, 21).getTime();
+  await answerQuestion('Quoi de neuf aujourd’hui ?', [{ title: 'Feux de fin d’année', source: 'Média A', link: 'https://a.test/1', date: now - 30 * 60e3 }], 'claude-opus-5-5', 'cle', null, now);
+  assert.match(seen[0].system, /Today is 2026-12-31\./);
+  assert.match(seen[0].messages[0].content, /1\. \[Média A · 2026-12-31\] Feux/);
+});
+
 test('la réponse ne garde que les renvois vers des articles fournis, renumérotés dans l’ordre de lecture', async () => {
   const seen = [];
   globalThis.fetch = replying('Le taux baisse [3][3]. Les banques suivent [1]. Inventé [9].', seen);
   const articles = [
     { title: 'Les banques suivent', source: 'Média A', link: 'https://a.test/1' },
     { title: 'Autre', source: 'Média B', link: 'https://a.test/2' },
-    { title: 'Le taux baisse', source: 'Média C', link: 'https://a.test/3', date: Date.parse('2026-12-10T00:00:00Z') },
+    { title: 'Le taux baisse', source: 'Média C', link: 'https://a.test/3', date: new Date(2026, 11, 10, 12).getTime() },
   ];
   const answer = await answerQuestion('Le taux de la Banque ?', articles, 'claude-opus-5-5', 'cle');
   assert.equal(answer.text, 'Le taux baisse [1]. Les banques suivent [2]. Inventé.');
