@@ -2,6 +2,16 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.33
+
+### Français
+
+- Un test du calendrier (un vol vers Vancouver) dépendait de la base de fuseaux horaires de la machine et faisait échouer la construction de l'image : il prend un fuseau qui ne change pas d'une base à l'autre. Aucun changement dans Lookout lui-même ; c'est la première image qui porte les corrections de 2026.12.32.
+
+### English
+
+- A calendar test (a flight to Vancouver) depended on the machine's time zone database and made the image build fail: it now uses a zone that does not differ between databases. No change in Lookout itself; this is the first image carrying the fixes of 2026.12.32.
+
 ## 2026.12.32
 
 ### Français

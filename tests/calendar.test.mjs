@@ -56,16 +56,16 @@ END:VEVENT
 BEGIN:VEVENT
 UID:vol-3
 DTSTART;TZID=America/Toronto:20270104T180000
-DTEND;TZID=America/Vancouver:20270104T200000
+DTEND;TZID=America/Chicago:20270104T220000
 RRULE:FREQ=WEEKLY;COUNT=2
-SUMMARY:Toronto – Vancouver
+SUMMARY:Toronto – Chicago
 END:VEVENT`);
   const all = eventsBetween(text, Date.parse('2026-12-29T00:00:00Z'), Date.parse('2027-01-20T00:00:00Z'), ZONE).events.map((e) => [e.title, new Date(e.start).toISOString(), new Date(e.end).toISOString()]).sort((a, b) => a[1].localeCompare(b[1]));
   assert.deepEqual(all, [
     ['Toronto – Paris', '2026-12-30T23:00:00.000Z', '2026-12-31T06:00:00.000Z'],
-    ['Toronto – Vancouver', '2027-01-04T23:00:00.000Z', '2027-01-05T04:00:00.000Z'],
+    ['Toronto – Chicago', '2027-01-04T23:00:00.000Z', '2027-01-05T04:00:00.000Z'],
     ['Paris – Toronto', '2027-01-10T12:00:00.000Z', '2027-01-10T19:30:00.000Z'],
-    ['Toronto – Vancouver', '2027-01-11T23:00:00.000Z', '2027-01-12T04:00:00.000Z'],
+    ['Toronto – Chicago', '2027-01-11T23:00:00.000Z', '2027-01-12T04:00:00.000Z'],
   ]);
 });
 
