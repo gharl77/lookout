@@ -467,6 +467,7 @@ export const EN = {
   'Année précédente': 'Previous year',
   'Année suivante': 'Next year',
   'Choix des moments en cours…': 'Choosing the moments…',
+  'Rien encore pour ce mois : les sujets se notent toutes les trois heures.': 'Nothing yet for this month: topics are noted every three hours.',
   'Rien encore pour ce mois : le premier relevé se fait dans les minutes qui suivent l’activation.': 'Nothing yet for this month: the first reading happens within minutes of turning it on.',
   "L'année n'est pas activée : voyez Réglages → L'année": 'The yearbook is not turned on: see Settings → Yearbook',
   'Mois inconnu': 'Unknown month',

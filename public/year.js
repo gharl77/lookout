@@ -49,11 +49,19 @@ export function mountYear(root, { load, build, hide, settings, back, toast, year
     } catch (error) { view.error = error.message; }
     if (alive) draw();
   };
-  const remove = async (month, moment) => {
+  /** Range l'état d'un mois dans l'année affichée — si c'est encore la sienne : on a pu changer d'année pendant l'attente. */
+  const place = (key, change) => {
+    if (!view.data || view.data.year !== key.slice(0, 4)) return;
+    const months = view.data.months, at = months.findIndex((m) => m.month === key);
+    if (at >= 0) months[at] = change(months[at]);
+    else { months.push(change(monthOf(key))); months.sort((a, b) => a.month.localeCompare(b.month)); }
+  };
+  // Le mois se retrouve par sa clé : l'objet affiché a pu être remplacé entre-temps (mois refait, page rafraîchie).
+  const remove = async (key, moment) => {
+    const apply = async (restore) => { const { moments } = await hide(key, moment.id, restore); place(key, (m) => ({ ...m, moments })); if (alive) draw(); };
     try {
-      month.moments = (await hide(month.month, moment.id)).moments;
-      draw();
-      toast(t('Moment retiré.'), t('Annuler'), async () => { try { month.moments = (await hide(month.month, moment.id, moment)).moments; if (alive) draw(); } catch (error) { toast(error.message); } });
+      await apply();
+      toast(t('Moment retiré.'), t('Annuler'), async () => { try { await apply(moment); } catch (error) { toast(error.message); } });
     } catch (error) { toast(error.message); }
   };
   const redo = async (key) => {
@@ -61,8 +69,8 @@ export function mountYear(root, { load, build, hide, settings, back, toast, year
     view.busy.add(key);
     draw();
     try {
-      const done = await build(key), months = view.data.months, at = months.findIndex((m) => m.month === key);
-      if (at < 0) { months.push(done); months.sort((a, b) => a.month.localeCompare(b.month)); } else months[at] = done;
+      const done = await build(key);
+      place(key, () => done);
     } catch (error) { toast(error.message); }
     view.busy.delete(key);
     if (alive) draw();
@@ -87,7 +95,7 @@ export function mountYear(root, { load, build, hide, settings, back, toast, year
           m.days > 1 && h('span', { class: 'ym-days' }, raw(tn(m.days, '{0} jour dans l’actualité', '{0} jours dans l’actualité')))),
         h('h3', { class: 'ym-title' }, raw(m.title)), m.text && m.text !== m.title && h('p', { class: 'ym-text' }, raw(m.text)),
         h('ul', { class: 'ym-sources', 'aria-label': 'Médias' }, m.sources.map((s) => h('li', {}, h('a', { href: s.link, target: '_blank', rel: 'noopener noreferrer', title: raw(s.title || s.name) }, raw(s.name), icon('open')))))),
-      h('button', { class: 'icon-btn ym-remove', type: 'button', 'data-act': 'remove', title: 'Retirer ce moment', 'aria-label': t('Retirer {0}', m.title), onClick: () => remove(month, m) }, icon('close')));
+      h('button', { class: 'icon-btn ym-remove', type: 'button', 'data-act': 'remove', title: 'Retirer ce moment', 'aria-label': t('Retirer {0}', m.title), onClick: () => remove(month.month, m) }, icon('close')));
   };
   const section = (key, current) => {
     const month = monthOf(key), moments = shown(month), running = key === current, busy = view.busy.has(key);
@@ -98,7 +106,9 @@ export function mountYear(root, { load, build, hide, settings, back, toast, year
         meta && h('span', { class: 'yp-meta' }, raw(meta)),
         month.candidates > 0 && h('button', { class: `icon-btn yp-redo${busy ? ' spinning' : ''}`, type: 'button', disabled: busy, title: raw(t('Refaire {0}', nameOf(key))), 'aria-label': raw(t('Refaire {0}', nameOf(key))), onClick: () => redo(key) }, icon('refresh'))),
       moments.length ? h('ol', { class: 'yp-moments' }, moments.map((m) => card(month, m)))
-        : h('p', { class: 'yp-empty' }, busy ? 'Choix des moments en cours…' : running ? 'Rien encore pour ce mois : le premier relevé se fait dans les minutes qui suivent l’activation.' : 'Rien de noté pour ce mois.'));
+        : h('p', { class: 'yp-empty' }, busy ? 'Choix des moments en cours…' : !running ? 'Rien de noté pour ce mois.'
+          // Tout juste activée, ou un mois qui commence : le prochain relevé n'arrive pas au même moment.
+          : view.data.months.length || view.data.years.length > 1 ? 'Rien encore pour ce mois : les sujets se notent toutes les trois heures.' : 'Rien encore pour ce mois : le premier relevé se fait dans les minutes qui suivent l’activation.'));
   };
   /** Des mois de suite sans rien : une seule ligne, plutôt qu'une pile de mois vides. */
   const gap = (from, to) => h('p', { class: 'yp-gap', 'data-month': from, 'data-until': to }, raw(from === to ? t('{0} : rien de noté.', cap(nameOf(from))) : t('{0} à {1} : rien de noté.', cap(nameOf(from)), nameOf(to))));

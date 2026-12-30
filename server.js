@@ -7,7 +7,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setLangProvider, t } from './public/i18n.js';
-import { defaultConfig, normalize, articleSection, fetchSignature, youtubeFeedURL, youtubeChannelID, youtubeVideoID, articleAddress, fold, YOUTUBE_REFRESH, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES, LOCAL_KINDS, WMO_LABELS, LIMITS } from './public/shared.js';
+import { defaultConfig, normalize, articleSection, articleFilter, fetchSignature, youtubeFeedURL, youtubeChannelID, youtubeVideoID, articleAddress, fold, YOUTUBE_REFRESH, HYDRO_PARTS, MEDIA_SERVICES, METRIC_SOURCES, LOCAL_KINDS, WMO_LABELS, LIMITS } from './public/shared.js';
 import { UserError, checkURL, fetchFile, fetchJSON, isPrivateAddress } from './lib/util.js';
 import { readJSON, writeJSON, writeText, inaccessible, restrict, UnreadableFile, DamagedFile } from './lib/files.js';
 import { fetchFeeds, fetchJSONAPI, parseFeed } from './lib/feeds.js';
@@ -138,7 +138,7 @@ const fullBackup = () => { const backup = accounts.exportAll(); return { ...back
 /** Restaure une sauvegarde complète. Les mois de l'année qu'elle contient reviennent là où le disque n'en a pas. */
 function restoreBackup(backup) {
   const done = accounts.restoreAll(backup);
-  for (const [id, months] of Object.entries(backup.year && typeof backup.year === 'object' ? backup.year : {})) if (accounts.user(id)) archive.restore(id, months);
+  for (const [id, months] of Object.entries(backup.year && typeof backup.year === 'object' ? backup.year : {})) if (accounts.user(id)) archive.restore(id, months, dayKey().slice(0, 7));
   return done;
 }
 const backups = new Backups(DATA, { get hasUsers() { return accounts.hasUsers; }, exportAll: fullBackup, tell: (...args) => accounts.tell?.(...args) }, 14, process.env.LOOKOUT_BACKUP_DIR || '');
@@ -622,19 +622,25 @@ async function yearRecord(owner, config, draft = null) {
 }
 /** Choisit les moments d'un mois et les enregistre. `final` : le mois est fini. Renvoie l'état du mois. */
 async function yearBuild(owner, config, month, final = false) {
-  const { candidates, hidden } = archive.candidates(owner.id, month), year = config.year, access = candidates.length ? yearAccess(owner, config) : null;
+  const { candidates } = archive.candidates(owner.id, month), year = config.year, access = candidates.length ? yearAccess(owner, config) : null;
+  // Ce que le lecteur a retiré se lit au moment d'écrire : il a pu retirer ou remettre un moment pendant que Claude choisissait.
+  const hidden = () => archive.candidates(owner.id, month).hidden;
   if (access) {
     const offered = candidates.slice(0, OFFERED);
     const result = await fetchMoments({ model: access.model, categories: year.categories, count: year.count, month }, access.key, offered, access.payer ? (spent) => recordUsage(access.payer, spent) : null);
-    archive.setMoments(owner.id, month, chosenMoments(offered, result.moments, year.categories, year.count, hidden), { plain: false, final, model: result.model });
-  } else archive.setMoments(owner.id, month, plainMoments(candidates, year.count, hidden), { plain: true, final });
+    if (!accounts.user(owner.id)) return archive.month(owner.id, month);   // profil supprimé pendant l'attente : rien à écrire
+    archive.setMoments(owner.id, month, chosenMoments(offered, result.moments, year.categories, year.count, hidden()), { plain: false, final, model: result.model });
+  } else archive.setMoments(owner.id, month, plainMoments(candidates, year.count, hidden()), { plain: true, final });
   return archive.month(owner.id, month);
 }
 /** Ce qui est dû après un relevé : le mois en cours (chaque semaine avec Claude, chaque fois sans lui) et les mois finis pas encore arrêtés. */
-async function yearDue(owner, config) {
+async function yearDue(owner, given) {
   if (yearBusy.has(owner.id)) return;
   yearBusy.add(owner.id);
   try {
+    // Les réglages du moment, pas ceux du début du relevé : ils ont pu changer pendant la lecture des fils.
+    const config = accounts.user(owner.id) ? accounts.profile(owner.id).config : given;
+    if (!config.year?.enabled) return;
     const now = Date.now(), current = dayKey().slice(0, 7), redo = yearRedo.delete(owner.id), claude = Boolean(yearAccess(owner, config));
     for (const month of archive.months(owner.id).slice(-3)) {
       const state = archive.month(owner.id, month), past = month < current, key = `${owner.id}|${month}`, failed = yearFailed.get(key);
@@ -646,10 +652,12 @@ async function yearDue(owner, config) {
         yearFailed.delete(key);
         if (claude) console.log(`L'année de « ${owner.name} » : moments de ${month} choisis.`);
       } catch (error) {
-        // Claude en panne : la couverture seule fait le mois en attendant. Un mois fini n'est pas redemandé sans fin.
+        // Claude en panne : la couverture seule fait le mois en attendant. Un mois fini n'est pas redemandé sans fin : il garde
+        // alors les moments que Claude lui avait choisis en cours de route, plutôt que de les perdre pour un classement sans lui.
         const tries = (failed?.tries ?? 0) + 1, giveUp = past && (error.billed || tries >= 3);
         yearFailed.set(key, { at: now, tries });
-        if (!state.moments.length || giveUp) archive.setMoments(owner.id, month, plainMoments(archive.candidates(owner.id, month).candidates, config.year.count, archive.candidates(owner.id, month).hidden), { plain: true, final: giveUp });
+        if (!state.moments.length || state.plain) { const { candidates, hidden } = archive.candidates(owner.id, month); archive.setMoments(owner.id, month, plainMoments(candidates, config.year.count, hidden), { plain: true, final: giveUp }); }
+        else if (giveUp) archive.finalize(owner.id, month);
         console.warn(`L'année de « ${owner.name} », ${month} : ${error.message}`);
       }
     }
@@ -1505,33 +1513,49 @@ async function widget(req, res, url) {
     const ordered = config.pages.flatMap((p) => sections.filter((s) => s.page === p.id)), feed = (s) => s.kind === 'feed' && articleSection(s) && !s.feed.youtube;
     const from = fold(url.searchParams.get('from') ?? '').trim().slice(0, 80), named = (name) => [name, t(name)].some((x) => fold(x).trim() === from);
     const fromPage = from && show.has('news') ? config.pages.find((p) => named(p.name)) : null;
-    const news = pick(['news'], () => (fromPage ? null : from ? ordered.find((s) => (s.kind === 'top' || feed(s)) && named(s.title)) : ordered.find((s) => s.kind === 'top') ?? ordered.find(feed)));
+    const pageSections = fromPage ? ordered.filter((s) => s.page === fromPage.id) : [], pageFeeds = pageSections.filter(feed);
+    // Une page sans fils à elle, mais avec L'essentiel : c'est lui qu'elle montre.
+    const news = pick(['news'], () => (fromPage ? (pageFeeds.length ? null : pageSections.find((s) => s.kind === 'top')) : from ? ordered.find((s) => (s.kind === 'top' || feed(s)) && named(s.title)) : ordered.find((s) => s.kind === 'top') ?? ordered.find(feed)));
     const sky = pick(['weather', 'forecast'], () => sections.find((s) => s.kind === 'weather')), agenda = pick(['next', 'events'], () => sections.find((s) => s.kind === 'calendar'));
     const roads = pick(['commutes'], () => sections.find((s) => s.kind === 'commute')), sports = pick(['games'], () => sections.find((s) => s.kind === 'sports'));
     const [newsPayload, skyPayload, agendaPayload, roadsPayload, sportsPayload] = await Promise.all([news, sky, agenda, roads, sports].map((s) => s && load(s)));
     let headlines = [];
     const headline = (a, fallback) => ({ title: String(a.title).slice(0, 200), source: String(a.source ?? fallback).slice(0, 80), date: a.date ?? null, link: a.link ?? null,
       image: /^https?:\/\//i.test(a.image ?? '') && a.image.length <= 600 ? a.image : null });   // la vignette, que l'iPhone va chercher lui-même
-    if (fromPage) {
+    const address = (a) => articleAddress(a.link) ?? a.link ?? a.id;
+    // Les articles de fils comme la page les montre : leurs filtres (mots écartés, âge), une fois chacun, les plus récents d'abord.
+    const latestOf = async (list, taken = new Set()) => {
+      const found = [];
+      for (const s of list) {
+        const payload = s === news ? newsPayload : await load(s), keep = articleFilter(s.feed, config.general, now);
+        for (const a of payload?.articles ? forPage(payload, s, profile, owner.id, false).articles ?? [] : []) {
+          if (!a.title || !keep(a) || taken.has(address(a))) continue;
+          taken.add(address(a));
+          found.push(a);
+        }
+      }
+      return found.sort((a, b) => (b.date ?? 0) - (a.date ?? 0));
+    };
+    if (pageFeeds.length) {
       // Une page : les nouvelles dont le plus de médias parlent parmi ses fils à elle, puis ses articles les plus récents.
-      const mine = ordered.filter((s) => s.page === fromPage.id && feed(s)), others = sections.filter((s) => !mine.includes(s)).map((s) => s.id);
-      const ranked = mine.length ? (await fetchTop({ hours: 24, min: 2, exclude: others, notify: 0 }, config, load).catch(() => null))?.articles ?? [] : [];
-      const taken = new Set(ranked.flatMap((a) => [a.link, ...(a.members ?? []).map((m) => m.link)]));
-      const latest = (await Promise.all(mine.map(async (s) => { const payload = await load(s); return payload?.articles ? forPage(payload, s, profile, owner.id, false).articles ?? [] : []; }))).flat()
-        .filter((a) => a.title && !taken.has(a.link)).sort((a, b) => (b.date ?? 0) - (a.date ?? 0));
-      headlines = (await translatedFor(owner.id, 'top', [...ranked, ...latest].filter((a) => a.title).slice(0, wanted))).map((a) => headline(a, t(fromPage.name)));
-    } else if (newsPayload?.articles) {
+      const others = sections.filter((s) => !pageFeeds.includes(s)).map((s) => s.id);
+      const ranked = ((await fetchTop({ hours: 24, min: 2, exclude: others, notify: 0 }, config, load).catch(() => null))?.articles ?? []).filter((a) => a.title);
+      const taken = new Set(ranked.flatMap((a) => [a, ...(a.members ?? [])].map(address)));
+      const latest = ranked.length < wanted ? await latestOf(pageFeeds, taken) : [];
+      headlines = (await translatedFor(owner.id, 'top', [...ranked, ...latest].slice(0, wanted))).map((a) => headline(a, t(fromPage.name)));
+    } else if (news?.kind === 'top' && newsPayload?.articles) {
       const page = forPage(newsPayload, news, profile, owner.id, false);
       headlines = (await translatedFor(owner.id, news.kind, page.articles ?? [])).filter((a) => a.title).slice(0, wanted).map((a) => headline(a, t(news.title)));
-    }
-    const w = skyPayload?.weather, today = w?.days?.[0], label = (code) => (WMO_LABELS[code] ? t(WMO_LABELS[code]) : null);
+    } else if (news && newsPayload?.articles) headlines = (await translatedFor(owner.id, news.kind, (await latestOf([news])).slice(0, wanted))).map((a) => headline(a, t(news.title)));
+    // « Aujourd'hui » se lit à la date : une météo gardée d'avant minuit commence encore par la veille.
+    const w = skyPayload?.weather, today = forecast(w?.days, now, 1, w?.timeZone)[0], label = (code) => (WMO_LABELS[code] ? t(WMO_LABELS[code]) : null);
     const event = (e) => ({ title: String(e.title ?? '').slice(0, 120), start: e.start, end: e.end, allDay: Boolean(e.allDay), location: String(e.location ?? '').slice(0, 120) || null });
     const next = show.has('next') ? nextEvent(agendaPayload?.events, agendaPayload?.zone, now) : null;
     const out = { updatedAt: now, lang, open: publicOrigin(req) };
     if (show.has('news')) Object.assign(out, { news: fromPage ? t(fromPage.name) : news ? t(news.title) : null, headlines, ...(from && !fromPage && !news ? { notFound: true } : {}) });
     if (show.has('weather') || show.has('forecast')) out.weather = w ? { place: sky.title ? t(sky.title) : null, temperature: Math.round(w.temperature), condition: label(w.code), code: w.code, isDay: w.isDay, high: today ? Math.round(today.high) : null, low: today ? Math.round(today.low) : null,
       units: config.general.units === 'imperial' ? 'F' : 'C',
-      ...(show.has('forecast') ? { forecast: forecast(w.days, now, 5).map((d) => ({ date: d.date, high: Math.round(d.high), low: Math.round(d.low), code: d.code, condition: label(d.code), pop: Math.round(d.pop ?? 0) })) } : {}) } : null;
+      ...(show.has('forecast') ? { forecast: forecast(w.days, now, 5, w.timeZone).map((d) => ({ date: d.date, high: Math.round(d.high), low: Math.round(d.low), code: d.code, condition: label(d.code), pop: Math.round(d.pop ?? 0) })) } : {}) } : null;
     if (show.has('next')) out.next = next ? event(next) : null;
     if (show.has('events')) out.events = upcoming(agendaPayload?.events, agendaPayload?.zone, now, wanted).map(event);
     if (show.has('commutes')) out.commutes = roads ? { title: t(roads.title), routes: commutes(roadsPayload?.routes) } : null;

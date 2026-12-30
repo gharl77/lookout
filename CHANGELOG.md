@@ -2,6 +2,36 @@
 
 Les versions sont numérotées `année.mois.numéro`. / Releases are numbered `year.month.number`.
 
+## 2026.12.31
+
+### Français
+
+Corrections trouvées en relisant les derniers jours (L'année et les widgets).
+
+- **Widgets, titres d'une section** : les articles les plus récents d'abord, toutes sources confondues, et sans ceux que la section écarte (mots écartés, âge maximal). Avant, c'étaient les premiers articles de la première source. Un même article repris par deux sections d'une page n'apparaît qu'une fois.
+- **Widgets, page sans fils** : une page qui ne contient que L'essentiel montre L'essentiel, plutôt que « Aucun titre ».
+- **Widgets hors ligne** : un rendez-vous fini ne s'affiche plus « En cours », ni une journée entière passée « Aujourd'hui », ni la prévision de la veille « Auj. ».
+- **Widgets, météo** : le maximum et le minimum du jour se lisent à la date, au fuseau de l'endroit — plus ceux de la veille juste après minuit, ni un jour perdu au changement d'heure.
+- **Widgets, écran verrouillé** : le rond de l'agenda dit le jour quand le rendez-vous n'est pas aujourd'hui ; le widget se pose aussi quand Scriptable ne signale que l'écran verrouillé. Les photos se chargent l'une après l'autre, pour ménager la mémoire du widget.
+- **L'année, fin de mois** : si Claude ne répond pas au moment d'arrêter un mois fini, le mois garde les moments que Claude avait déjà choisis, au lieu de les remplacer par un classement selon la couverture.
+- **L'année, sauvegarde** : une sauvegarde restaurée en cours de mois n'arrête plus ce mois ; il continue de se remplir et garde les moments de la sauvegarde.
+- **L'année, page** : un moment retiré ou remis pendant qu'un mois se refait reste retiré ou remis ; « Annuler » se voit tout de suite, même après un mois refait ; changer d'année pendant qu'un mois se refait ne mélange plus les années. Le message d'un mois encore vide ne parle d'activation que si l'année vient d'être activée.
+- Un changement de réglages de l'année pendant un relevé est pris en compte par ce relevé.
+
+### English
+
+Fixes found while reviewing the last few days (the yearbook and the widgets).
+
+- **Widgets, a section's headlines**: the most recent articles first, across all sources, and without those the section filters out (muted words, maximum age). Before, they were the first articles of the first source. An article carried by two sections of a page appears once.
+- **Widgets, a page without feeds**: a page holding only Top stories shows Top stories, rather than "No headlines".
+- **Widgets offline**: a finished event no longer shows as "Now", nor a past all-day event as "Today", nor yesterday's forecast as "Today".
+- **Widgets, weather**: today's high and low are read by date, in the place's time zone — no longer yesterday's just after midnight, and no day lost on a clock change.
+- **Widgets, lock screen**: the agenda circle tells the day when the event is not today; the widget also shows when Scriptable only reports the lock screen. Photos load one after the other, to spare the widget's memory.
+- **Yearbook, end of month**: if Claude does not answer when a finished month is closed, the month keeps the moments Claude had already chosen, instead of replacing them with a coverage ranking.
+- **Yearbook, backup**: a backup restored in the middle of a month no longer closes that month; it keeps filling up and keeps the backup's moments.
+- **Yearbook, page**: a moment removed or restored while a month is being redone stays removed or restored; "Undo" shows at once, even after a month was redone; switching year while a month is being redone no longer mixes years. The message of a month still empty only mentions activation when the yearbook has just been turned on.
+- A change of yearbook settings during a reading is taken into account by that reading.
+
 ## 2026.12.30
 
 ### Français

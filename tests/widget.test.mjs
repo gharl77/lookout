@@ -30,7 +30,7 @@ test('ce que les widgets reçoivent : rendez-vous à venir, jours de prévision,
   assert.deepEqual(upcoming(undefined, undefined, noon), []);
   // La météo garde la veille : la prévision commence aujourd'hui.
   const days = [-1, 0, 1, 2].map((i) => ({ date: at('2026-12-16T05:00:00Z') + i * 24 * hour, high: i }));
-  assert.deepEqual(forecast(days, noon, 2).map((d) => d.high), [0, 1]);
+  assert.deepEqual(forecast(days, noon, 2, 'America/Toronto').map((d) => d.high), [0, 1]);
   const game = (state, offset, name) => ({ league: 'LNH', state, detail: state, date: noon + offset * hour, away: { abbreviation: name, name, score: 1 }, home: { abbreviation: 'MTL', name: 'Canadiens', score: 2 }, link: null });
   const games = [game('final', -30, 'Avant-hier'), game('final', -20, 'Hier'), game('scheduled', 30, 'Demain'), game('scheduled', 6, 'Ce soir'), game('live', -1, 'En cours'), game('other', 2, 'Reporté'), { state: 'live' }];
   assert.deepEqual(gamesFor(games, noon, 4).map((g) => g.away.abbreviation.slice(0, 6)), ['En cou', 'Ce soi', 'Demain', 'Hier']);
@@ -38,13 +38,17 @@ test('ce que les widgets reçoivent : rendez-vous à venir, jours de prévision,
   assert.deepEqual(gamesFor(undefined), []);
   assert.deepEqual(commutes([{ name: 'Bureau', duration: 1130, distance: 21400, via: 'A-40', error: null }, { name: 'Maison', duration: 0, distance: 0, via: '', error: 'Clé refusée' }]),
     [{ name: 'Bureau', minutes: 19, km: 21, via: 'A-40', error: null }, { name: 'Maison', minutes: null, km: null, via: null, error: 'Clé refusée' }]);
+  // La prévision se lit à la date, au fuseau de l'endroit : le jour du retour à l'heure normale dure 25 h et reste « aujourd'hui » jusqu'à minuit.
+  const fall = [Date.UTC(2026, 9, 31, 4), Date.UTC(2026, 10, 1, 4), Date.UTC(2026, 10, 2, 5)].map((date, i) => ({ date, high: i }));
+  assert.deepEqual(forecast(fall, Date.UTC(2026, 10, 2, 4, 30), 5, 'America/Toronto').map((d) => d.high), [1, 2]);
+  assert.deepEqual(forecast(fall, Date.UTC(2026, 10, 2, 5, 30), 5, 'America/Toronto').map((d) => d.high), [2]);
   assert.deepEqual([...partsOf('games, Podcast,nimporte')], ['games', 'podcast']);
   assert.deepEqual([...partsOf(null)], ['news', 'weather', 'next']);
 });
 
 const SCRIPT = fs.readFileSync(new URL('../public/scriptable.txt', import.meta.url), 'utf8');
 /** Exécute le script avec de faux objets de Scriptable. Renvoie { texts, asked, shown, files }. `files` : ce que l'iPhone a gardé. */
-async function runScript(answer, { now, script = SCRIPT, family = 'medium', parameter = null, files = new Map(), images = true }) {
+async function runScript(answer, { now, script = SCRIPT, family = 'medium', parameter = null, files = new Map(), images = true, where = { runsInWidget: true } }) {
   const texts = [], asked = {}, symbols = [], links = [], fetched = [];
   // Un bloc accepte tout ce que Scriptable offre (addSpacer, layoutVertically…) ; seuls les textes et les images sont notés.
   const block = () => new Proxy({}, { get: (own, name) => (name in own ? own[name] : name === 'addText' ? (text) => { texts.push(text); return block(); } : name === 'addStack' ? block
@@ -54,7 +58,7 @@ async function runScript(answer, { now, script = SCRIPT, family = 'medium', para
   class Request { constructor(url) { this.url = url; asked.url ??= url; } async loadJSON() { asked.headers = this.headers; if (answer instanceof Error) throw answer; return structuredClone(answer); }
     async loadImage() { fetched.push(this.url); if (!images) throw new Error('image'); return { size: { width: 1200, height: 800 }, from: this.url }; } }
   let shown = null;
-  const context = { config: { widgetFamily: family, runsInWidget: true }, args: { widgetParameter: parameter }, ListWidget: function ListWidget() { return block(); }, Color: class { static dynamic() { return {}; } }, Request, Date: FakeDate, JSON,
+  const context = { config: { widgetFamily: family, ...where }, args: { widgetParameter: parameter }, ListWidget: function ListWidget() { return block(); }, Color: class { static dynamic() { return {}; } }, Request, Date: FakeDate, JSON,
     Font: { systemFont() {}, semiboldSystemFont() {}, mediumSystemFont() {} }, SFSymbol: { named: (name) => ({ image: name }) }, Size: class {}, Rect: class {}, Promise, Math,
     DrawContext: class { drawImageInRect(image) { this.image = image; } getImage() { return `photo:${this.image.from}`; } },
     FileManager: { local: () => ({ cacheDirectory: () => '/cache', joinPath: (a, b) => `${a}/${b}`, fileExists: (path) => files.has(path), readString: (path) => files.get(path), writeString: (path, text) => files.set(path, text),
@@ -202,6 +206,13 @@ test('le script : l’écran verrouillé tient en une ligne, trois lignes ou un 
   // Sans valeur à mettre dans le rond : le symbole du widget.
   const round = await draw('balado', 'accessoryCircular');
   assert.deepEqual([round.texts, round.symbols], [[], ['headphones']]);
+  // Le rond de l'agenda n'a que l'heure : un rendez-vous d'un autre jour le dit dessous.
+  assert.equal((await lock('agenda', 'accessoryCircular')).length, 1);
+  const later = await draw('agenda', 'accessoryCircular', { ...FULL, events: FULL.events.slice(1) });
+  assert.deepEqual(later.texts.slice(1), ['jeu']);
+  // Scriptable peut ne signaler que l'écran verrouillé : le widget s'y pose quand même, sans menu d'aperçu.
+  const locked = await draw('trajets', 'accessoryInline', FULL, { where: { runsInWidget: false, runsInAccessoryWidget: true } });
+  assert.ok(locked.shown && locked.texts.length === 1);
 });
 
 test('le script : sans réseau, les dernières données reçues, et l’heure où elles l’ont été', async () => {
@@ -212,6 +223,16 @@ test('le script : sans réseau, les dernières données reçues, et l’heure o�
   assert.ok(texts.includes('19 min') && texts.some((x) => /^Hors ligne · Aujourd’hui 0?8/.test(x)), JSON.stringify(texts));
   // Chaque widget a sa copie : celle des trajets ne sert pas aux titres.
   assert.ok((await draw('titres', 'medium', new Error('réseau'), { files })).texts.some((x) => /ne répond pas/.test(x)));
+  // Une copie vieillit : le lendemain, le rendez-vous fini et la journée entière passée n'y sont plus, ni la prévision de la veille.
+  const day = (d, h = 0) => local(2026, 11, d, h), old = { ...FULL, events: [{ title: 'Dentiste', start: day(16, 14), end: day(16, 15), allDay: false }, { title: 'Congé', start: Date.UTC(2026, 11, 16), end: Date.UTC(2026, 11, 17), allDay: true },
+    { title: 'Réunion', start: day(17, 10), end: day(17, 11), allDay: false }], weather: { ...FULL.weather, forecast: [16, 17, 18].map((d) => ({ date: day(d), high: d, low: 0, code: 3, pop: 0 })) } };
+  const stale = (parameter) => runScript(new Error('réseau'), { now: day(17, 9), parameter, family: 'large', files });
+  await draw('agenda', 'large', old, { files });
+  const agenda = (await stale('agenda')).texts;
+  assert.ok(agenda.includes('Réunion') && !agenda.includes('Dentiste') && !agenda.includes('Congé') && !agenda.includes('En cours'), JSON.stringify(agenda));
+  await draw('meteo', 'large', old, { files });
+  const sky = (await stale('meteo')).texts;
+  assert.deepEqual(sky.filter((x) => / \/ /.test(x)), ['17° / 0°', '18° / 0°'], JSON.stringify(sky));
   // Une réponse d'erreur (clé retirée) n'écrase pas la copie.
   await draw('trajets', 'medium', { error: 'Clé inconnue / Unknown key' }, { files });
   assert.match(files.get('/cache/lookout-trajets.json'), /Maison vers Bureau/);
@@ -283,6 +304,15 @@ test('la route /widget : les titres d’une page ne viennent que de ses fils, le
   assert.deepEqual(await titles(`&from=${encodeURIComponent(home.name)}`), [home.name, 'budget', 'Une nouvelle locale']);
   assert.deepEqual(await titles('&from=sports'), ['Sports', 'Victoire du Canadien']);
   assert.deepEqual(await titles('&from=hockey'), ['Hockey', 'Victoire du Canadien']);
+  // Une section : ses articles les plus récents d'abord, toutes sources confondues, comme la page les montre.
+  assert.deepEqual(await titles('&from=nouvelles&n=2'), ['Nouvelles', 'Une nouvelle locale', 'budget']);
+  // … et sans ceux que ses filtres écartent ; une page qui n'a que L'essentiel montre L'essentiel.
+  const again = (await ask('/api/config')).body;
+  assert.equal((await ask('/api/config?replace=1', { method: 'PUT', body: { ...again, pages: [...again.pages, { id: 'une', name: 'À la une' }], sections: [...again.sections.map((s) => (s.id === 'fil-nouvelles' ? { ...s, feed: { ...s.feed, excludeKeywords: 'locale' } } : s)),
+    { id: 'essentiel', kind: 'top', title: 'L’essentiel', page: 'une', colorHex: '#336699' }] } })).status, 200);
+  assert.deepEqual(await titles('&from=nouvelles'), ['Nouvelles', 'budget', 'budget']);
+  assert.deepEqual(await titles(`&from=${encodeURIComponent(home.name)}`), [home.name, 'budget']);
+  assert.deepEqual(await titles(`&from=${encodeURIComponent('à la une')}`), ['À la une', 'budget']);
   // La photo de la nouvelle accompagne son titre.
   assert.equal((await ask('/widget?show=news&from=hockey', { headers: { cookie: '', 'x-lookout-key': key } })).body.headlines[0].image, 'http://sport.test/1.jpg');
 });

@@ -1,6 +1,6 @@
 {
   "name": "lookout",
-  "version": "2026.12.30",
+  "version": "2026.12.31",
   "private": true,
   "type": "module",
   "description": "Lookout — self-hosted personal dashboard: news, weather, commute, sports scores.",

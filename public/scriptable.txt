@@ -37,8 +37,9 @@ genre = AUTRES_NOMS[genre] ?? genre;
 // Un nom seul (« Actualités ») : le résumé, avec les titres de cette page.
 if (!GENRES[genre]) { origine = [premierMot, ...suite].join(' '); genre = 'resume'; }
 if (!GENRES[genre].show.includes('news')) origine = '';
-// Lancé dans Scriptable plutôt que sur l'écran d'accueil : un aperçu du widget choisi.
-if (!config.runsInWidget) {
+// Lancé dans Scriptable plutôt que sur l'écran d'accueil ou l'écran verrouillé : un aperçu du widget choisi.
+const enWidget = Boolean(config.runsInWidget || config.runsInAccessoryWidget);
+if (!enWidget) {
   const menu = new Alert();
   menu.title = 'Lookout';
   menu.message = 'Aperçu / Preview';
@@ -155,12 +156,21 @@ if (!d) {
     if (fichiers.fileExists(copie)) { d = JSON.parse(fichiers.readString(copie)); horsLigne = true; }
   } catch { d = null; }
 }
+// Une copie vieillit : ce qui est fini depuis ne s'affiche plus comme « en cours » ou « aujourd'hui ».
+if (horsLigne && d) {
+  const present = new Date(), jourUTC = Date.UTC(present.getFullYear(), present.getMonth(), present.getDate());
+  const dure = (e) => e && (e.end ?? e.start) > (e.allDay ? jourUTC : present.getTime());   // une journée entière finit à minuit UTC du lendemain
+  if (Array.isArray(d.events)) d.events = d.events.filter(dure);
+  if (d.next && !dure(d.next)) d.next = null;
+  if (Array.isArray(d.weather?.forecast)) d.weather.forecast = d.weather.forecast.filter((jour) => jour.date + 864e5 > present.getTime());
+}
 
 // Écran d'accueil, widget moyen ou grand : la photo de chaque nouvelle, et le logo de Lookout en tête des titres.
 const actualites = !verrou && GENRES[genre].show.includes('news'), entetesPortail = PORTAIL ? { Authorization: `Basic ${Data.fromString(PORTAIL).toBase64String()}` } : {};
 if (actualites && taille !== 'small' && d?.headlines) {
   const cote = taille === 'large' ? 54 : genre === 'titres' ? 46 : 36;
-  await Promise.all(d.headlines.map(async (article) => { article.vignette = await vignette(article.image, cote); }));
+  // L'une après l'autre : une photo de presse entière pèse lourd en mémoire avant d'être réduite, et un widget en a peu.
+  for (const article of d.headlines) article.vignette = await vignette(article.image, cote);
 }
 if (actualites && genre === 'titres') {
   const fichier = fichiers.joinPath(fichiers.cacheDirectory(), 'lookout-logo.png');
@@ -394,7 +404,9 @@ const COURTS = {
   agenda: () => {
     const [premier, second] = d.events ?? [];
     if (!premier) return { rond: null, lignes: ['Agenda', L('Rien à l’agenda.', 'Nothing on the agenda.')] };
-    return { rond: premier.allDay ? null : [heure(premier.start).replace(/\s?(h|:)\s?/, ':').replace(/\s?[ap]\.?m\.?/i, ''), ''], une: prochain(premier),
+    // Le rond n'a place que pour l'heure : un autre jour qu'aujourd'hui s'écrit dessous (« jeu »).
+    const autreJour = new Date(premier.start).toDateString() === maintenant.toDateString() ? '' : jourCourt(premier.start);
+    return { rond: premier.allDay ? null : [heure(premier.start).replace(/\s?(h|:)\s?/, ':').replace(/\s?[ap]\.?m\.?/i, ''), autreJour], une: prochain(premier),
       lignes: [quand(premier, maintenant, anglais), premier.title, premier.location ?? (second ? prochain(second) : '')] };
   },
   meteo: () => (d.weather ? { rond: [`${d.weather.temperature}°`, ''], lignes: [`${d.weather.temperature}° ${d.weather.condition ?? ''}`.trim(), ecarts(d.weather), d.weather.place ?? ''] }
@@ -451,7 +463,7 @@ if (!d || d.error) {
 // iOS décide du moment ; ceci n'est qu'un souhait. Un match en cours ou un trajet vieillit vite.
 const delai = d?.games?.[0]?.state === 'live' ? 5 : genre === 'trajets' ? 10 : 20;
 widget.refreshAfterDate = new Date(Date.now() + delai * 60e3);
-if (config.runsInWidget) Script.setWidget(widget);
+if (enWidget) Script.setWidget(widget);
 else if (taille === 'large') await widget.presentLarge();
 else await widget.presentMedium();
 Script.complete();

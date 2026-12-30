@@ -109,6 +109,35 @@ test('la sauvegarde garde les moments, et la restauration ne remet que les mois 
   assert.equal(other.restore('u1', 'n’importe quoi'), 0);
 });
 
+test('une sauvegarde remise en cours de mois : ce mois continue de se remplir, et garde ses moments', (t) => {
+  const archive = new YearArchive(folder(t)), other = new YearArchive(folder(t));
+  archive.record('u1', '2026-11-10', [{ name: 'P', topics: [topic('Novembre')] }]);
+  archive.record('u1', '2026-12-01', [{ name: 'P', topics: [topic('Début décembre'), topic('À retirer')] }]);
+  for (const month of ['2026-11', '2026-12']) archive.setMoments('u1', month, plainMoments(archive.candidates('u1', month).candidates, 5), { plain: false, model: 'claude-opus-5-5', now: 5 });
+  assert.equal(other.restore('u1', JSON.parse(JSON.stringify(archive.export('u1'))), '2026-12'), 2);
+  assert.equal(other.month('u1', '2026-11').final, true, 'un mois fini est arrêté');
+  assert.equal(other.month('u1', '2026-12').final, false, 'le mois en cours ne l’est pas');
+  // Le relevé suivant ajoute ses sujets ; le mois refait garde les moments venus de la sauvegarde, sauf celui qu'on retire.
+  other.record('u1', '2026-12-20', [{ name: 'P', topics: [topic('Fin décembre', ['A', 'B'])] }]);
+  const removed = other.month('u1', '2026-12').moments.find((m) => m.title === 'À retirer');
+  other.hide('u1', '2026-12', removed.id);
+  const { candidates, hidden } = other.candidates('u1', '2026-12');
+  other.setMoments('u1', '2026-12', plainMoments(candidates, 5, hidden), { plain: true });
+  assert.deepEqual(other.month('u1', '2026-12').moments.map((m) => m.title), ['Début décembre', 'Fin décembre']);
+  // Refait deux fois : rien en double.
+  other.setMoments('u1', '2026-12', plainMoments(candidates, 5, hidden), { plain: true });
+  assert.equal(other.month('u1', '2026-12').moments.length, 2);
+});
+
+test('arrêter un mois tel quel : ses moments restent, et il ne se refait plus seul', (t) => {
+  const archive = new YearArchive(folder(t));
+  archive.record('u1', '2026-11-10', [{ name: 'P', topics: [topic('Novembre')] }]);
+  archive.setMoments('u1', '2026-11', plainMoments(archive.candidates('u1', '2026-11').candidates, 5), { plain: false, model: 'claude-opus-5-5', now: 5 });
+  archive.finalize('u1', '2026-11');
+  const month = archive.month('u1', '2026-11');
+  assert.deepEqual([month.final, month.plain, month.builtAt, month.moments.length], [true, false, 5, 1]);
+});
+
 const feed = (items) => `<?xml version="1.0"?><rss version="2.0"><channel><title>Fil</title>${items.map(([title, link]) => `<item><title>${title}</title><link>${link}</link><description>${title}, en détail.</description><pubDate>${new Date(Date.now() - 3600e3).toUTCString()}</pubDate></item>`).join('')}</channel></rss>`;
 
 test('sur le serveur : activer l’année note les sujets, Claude choisit les moments, on en retire un et on refait le mois', async (t) => {
